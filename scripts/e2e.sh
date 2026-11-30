@@ -15,11 +15,19 @@ if [ -n "$(docker compose ps -q --status running backend)" ]; then
     # `docker compose watch` rebuilds and restarts the backend whenever app
     # code under frontend/ or backend/ changes. Starting mid-restart fails the
     # first specs with ECONNREFUSED, so wait for the container to be healthy.
+    healthy=
     for _ in $(seq 1 60); do
-        [ "$(docker inspect -f '{{.State.Health.Status}}' \
-            "$(docker compose ps -q backend)")" = healthy ] && break
+        if [ "$(docker inspect -f '{{.State.Health.Status}}' \
+            "$(docker compose ps -q backend)" 2>/dev/null)" = healthy ]; then
+            healthy=1
+            break
+        fi
         sleep 2
     done
+    if [ -z "$healthy" ]; then
+        echo "e2e.sh: backend not healthy after 120s; see 'docker compose logs backend'" >&2
+        exit 1
+    fi
 fi
 
 exec docker compose run --rm ${deps[@]+"${deps[@]}"} playwright bunx playwright test "$@"

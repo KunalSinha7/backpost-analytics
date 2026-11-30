@@ -4,6 +4,10 @@ import { firstSuperuser, firstSuperuserPassword } from "./config.ts"
 // them (#53). Remove every account matching the shape `randomEmail()` makes
 // (tests/utils/random.ts) once the whole run is over. The pattern is strict
 // on purpose: anything a human created must never match it.
+//
+// Cleanup is best-effort: a failure here warns rather than failing a run
+// whose specs all passed. Don't run two suites against one stack at once:
+// the first to finish deletes users the other is still using.
 const GENERATED_EMAIL = /^test_[0-9a-z]+@example\.com$/
 
 const apiUrl =
@@ -20,6 +24,14 @@ async function api(path: string, init: RequestInit = {}): Promise<Response> {
 }
 
 export default async function globalTeardown(): Promise<void> {
+  try {
+    await removeGeneratedUsers()
+  } catch (error) {
+    console.warn(`global-teardown: cleanup skipped (${error})`)
+  }
+}
+
+async function removeGeneratedUsers(): Promise<void> {
   const login = await api("/login/access-token", {
     method: "POST",
     body: new URLSearchParams({
@@ -42,8 +54,17 @@ export default async function globalTeardown(): Promise<void> {
     if (skip + page.data.length >= page.count || page.data.length === 0) break
   }
 
+  let removed = 0
   for (const id of doomed) {
-    await api(`/users/${id}`, { method: "DELETE", headers })
+    try {
+      await api(`/users/${id}`, { method: "DELETE", headers })
+      removed++
+    } catch (error) {
+      // 404: a spec deleted it after we listed it. Anything else: keep going.
+      if (!String(error).endsWith("404")) {
+        console.warn(`global-teardown: ${error}`)
+      }
+    }
   }
-  console.log(`global-teardown: removed ${doomed.length} generated test users`)
+  console.log(`global-teardown: removed ${removed} generated test users`)
 }
