@@ -1,4 +1,4 @@
-FROM oven/bun:1 AS frontend-build
+FROM oven/bun:1 AS frontend-deps
 
 WORKDIR /app
 
@@ -11,6 +11,10 @@ WORKDIR /app/frontend
 RUN bun install
 
 COPY ./frontend /app/frontend
+
+# The dev-only `frontend` compose service stops here (#97): it runs the Vite
+# dev server, so it needs the dependencies and sources but not a build.
+FROM frontend-deps AS frontend-build
 
 ARG VITE_API_URL=
 
