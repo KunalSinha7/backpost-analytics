@@ -28,9 +28,33 @@ test.describe("Session validation", () => {
 
     await page.goto("/")
     await page.waitForURL("/login")
-    expect(
-      await page.evaluate(() => localStorage.getItem("access_token")),
-    ).toBeNull()
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem("access_token")))
+      .toBeNull()
+  })
+
+  test("User deleted mid-session is logged out on the next refetch", async ({
+    page,
+  }) => {
+    const email = randomEmail()
+    const password = randomPassword()
+    await createUser({ email, password })
+    await logInUser(page, email, password) // dashboard is open, user cached
+
+    const token = await page.evaluate(() =>
+      localStorage.getItem("access_token"),
+    )
+    const apiUrl = process.env.VITE_API_URL ?? ""
+    const res = await page.request.delete(`${apiUrl}/api/v1/users/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    expect(res.ok()).toBeTruthy()
+
+    // React Query refetches stale queries when the tab becomes visible.
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("visibilitychange")),
+    )
+    await page.waitForURL("/login")
   })
 })
 

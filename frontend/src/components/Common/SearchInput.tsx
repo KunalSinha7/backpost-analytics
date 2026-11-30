@@ -1,4 +1,5 @@
 import { Search } from "lucide-react"
+import { useId } from "react"
 
 import { Input } from "@/components/ui/input"
 
@@ -22,6 +23,7 @@ export function SearchInput({
   onCommit,
 }: SearchInputProps) {
   const pending = value.trim() !== committedValue.trim()
+  const hintId = useId()
 
   return (
     <div className="relative">
@@ -29,8 +31,12 @@ export function SearchInput({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && onCommit()}
-        aria-describedby={pending ? "search-pending-hint" : undefined}
+        // isComposing: Enter that confirms an IME candidate is not a search.
+        onKeyDown={(e) =>
+          e.key === "Enter" && !e.nativeEvent.isComposing && onCommit()
+        }
+        aria-label={placeholder.replace(/…$/, "")}
+        aria-describedby={pending ? hintId : undefined}
         className="w-48 pr-8"
       />
       <button
@@ -42,14 +48,13 @@ export function SearchInput({
       >
         <Search className="h-4 w-4" />
       </button>
-      {pending && (
-        <p
-          id="search-pending-hint"
-          className="absolute left-0 top-full mt-1 text-xs text-muted-foreground"
-        >
-          Press Enter to search
-        </p>
-      )}
+      <p
+        id={hintId}
+        aria-live="polite"
+        className="absolute left-0 top-full mt-1 text-xs text-muted-foreground"
+      >
+        {pending ? "Press Enter to search" : ""}
+      </p>
     </div>
   )
 }
