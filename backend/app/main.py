@@ -16,7 +16,8 @@ def custom_generate_unique_id(route: APIRoute) -> str:
 
 
 if settings.SENTRY_DSN and not settings.is_development:
-    sentry_sdk.init(dsn=str(settings.SENTRY_DSN), enable_tracing=True)
+    # enable_tracing was removed in sentry-sdk 2.75; this is its exact equivalent.
+    sentry_sdk.init(dsn=str(settings.SENTRY_DSN), traces_sample_rate=1.0)
 
 app = FastAPI(
     title=settings.PROJECT_NAME,
