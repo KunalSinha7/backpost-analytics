@@ -65,7 +65,11 @@ updates:
     ignore:
       # Must match @playwright/test exactly; bump it by hand alongside the
       # npm package (the npm and docker groups update independently, #78).
-      - dependency-name: "mcr.microsoft.com/playwright"
+      # Dependabot names MCR images without the registry ("playwright").
+      - dependency-name: "playwright"
+      # Bun is pinned in three places (backend/Dockerfile, Dockerfile.playwright,
+      # CI setup-bun bun-version); Dependabot can only see this one. Bump by hand.
+      - dependency-name: "oven/bun"
     groups:
       docker:
         patterns:
