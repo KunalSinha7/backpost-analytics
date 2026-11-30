@@ -87,6 +87,8 @@ services:
             - tests
             - README.md
             - Dockerfile.playwright
+            - playwright.config.ts
+            - playwright
     # TODO: remove once coverage is done locally
     volumes:
       - ./backend/htmlcov:/app/backend/htmlcov

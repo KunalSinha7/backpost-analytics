@@ -47,7 +47,6 @@ test("User can reset password successfully using the link", async ({
   const emailData = await findLastEmail({
     request,
     query: `to:${email}`,
-    timeout: 5000,
   })
 
   await page.goto(emailUrl(emailData))
@@ -98,7 +97,6 @@ test("Weak new password validation", async ({ page, request }) => {
   const emailData = await findLastEmail({
     request,
     query: `to:${email}`,
-    timeout: 5000,
   })
 
   await page.goto(emailUrl(emailData))

@@ -35,7 +35,11 @@ bun run dev                   # dev server at http://localhost:5173
 bun run lint                  # biome check + auto-fix
 bunx playwright test          # E2E tests (requires backend running)
 bunx playwright test --ui     # interactive Playwright UI
+bash ../scripts/e2e.sh        # E2E in Docker against the running stack (no restart);
+                              # extra args go to `playwright test`
 ```
+E2E specs share the dev database; `tests/global-teardown.ts` deletes the
+`test_*@example.com` users they create once the run ends.
 
 ### Linting (pre-commit / prek)
 ```bash

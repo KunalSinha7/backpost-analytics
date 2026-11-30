@@ -17,3 +17,7 @@ WORKDIR /app/frontend
 RUN bun install
 
 COPY ./frontend /app/frontend
+
+# Without a default command a bare `docker compose run playwright` exits 0
+# having run nothing (#55). CI passes its own command, which overrides this.
+CMD ["bunx", "playwright", "test"]

@@ -33,7 +33,9 @@ async function findEmail({
 export async function findLastEmail({
   request,
   query,
-  timeout = 5000,
+  // Generous: under full parallel load the SMTP send + Mailpit indexing can
+  // exceed 5s. Polling returns as soon as the email lands, so this is free.
+  timeout = 15000,
 }: {
   request: APIRequestContext
   query: string
