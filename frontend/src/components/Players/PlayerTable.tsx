@@ -1,6 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Search } from "lucide-react"
 import { useState } from "react"
 import type { PlayerPublic } from "@/client"
 import { SoccerService } from "@/client"
@@ -8,7 +7,7 @@ import {
   DataTable,
   type DataTableFeatures,
 } from "@/components/Common/DataTable"
-import { Input } from "@/components/ui/input"
+import { SearchInput } from "@/components/Common/SearchInput"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
 
 export function PlayerTable() {
@@ -79,22 +78,13 @@ export function PlayerTable() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-3 items-center">
-        <div className="relative">
-          <Input
-            placeholder="Search player…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && commitSearch()}
-            className="w-48 pr-8"
-          />
-          <button
-            type="button"
-            onClick={commitSearch}
-            className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-          >
-            <Search className="h-4 w-4" />
-          </button>
-        </div>
+        <SearchInput
+          placeholder="Search player…"
+          value={search}
+          committedValue={committedSearch}
+          onChange={setSearch}
+          onCommit={commitSearch}
+        />
         <span className="text-sm text-muted-foreground ml-auto">
           {data.count} players
         </span>

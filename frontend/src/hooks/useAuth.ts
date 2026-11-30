@@ -1,10 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 
 import {
   type BodyLoginLoginAccessToken as AccessToken,
   LoginService,
-  type UserPublic,
   type UserRegister,
   UsersService,
 } from "@/client"
@@ -15,14 +19,20 @@ const isLoggedIn = () => {
   return localStorage.getItem("access_token") !== null
 }
 
+// Shared by useAuth and the _layout route guard, so the guard's fetch seeds
+// the same cache entry the sidebar and greeting read from.
+const currentUserQueryOptions = queryOptions({
+  queryKey: ["currentUser"],
+  queryFn: UsersService.readUserMe,
+})
+
 const useAuth = () => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { showErrorToast } = useCustomToast()
 
-  const { data: user } = useQuery<UserPublic | null, Error>({
-    queryKey: ["currentUser"],
-    queryFn: UsersService.readUserMe,
+  const { data: user } = useQuery({
+    ...currentUserQueryOptions,
     enabled: isLoggedIn(),
   })
 
@@ -55,6 +65,7 @@ const useAuth = () => {
 
   const logout = () => {
     localStorage.removeItem("access_token")
+    queryClient.removeQueries({ queryKey: currentUserQueryOptions.queryKey })
     navigate({ to: "/login" })
   }
 
@@ -66,5 +77,5 @@ const useAuth = () => {
   }
 }
 
-export { isLoggedIn }
+export { currentUserQueryOptions, isLoggedIn }
 export default useAuth
