@@ -43,6 +43,10 @@ updates:
     labels: [upgrade, internal]
     ignore:
       - dependency-name: "@hey-api/openapi-ts"
+      # TS 7 breaks @hey-api/openapi-ts ("reading 'LineFeed'"); its peer range
+      # stops at 6.x as of 0.99.0. Drop this once hey-api supports TS 7.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-packages:
         patterns:
