@@ -65,7 +65,8 @@ updates:
     ignore:
       # Must match @playwright/test exactly; bump it by hand alongside the
       # npm package (the npm and docker groups update independently, #78).
-      - dependency-name: "mcr.microsoft.com/playwright"
+      # Dependabot names MCR images without the registry ("playwright").
+      - dependency-name: "playwright"
     groups:
       docker:
         patterns:
