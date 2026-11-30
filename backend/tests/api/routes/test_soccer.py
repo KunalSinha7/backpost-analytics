@@ -2,6 +2,7 @@ import uuid
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
@@ -101,7 +102,9 @@ def test_ingest_soccer_data(client: TestClient, superuser_token_headers: dict) -
     assert "imported_matches" in body
 
 
-def test_get_available_competitions(client: TestClient) -> None:
+def test_get_available_competitions(
+    client: TestClient, superuser_token_headers: dict
+) -> None:
     avail_df = pd.DataFrame(
         [
             {
@@ -121,7 +124,9 @@ def test_get_available_competitions(client: TestClient) -> None:
         ]
     )
     with patch("statsbombpy.sb.competitions", return_value=avail_df):
-        response = client.get(f"{BASE}/competitions/available")
+        response = client.get(
+            f"{BASE}/competitions/available", headers=superuser_token_headers
+        )
 
     assert response.status_code == 200
     items = response.json()
@@ -334,3 +339,49 @@ def test_read_frames_empty(client: TestClient, superuser_token_headers: dict) ->
     )
     assert response.status_code == 200
     assert response.json()["count"] == 0
+
+
+# ── Authentication (#51) ──────────────────────────────────────────────────
+# Enumerated from the app rather than hard-coded, so an endpoint added later
+# is covered without anyone remembering to extend this list.
+
+
+def _soccer_routes() -> list[tuple[str, str]]:
+    # The OpenAPI schema is the stable public view of the route table; newer
+    # FastAPI nests included routers, so app.routes is no longer flat.
+    from app.main import app
+
+    return sorted(
+        # The auth dependency rejects before path params are validated, so the
+        # placeholder only keeps the request URL well-formed.
+        (method.upper(), path.replace("{player_id}", str(uuid.UUID(int=0))))
+        for path, operations in app.openapi()["paths"].items()
+        if path.startswith(BASE)
+        for method in operations
+    )
+
+
+@pytest.mark.parametrize(("method", "path"), _soccer_routes())
+def test_soccer_endpoints_require_authentication(
+    client: TestClient, method: str, path: str
+) -> None:
+    response = client.request(method, path)
+    assert response.status_code == 401, response.text
+
+
+def test_soccer_routes_are_enumerated() -> None:
+    # Guards the parametrized test above from passing vacuously.
+    assert len(_soccer_routes()) >= 10
+
+
+@pytest.mark.parametrize(("method", "path"), _soccer_routes())
+def test_soccer_endpoints_allow_normal_users_except_ingest(
+    client: TestClient, normal_user_token_headers: dict, method: str, path: str
+) -> None:
+    # Pins the split: any logged-in user may read; only superusers may ingest.
+    # Ingest is never actually invoked here — a normal user is refused first.
+    response = client.request(method, path, headers=normal_user_token_headers)
+    if path.endswith("/ingest"):
+        assert response.status_code == 403, response.text
+    else:
+        assert response.status_code not in (401, 403), response.text

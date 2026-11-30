@@ -219,6 +219,7 @@ export const utilsHealthCheck = <ThrowOnError extends boolean = true>(options?: 
  */
 export const readCompetitions = <ThrowOnError extends boolean = true>(options?: Options<ReadCompetitionsData, ThrowOnError>) => (options?.client ?? client).get<ReadCompetitionsResponses, ReadCompetitionsErrors, ThrowOnError>({
     responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/soccer/competitions/',
     ...options
 });
@@ -240,6 +241,7 @@ export const ingestSoccerData = <ThrowOnError extends boolean = true>(options?: 
  */
 export const getAvailableCompetitions = <ThrowOnError extends boolean = true>(options?: Options<GetAvailableCompetitionsData, ThrowOnError>) => (options?.client ?? client).get<GetAvailableCompetitionsResponses, unknown, ThrowOnError>({
     responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/soccer/competitions/available',
     ...options
 });
@@ -249,6 +251,7 @@ export const getAvailableCompetitions = <ThrowOnError extends boolean = true>(op
  */
 export const readMatches = <ThrowOnError extends boolean = true>(options?: Options<ReadMatchesData, ThrowOnError>) => (options?.client ?? client).get<ReadMatchesResponses, ReadMatchesErrors, ThrowOnError>({
     responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/soccer/matches/',
     ...options
 });
@@ -258,6 +261,7 @@ export const readMatches = <ThrowOnError extends boolean = true>(options?: Optio
  */
 export const readMatchTeams = <ThrowOnError extends boolean = true>(options?: Options<ReadMatchTeamsData, ThrowOnError>) => (options?.client ?? client).get<ReadMatchTeamsResponses, ReadMatchTeamsErrors, ThrowOnError>({
     responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/soccer/matches/teams',
     ...options
 });
@@ -267,6 +271,7 @@ export const readMatchTeams = <ThrowOnError extends boolean = true>(options?: Op
  */
 export const readEvents = <ThrowOnError extends boolean = true>(options: Options<ReadEventsData, ThrowOnError>) => (options.client ?? client).get<ReadEventsResponses, ReadEventsErrors, ThrowOnError>({
     responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/soccer/events/',
     ...options
 });
@@ -286,6 +291,7 @@ export const ingestEvents = <ThrowOnError extends boolean = true>(options?: Opti
  */
 export const readLineups = <ThrowOnError extends boolean = true>(options: Options<ReadLineupsData, ThrowOnError>) => (options.client ?? client).get<ReadLineupsResponses, ReadLineupsErrors, ThrowOnError>({
     responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/soccer/lineups/',
     ...options
 });
@@ -295,6 +301,7 @@ export const readLineups = <ThrowOnError extends boolean = true>(options: Option
  */
 export const readFrames = <ThrowOnError extends boolean = true>(options: Options<ReadFramesData, ThrowOnError>) => (options.client ?? client).get<ReadFramesResponses, ReadFramesErrors, ThrowOnError>({
     responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/soccer/frames/',
     ...options
 });
@@ -304,6 +311,7 @@ export const readFrames = <ThrowOnError extends boolean = true>(options: Options
  */
 export const readPlayers = <ThrowOnError extends boolean = true>(options?: Options<ReadPlayersData, ThrowOnError>) => (options?.client ?? client).get<ReadPlayersResponses, ReadPlayersErrors, ThrowOnError>({
     responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/soccer/players/',
     ...options
 });
@@ -318,6 +326,7 @@ export const readPlayers = <ThrowOnError extends boolean = true>(options?: Optio
  */
 export const readPlayerSeasonStats = <ThrowOnError extends boolean = true>(options: Options<ReadPlayerSeasonStatsData, ThrowOnError>) => (options.client ?? client).get<ReadPlayerSeasonStatsResponses, ReadPlayerSeasonStatsErrors, ThrowOnError>({
     responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/soccer/players/{player_id}/stats',
     ...options
 });

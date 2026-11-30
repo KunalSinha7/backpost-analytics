@@ -1823,6 +1823,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Read Competitions",
         "tags": [
           "soccer"
@@ -1849,6 +1854,11 @@
             "description": "Successful Response"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Get Available Competitions",
         "tags": [
           "soccer"
@@ -2035,6 +2045,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Read Events",
         "tags": [
           "soccer"
@@ -2160,6 +2175,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Read Frames",
         "tags": [
           "soccer"
@@ -2203,6 +2223,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Read Lineups",
         "tags": [
           "soccer"
@@ -2316,6 +2341,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Read Matches",
         "tags": [
           "soccer"
@@ -2376,6 +2406,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Read Match Teams",
         "tags": [
           "soccer"
@@ -2445,6 +2480,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Read Players",
         "tags": [
           "soccer"
@@ -2506,6 +2546,11 @@
             "description": "Validation Error"
           }
         },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
         "summary": "Read Player Season Stats",
         "tags": [
           "soccer"
