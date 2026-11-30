@@ -1,7 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
-import { Search } from "lucide-react"
 import { useState } from "react"
 import type { SoccerMatchPublic } from "@/client"
 import { SoccerService } from "@/client"
@@ -11,7 +10,7 @@ import {
 } from "@/components/Common/DataTable"
 import { EventDataBadge } from "@/components/Common/EventDataBadge"
 import { EventsOnlyFilter } from "@/components/Common/EventsOnlyFilter"
-import { Input } from "@/components/ui/input"
+import { SearchInput } from "@/components/Common/SearchInput"
 import {
   Select,
   SelectContent,
@@ -179,22 +178,13 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
             ))}
           </SelectContent>
         </Select>
-        <div className="relative">
-          <Input
-            placeholder="Search team…"
-            value={teamSearch}
-            onChange={(e) => setTeamSearch(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && commitSearch()}
-            className="w-48 pr-8"
-          />
-          <button
-            type="button"
-            onClick={commitSearch}
-            className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-          >
-            <Search className="h-4 w-4" />
-          </button>
-        </div>
+        <SearchInput
+          placeholder="Search team…"
+          value={teamSearch}
+          committedValue={committedTeamSearch}
+          onChange={setTeamSearch}
+          onCommit={commitSearch}
+        />
         <EventsOnlyFilter
           id="matches-events-only"
           checked={eventsOnly}
