@@ -12,9 +12,9 @@ cd "$(dirname "$0")/.."
 deps=()
 if [ -n "$(docker compose ps -q --status running backend)" ]; then
     deps=(--no-deps)
-    # `docker compose watch` rebuilds and restarts the backend whenever app
-    # code under frontend/ or backend/ changes. Starting mid-restart fails the
-    # first specs with ECONNREFUSED, so wait for the container to be healthy.
+    # `docker compose watch` rebuilds and restarts the backend when
+    # backend/pyproject.toml changes. Starting mid-restart fails the first
+    # specs with ECONNREFUSED, so wait for the container to be healthy.
     healthy=
     for _ in $(seq 1 60); do
         if [ "$(docker inspect -f '{{.State.Health.Status}}' \
@@ -26,6 +26,25 @@ if [ -n "$(docker compose ps -q --status running backend)" ]; then
     done
     if [ -z "$healthy" ]; then
         echo "e2e.sh: backend not healthy after 120s; see 'docker compose logs backend'" >&2
+        exit 1
+    fi
+fi
+
+# The dev stack serves the current SPA from the Vite `frontend` service; the
+# copy baked into the backend image is only as fresh as its last build (#97).
+# CI never starts `frontend`, so it keeps testing the built image on :8000.
+if [ -n "$(docker compose ps -q --status running frontend)" ]; then
+    deps+=(-e PLAYWRIGHT_BASE_URL=http://frontend:5173)
+    ready=
+    for _ in $(seq 1 30); do
+        if curl -fsS -o /dev/null http://localhost:5173; then
+            ready=1
+            break
+        fi
+        sleep 2
+    done
+    if [ -z "$ready" ]; then
+        echo "e2e.sh: frontend dev server not answering on :5173; see 'docker compose logs frontend'" >&2
         exit 1
     fi
 fi

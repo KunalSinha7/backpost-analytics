@@ -73,22 +73,10 @@ services:
             - .venv
         - path: ./backend/pyproject.toml
           action: rebuild
-        - path: ./frontend
-          action: rebuild
-          ignore:
-            - ./frontend/node_modules
-            - ./frontend/dist
-            - ./frontend/blob-report
-            - ./frontend/test-results
-            # Only the Vite build output is copied into the backend image, so
-            # docs and test files cannot affect it. Rebuilding on them wastes a
-            # full image build (and can strand containers, see docker/compose#13717).
-            - playwright-report
-            - tests
-            - README.md
-            - Dockerfile.playwright
-            - playwright.config.ts
-            - playwright
+        # No ./frontend rule on purpose (#97): rebuilding the image on every
+        # frontend edit restarted the backend. In dev the SPA is served by the
+        # `frontend` service below; the copy baked into this image (on :8000)
+        # is only refreshed by `docker compose up -d --build backend`.
     # TODO: remove once coverage is done locally
     volumes:
       - ./backend/htmlcov:/app/backend/htmlcov
@@ -97,6 +85,43 @@ services:
       SMTP_PORT: "1025"
       SMTP_TLS: "false"
       EMAILS_FROM_EMAIL: "noreply@example.com"
+
+  # Dev-only Vite server with HMR on http://localhost:5173 (#97). It reuses the
+  # backend image's bun stage, so it shares its cache and Bun pin. CI never
+  # starts it: E2E there still runs against the SPA baked into the backend.
+  frontend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: frontend-build
+    restart: "no"
+    working_dir: /app/frontend
+    command: ["bun", "run", "dev"]
+    ports:
+      - "5173:5173"
+    # No depends_on: `up frontend` must not recreate the backend (#97). The
+    # proxy returns 502 until the backend is up, then recovers by itself.
+    environment:
+      # Relative /api calls, proxied by Vite (see vite.config.ts). Overrides
+      # VITE_API_URL from a host frontend/.env copied into the image.
+      VITE_API_URL: ""
+      VITE_PROXY_TARGET: http://backend:8000
+    develop:
+      watch:
+        - path: ./frontend
+          action: sync
+          target: /app/frontend
+          ignore:
+            - node_modules
+            - dist
+            - blob-report
+            - test-results
+            - playwright-report
+            - playwright
+        - path: ./frontend/package.json
+          action: rebuild
+        - path: ./bun.lock
+          action: rebuild
 
   mailpit:
     image: axllent/mailpit
