@@ -19,6 +19,14 @@ FastAPI on :8000 also serves a copy of the SPA baked into the backend image at b
 
 Don't run `bun run dev` on the host while the `frontend` service is up, because both use port 5173.
 
+Start the `frontend` service with `docker compose watch`, not just `up`. Without watch, edits aren't synced and it serves the image's snapshot of `frontend/`. Watch pushes the whole tree once when it starts (`initial_sync`). If the container is recreated while watch is running, restart watch so the sync happens again.
+
+Sync only goes from host to container. If you add a route, the regenerated `src/routeTree.gen.ts` exists only in the container. Before committing, copy it back:
+```bash
+docker compose cp frontend:/app/frontend/src/routeTree.gen.ts frontend/src/
+```
+Or run `bun run build` on the host.
+
 `bash ../scripts/e2e.sh` tests against the `frontend` service when it's running. Component edits mid-run are fine (HMR). Edits to non-component modules (hooks, `lib/`, route files) make Vite reload the open pages, which can fail the tests that are running.
 
 ### Backend (local, without Docker)

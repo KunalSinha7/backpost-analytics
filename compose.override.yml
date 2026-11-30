@@ -87,13 +87,15 @@ services:
       EMAILS_FROM_EMAIL: "noreply@example.com"
 
   # Dev-only Vite server with HMR on http://localhost:5173 (#97). It reuses the
-  # backend image's bun stage, so it shares its cache and Bun pin. CI never
+  # backend image's bun deps stage, so it shares its cache and Bun pin.
+  # Start it with `docker compose watch`; a plain `up` serves the image's
+  # snapshot of frontend/ without syncing edits. CI never
   # starts it: E2E there still runs against the SPA baked into the backend.
   frontend:
     build:
       context: .
       dockerfile: backend/Dockerfile
-      target: frontend-build
+      target: frontend-deps
     restart: "no"
     working_dir: /app/frontend
     command: ["bun", "run", "dev"]
@@ -105,12 +107,16 @@ services:
       # Relative /api calls, proxied by Vite (see vite.config.ts). Overrides
       # VITE_API_URL from a host frontend/.env copied into the image.
       VITE_API_URL: ""
-      VITE_PROXY_TARGET: http://backend:8000
+      DEV_PROXY_TARGET: http://backend:8000
     develop:
       watch:
         - path: ./frontend
           action: sync
           target: /app/frontend
+          # Push the current tree on watch start too, not just later changes,
+          # so a checkout made while watch was stopped can't leave the image's
+          # stale snapshot running.
+          initial_sync: true
           ignore:
             - node_modules
             - dist

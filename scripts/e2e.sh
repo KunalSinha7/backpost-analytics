@@ -9,9 +9,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-deps=()
+run_args=()
 if [ -n "$(docker compose ps -q --status running backend)" ]; then
-    deps=(--no-deps)
+    run_args=(--no-deps)
     # `docker compose watch` rebuilds and restarts the backend when
     # backend/pyproject.toml changes. Starting mid-restart fails the first
     # specs with ECONNREFUSED, so wait for the container to be healthy.
@@ -33,11 +33,13 @@ fi
 # The dev stack serves the current SPA from the Vite `frontend` service; the
 # copy baked into the backend image is only as fresh as its last build (#97).
 # CI never starts `frontend`, so it keeps testing the built image on :8000.
+base_url=http://backend:8000
 if [ -n "$(docker compose ps -q --status running frontend)" ]; then
-    deps+=(-e PLAYWRIGHT_BASE_URL=http://frontend:5173)
+    base_url=http://frontend:5173
+    run_args+=(-e PLAYWRIGHT_BASE_URL="$base_url")
     ready=
     for _ in $(seq 1 30); do
-        if curl -fsS -o /dev/null http://localhost:5173; then
+        if curl -fs --max-time 5 -o /dev/null http://localhost:5173; then
             ready=1
             break
         fi
@@ -49,4 +51,10 @@ if [ -n "$(docker compose ps -q --status running frontend)" ]; then
     fi
 fi
 
-exec docker compose run --rm ${deps[@]+"${deps[@]}"} playwright bunx playwright test "$@"
+if [ "$base_url" = http://backend:8000 ] && [ -n "$(docker compose ps -q --status running backend)" ]; then
+    echo "e2e.sh: testing $base_url (the SPA baked into the backend image; start the frontend service to test current code)" >&2
+else
+    echo "e2e.sh: testing $base_url" >&2
+fi
+
+exec docker compose run --rm ${run_args[@]+"${run_args[@]}"} playwright bunx playwright test "$@"
