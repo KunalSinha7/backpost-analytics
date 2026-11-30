@@ -9,7 +9,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 docker compose watch          # start all services with live reload
 docker compose logs backend   # tail a specific service
 ```
-The whole app (SPA + API) is served by FastAPI at http://localhost:8000 — there is no separate frontend container. Mailpit is at http://localhost:8025.
+In dev, open the app at **http://localhost:5173**. That's the dev-only `frontend` service: a Vite server with HMR that forwards `/api` to the backend. The API is at http://localhost:8000 and Mailpit at http://localhost:8025.
+
+Frontend and backend don't restart each other (#97):
+- Edits under `frontend/` are synced into the `frontend` container only. The backend never rebuilds for them.
+- Edits under `backend/` sync into the backend; only a `backend/pyproject.toml` change rebuilds it.
+
+FastAPI on :8000 also serves a copy of the SPA baked into the backend image at build time, as in production and CI. In dev that copy is stale until `docker compose up -d --build backend`.
+
+Don't run `bun run dev` on the host while the `frontend` service is up, because both use port 5173.
+
+`bash ../scripts/e2e.sh` tests against the `frontend` service when it's running. Component edits mid-run are fine (HMR). Edits to non-component modules (hooks, `lib/`, route files) make Vite reload the open pages, which can fail the tests that are running.
 
 ### Backend (local, without Docker)
 ```bash
