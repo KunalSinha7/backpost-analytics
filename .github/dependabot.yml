@@ -43,6 +43,10 @@ updates:
     labels: [upgrade, internal]
     ignore:
       - dependency-name: "@hey-api/openapi-ts"
+      # TS 7 breaks @hey-api/openapi-ts ("reading 'LineFeed'"); its peer range
+      # stops at 6.x as of 0.99.0. Drop this once hey-api supports TS 7.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       npm-packages:
         patterns:
@@ -58,6 +62,10 @@ updates:
       default-days: 7
     commit-message:
       prefix: ⬆
+    ignore:
+      # Must match @playwright/test exactly; bump it by hand alongside the
+      # npm package (the npm and docker groups update independently, #78).
+      - dependency-name: "mcr.microsoft.com/playwright"
     groups:
       docker:
         patterns:
