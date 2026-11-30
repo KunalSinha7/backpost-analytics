@@ -19,6 +19,13 @@ uv run fastapi dev app/main.py  # run dev server at http://localhost:8000
 bash ../scripts/test.sh       # run tests with coverage
 ```
 
+All `/api/v1/soccer/*` endpoints require a logged-in user. To curl them locally:
+```bash
+TOKEN=$(bash scripts/dev-token.sh)   # first superuser from .env
+curl -H "Authorization: Bearer $TOKEN" localhost:8000/api/v1/soccer/matches/
+```
+In Swagger (`/docs`), use the **Authorize** button with the same credentials.
+
 Run a subset of backend tests (via Docker):
 ```bash
 docker compose exec backend bash scripts/tests-start.sh -x             # stop on first failure

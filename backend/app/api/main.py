@@ -1,5 +1,6 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.api.deps import get_current_user
 from app.api.routes import (
     competition,
     event,
@@ -19,7 +20,9 @@ api_router.include_router(login.router)
 api_router.include_router(users.router)
 api_router.include_router(utils.router)
 
-soccer_router = APIRouter(prefix="/soccer")
+# Every soccer endpoint requires a logged-in user (#51). Ingest routes layer
+# SuperuserDep on top of this, so they stay superuser-only.
+soccer_router = APIRouter(prefix="/soccer", dependencies=[Depends(get_current_user)])
 soccer_router.include_router(competition.router)
 soccer_router.include_router(match.router)
 soccer_router.include_router(event.router)

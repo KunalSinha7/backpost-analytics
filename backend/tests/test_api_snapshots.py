@@ -298,6 +298,13 @@ def seeded(db: Session) -> Generator[Seed, None, None]:
     _reset(db)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _authenticated(client: TestClient, superuser_token_headers: dict[str, str]) -> None:
+    # Soccer endpoints require a user (#51). `client` is module-scoped, so
+    # these headers cannot leak into other test modules.
+    client.headers.update(superuser_token_headers)
+
+
 def _get(client: TestClient, path: str, **params: Any) -> Any:
     response = client.get(f"{SOCCER}{path}", params=params)
     assert response.status_code == 200, response.text
