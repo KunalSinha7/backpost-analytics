@@ -1,4 +1,4 @@
-FROM oven/bun:1 AS frontend-build
+FROM oven/bun:1.3.13 AS frontend-build
 
 WORKDIR /app
 
@@ -8,7 +8,7 @@ COPY frontend/package.json /app/frontend/
 
 WORKDIR /app/frontend
 
-RUN bun install
+RUN bun install --frozen-lockfile
 
 COPY ./frontend /app/frontend
 
