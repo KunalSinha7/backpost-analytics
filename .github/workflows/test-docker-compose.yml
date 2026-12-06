@@ -23,7 +23,7 @@ jobs:
           persist-credentials: false
       - name: Set up .env
         run: cp .env.example .env
-      - run: docker compose build
+      - run: docker compose build backend
       - run: docker compose down -v --remove-orphans
       - run: docker compose up -d --wait backend adminer
       - name: Test backend is up
