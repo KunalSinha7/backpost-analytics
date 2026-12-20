@@ -16,7 +16,11 @@ def custom_generate_unique_id(route: APIRoute) -> str:
 
 
 if settings.SENTRY_DSN and not settings.is_development:
-    # enable_tracing was removed in sentry-sdk 2.75; this is its exact equivalent.
+    # sentry-sdk 3 defaults, chosen deliberately (#118). Built-in key scrubbing
+    # applies, but the SDK also sends user info, client IP, local variables
+    # and full request bodies -- including login passwords and reset tokens,
+    # as a span attribute on every traced request. ERROR logs no longer create
+    # issues. To opt out of bodies: data_collection={"http_bodies": []}.
     sentry_sdk.init(dsn=str(settings.SENTRY_DSN), traces_sample_rate=1.0)
 
 app = FastAPI(
