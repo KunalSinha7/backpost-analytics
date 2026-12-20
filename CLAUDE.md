@@ -15,6 +15,10 @@ Frontend and backend don't restart each other (#97):
 - Edits under `frontend/` are synced into the `frontend` container only. The backend never rebuilds for them.
 - Edits under `backend/` sync into the backend; only a `backend/pyproject.toml` change rebuilds it.
 
+The `worker` service runs queued jobs (ingest today) with [procrastinate](https://procrastinate.readthedocs.io/): tasks are in `backend/app/worker/tasks.py`. Under `docker compose watch` it gets the backend's sync rules and restarts on edits under `backend/`; a job it was running is put back in the queue by the `retry_stalled_jobs` periodic task (every 10 minutes), and `remove_old_jobs` deletes succeeded jobs after 30 days. Each failed attempt's error is stored in `job_error`.
+The ingest endpoints return `202` with a job; poll `/api/v1/soccer/jobs/{id}` for its status and `last_error` (`/jobs/stats` for counts per status).
+procrastinate's schema is a second Alembic branch, so migrations run with `alembic upgrade heads` (plural).
+
 FastAPI on :8000 also serves a copy of the SPA baked into the backend image at build time, as in production and CI. In dev that copy is stale until `docker compose up -d --build backend`.
 
 Don't run `bun run dev` on the host while the `frontend` service is up, because both use port 5173.
@@ -83,7 +87,7 @@ bash ./scripts/generate-client.sh
 ```bash
 docker compose exec backend bash
 alembic revision --autogenerate -m "Add column X to Y"
-alembic upgrade head
+alembic upgrade heads
 ```
 
 ## Architecture

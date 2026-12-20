@@ -4,9 +4,11 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlmodel import Session
 
 from app.core.config import settings
+from app.worker.app import procrastinate_app
 from tests.utils.soccer import (
     create_competition,
     create_event,
@@ -89,17 +91,24 @@ def test_ingest_soccer_data(client: TestClient, superuser_token_headers: dict) -
     matches_df = pd.DataFrame([], columns=["match_id"])
 
     with (
-        patch("statsbombpy.sb.competitions", return_value=comps_df),
+        patch("statsbombpy.sb.competitions", return_value=comps_df) as competitions,
         patch("statsbombpy.sb.matches", return_value=matches_df),
     ):
         response = client.post(
             f"{BASE}/competitions/ingest", headers=superuser_token_headers
         )
+        # The request only queues the work; the worker fetches from StatsBomb.
+        competitions.assert_not_called()
 
-    assert response.status_code == 200
+    assert response.status_code == 202
     body = response.json()
-    assert "imported_competitions" in body
-    assert "imported_matches" in body
+    assert body["task_name"] == "ingest_competitions"
+    assert body["status"] == "todo"
+    assert body["queueing_lock"] == "ingest_competitions:statsbomb"
+    assert procrastinate_app.job_manager.list_jobs(id=body["id"])
+    # A second request while the first is still queued returns the same job.
+    again = client.post(f"{BASE}/competitions/ingest", headers=superuser_token_headers)
+    assert again.json()["id"] == body["id"]
 
 
 def test_get_available_competitions(
@@ -276,7 +285,77 @@ def test_ingest_events_accepted(
         headers=superuser_token_headers,
     )
     assert response.status_code == 202
-    assert "message" in response.json()
+    body = response.json()
+    assert body["task_name"] == "ingest_events"
+    assert body["status"] == "todo"
+    assert body["queueing_lock"] == "ingest_events:statsbomb:43:3"
+    assert body["task_kwargs"] == {"competition_statsbomb_id": 43, "season_id": 3}
+    [job] = procrastinate_app.job_manager.list_jobs(id=body["id"])
+    assert job.lock == "ingest_events:statsbomb:43:3"
+
+
+# ── Jobs ──────────────────────────────────────────────────────────────────
+
+
+def test_read_jobs(client: TestClient, superuser_token_headers: dict) -> None:
+    created = client.post(
+        f"{BASE}/events/ingest",
+        params={"competition_statsbomb_id": 1, "season_id": 2},
+        headers=superuser_token_headers,
+    ).json()
+
+    response = client.get(
+        f"{BASE}/jobs/", params={"status": "todo"}, headers=superuser_token_headers
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["count"] >= 1
+    assert created["id"] in [j["id"] for j in body["data"]]
+
+    one = client.get(f"{BASE}/jobs/{created['id']}", headers=superuser_token_headers)
+    assert one.status_code == 200
+    assert one.json()["task_kwargs"] == {"competition_statsbomb_id": 1, "season_id": 2}
+
+
+def test_read_job_not_found(client: TestClient, superuser_token_headers: dict) -> None:
+    response = client.get(f"{BASE}/jobs/{2**62}", headers=superuser_token_headers)
+    assert response.status_code == 404
+
+
+def test_read_job_stats(
+    client: TestClient, superuser_token_headers: dict, db: Session
+) -> None:
+    db.execute(text("DELETE FROM procrastinate_periodic_defers"))
+    db.execute(text("DELETE FROM procrastinate_jobs"))
+    db.commit()
+    empty = client.get(f"{BASE}/jobs/stats", headers=superuser_token_headers)
+    assert empty.json()["oldest_todo_age_seconds"] is None
+    client.post(
+        f"{BASE}/events/ingest",
+        params={"competition_statsbomb_id": 5, "season_id": 6},
+        headers=superuser_token_headers,
+    )
+    response = client.get(f"{BASE}/jobs/stats", headers=superuser_token_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["todo"], body["doing"], body["failed"]) == (1, 0, 0)
+    assert body["oldest_todo_age_seconds"] >= 0
+
+
+@pytest.mark.parametrize(
+    ("path", "params"),
+    [
+        (f"{BASE}/jobs/{2**63}", {}),
+        (f"{BASE}/jobs/0", {}),
+        (f"{BASE}/jobs/", {"limit": 201}),
+        (f"{BASE}/jobs/", {"skip": -1}),
+    ],
+)
+def test_job_routes_reject_out_of_range_values(
+    client: TestClient, superuser_token_headers: dict, path: str, params: dict
+) -> None:
+    response = client.get(path, params=params, headers=superuser_token_headers)
+    assert response.status_code == 422
 
 
 # ── Lineups ───────────────────────────────────────────────────────────────
@@ -354,7 +433,10 @@ def _soccer_routes() -> list[tuple[str, str]]:
     return sorted(
         # The auth dependency rejects before path params are validated, so the
         # placeholder only keeps the request URL well-formed.
-        (method.upper(), path.replace("{player_id}", str(uuid.UUID(int=0))))
+        (
+            method.upper(),
+            path.replace("{player_id}", str(uuid.UUID(int=0))).replace("{job_id}", "1"),
+        )
         for path, operations in app.openapi()["paths"].items()
         if path.startswith(BASE)
         for method in operations
@@ -378,10 +460,11 @@ def test_soccer_routes_are_enumerated() -> None:
 def test_soccer_endpoints_allow_normal_users_except_ingest(
     client: TestClient, normal_user_token_headers: dict, method: str, path: str
 ) -> None:
-    # Pins the split: any logged-in user may read; only superusers may ingest.
-    # Ingest is never actually invoked here — a normal user is refused first.
+    # Pins the split: any logged-in user may read; only superusers may ingest
+    # or see jobs. Neither is actually invoked here: a normal user is refused
+    # first.
     response = client.request(method, path, headers=normal_user_token_headers)
-    if path.endswith("/ingest"):
+    if path.endswith("/ingest") or path.startswith(f"{BASE}/jobs"):
         assert response.status_code == 403, response.text
     else:
         assert response.status_code not in (401, 403), response.text

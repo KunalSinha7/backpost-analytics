@@ -158,23 +158,26 @@ The clean layer has two kinds of rows, and a match transform treats them differe
 
 ### Concurrency
 
-The design assumes several workers. Three rules stop jobs from running into each other:
+The design assumes several workers. The job queue is [procrastinate](https://procrastinate.readthedocs.io/) (#127), and every job sets two keys from its entity, for example `ingest_events:statsbomb:43:3`. Three rules stop jobs from running into each other:
 
-- **Duplicate jobs collapse.** A partial unique index on `(kind, entity_key) WHERE status = 'queued'` means enqueueing a job that's already waiting is a no-op.
-- **Every handler locks its job's key.** Dedup only covers queued jobs: a job can be enqueued again while one is running, and an expired lease can hand a job to a second worker while the first is still alive. So each handler takes `pg_advisory_xact_lock` on its `entity_key` before reading anything. `transform(match)` and `stats(match)` both lock the match. Without this, two delete-and-insert transactions on the same match would collide on unique keys or interleave.
+- **Duplicate jobs collapse.** The key is the job's `queueing_lock`: procrastinate allows one waiting (`todo`) job per key, so enqueueing a job that's already waiting returns that job instead of adding one.
+- **One running job per key.** The same key is the job's `lock`: procrastinate won't start a job while another with the same lock is running, so a job enqueued while its twin runs waits for it. `transform(match)` and `stats(match)` both use the match as their key. Without this, two delete-and-insert transactions on the same match would collide on unique keys or interleave.
+  - *Accepted deviation:* the lock is held by job status, not by a database transaction. A worker that lost its database connection but keeps running can still be writing when its job is reclaimed (see [Job lifecycle](#job-lifecycle)), and the retry then runs alongside it. Ingest tolerates this because it skips rows it already has. The per-match transforms in P3 delete and re-insert, so they also take `pg_advisory_xact_lock` on the match inside their transaction, as the [transform unit of work](#transform-unit-of-work) requires.
 - **One rollup per key at a time.** Season rows are rebuilt by a `rollup(entity, competition season)` job, not inside the match's stats job, so two matches for the same team can't each compute a sum that misses the other's uncommitted match row. Career rows get their own `rollup_career(entity)` job, enqueued (deduplicated) by each season rollup and locked on the entity alone. Otherwise two rollups for the same player in different competition seasons, say a league match and a cup match, would hold different locks and overwrite the career row. A job that needs several keys locks them in sorted order to avoid deadlocks.
 
 Tested by running, at once: two stats jobs for matches of the same team (season row equals the sum of its match rows); two rollups for one player in different competition seasons (career row equals the sum of season rows); and two copies of `stats(match)` for the same match.
 
 ### Job lifecycle
 
-- **Claim:** a short transaction picks a job with `FOR UPDATE SKIP LOCKED`, sets it to `running` with a lease (`locked_until`), and commits. The job then runs in its own transactions.
-- **Heartbeat and reclaim:** a running worker extends its lease. A job whose lease expires, for example because its worker crashed, goes back to `queued`. If an identical job is already queued (the dedup index), the reclaimed one is marked `superseded` instead.
-- **Retries:** exponential backoff, up to `max_attempts`, then `failed` with the last error. Failed jobs are visible in the job-status endpoints.
-- **Size:** after P2, every job is one match or one entity, so a retry repeats a small piece of work, not a whole competition.
-- **Monitoring:** queue depth, failed-job count, and the age of the oldest queued job. Without these, a stuck pipeline looks like stale data with no error.
+procrastinate stores jobs in its own `procrastinate_*` tables, created by its Alembic branch (`alembic upgrade heads`).
 
-#127 decides between a hand-rolled queue and a library such as procrastinate, measured against this list.
+- **Claim:** a worker claims a job with `FOR UPDATE SKIP LOCKED` and sets it to `doing`. The job then runs in its own transactions.
+- **Heartbeat and reclaim:** workers record a heartbeat. The `retry_stalled_jobs` periodic task (procrastinate's documented recipe) puts the `doing` jobs of a worker whose heartbeat is stale, for example because it crashed, back in the queue. It runs every 10 minutes, with a higher priority than ingest jobs.
+- **Retries:** `RetryStrategy` with exponential backoff, only for transient errors (StatsBomb fetch, network, database connection). After 5 retries, or on any other error, the job ends `failed`.
+- **Errors:** procrastinate only logs a failed attempt's exception. A task middleware stores each one in `job_error` (attempt, `<type>: <message>` summary, traceback), and the job-status endpoints show the latest summary. *Accepted deviation:* the middleware wraps sync tasks only, so errors of async tasks (just `retry_stalled_jobs`) are only logged.
+- **Retention:** the `remove_old_jobs` periodic task (procrastinate's builtin) deletes succeeded jobs after 30 days, with their `job_error` rows. Failed, cancelled and aborted jobs are kept.
+- **Size:** after P2, every job is one match or one entity, so a retry repeats a small piece of work, not a whole competition.
+- **Monitoring:** `GET /soccer/jobs/stats` returns job counts per status (queue depth, failed jobs) and the age of the oldest waiting job. Without these, a stuck pipeline looks like stale data with no error.
 
 ### Modules and processes (modular monolith)
 

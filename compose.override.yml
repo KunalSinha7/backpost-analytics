@@ -86,6 +86,25 @@ services:
       SMTP_TLS: "false"
       EMAILS_FROM_EMAIL: "noreply@example.com"
 
+  worker:
+    restart: "no"
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    develop:
+      watch:
+        # Same sync rules as the backend. The worker has no --reload, so a
+        # synced change restarts it; a job it was running is put back in the
+        # queue by the retry_stalled_jobs periodic task (app/worker/tasks.py).
+        - path: ./backend
+          action: sync+restart
+          target: /app/backend
+          ignore:
+            - ./backend/.venv
+            - .venv
+        - path: ./backend/pyproject.toml
+          action: rebuild
+
   # Dev-only Vite server with HMR on http://localhost:5173 (#97). It reuses the
   # backend image's bun deps stage, so it shares its cache and Bun pin.
   # Start it with `docker compose watch`; a plain `up` serves the image's

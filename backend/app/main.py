@@ -1,3 +1,5 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import sentry_sdk
@@ -7,6 +9,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
 from app.core.config import settings
+from app.worker.app import procrastinate_app
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 
@@ -23,8 +26,17 @@ if settings.SENTRY_DSN and not settings.is_development:
     # issues. To opt out of bodies: data_collection={"http_bodies": []}.
     sentry_sdk.init(dsn=str(settings.SENTRY_DSN), traces_sample_rate=1.0)
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    # The job endpoints read procrastinate's tables through its connection pool.
+    with procrastinate_app.open():
+        yield
+
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
+    lifespan=lifespan,
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
     generate_unique_id_function=custom_generate_unique_id,
 )

@@ -2,7 +2,7 @@
 name = "app"
 version = "0.1.0"
 description = ""
-requires-python = ">=3.10,<4.0"
+requires-python = ">=3.11,<4.0"
 dependencies = [
     "fastapi[standard]>=0.141.1,<1.0.0",
     "python-multipart>=0.0.32,<1.0.0",
@@ -21,6 +21,7 @@ dependencies = [
     "pwdlib[argon2,bcrypt]>=0.3.1",
     "statsbombpy>=1.1.0",
     "pandas>=2.0.0",
+    "procrastinate[alembic]>=3.12,<4",
 ]
 
 [dependency-groups]

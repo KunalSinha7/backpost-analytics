@@ -500,22 +500,132 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
-      "IngestResult": {
+      "JobPublic": {
         "properties": {
-          "imported_competitions": {
-            "title": "Imported Competitions",
+          "attempts": {
+            "title": "Attempts",
             "type": "integer"
           },
-          "imported_matches": {
-            "title": "Imported Matches",
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "queueing_lock": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queueing Lock"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "task_kwargs": {
+            "additionalProperties": true,
+            "title": "Task Kwargs",
+            "type": "object"
+          },
+          "task_name": {
+            "title": "Task Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "task_name",
+          "status",
+          "attempts",
+          "queueing_lock",
+          "task_kwargs"
+        ],
+        "title": "JobPublic",
+        "type": "object"
+      },
+      "JobStats": {
+        "description": "Job counts per status, summed over all queues.",
+        "properties": {
+          "aborted": {
+            "title": "Aborted",
+            "type": "integer"
+          },
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "integer"
+          },
+          "doing": {
+            "title": "Doing",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "oldest_todo_age_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Todo Age Seconds"
+          },
+          "succeeded": {
+            "title": "Succeeded",
+            "type": "integer"
+          },
+          "todo": {
+            "title": "Todo",
             "type": "integer"
           }
         },
         "required": [
-          "imported_competitions",
-          "imported_matches"
+          "todo",
+          "doing",
+          "succeeded",
+          "failed",
+          "cancelled",
+          "aborted",
+          "oldest_todo_age_seconds"
         ],
-        "title": "IngestResult",
+        "title": "JobStats",
+        "type": "object"
+      },
+      "JobsPublic": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/JobPublic"
+            },
+            "title": "Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "data",
+          "count"
+        ],
+        "title": "JobsPublic",
         "type": "object"
       },
       "LineupPublic": {
@@ -1167,6 +1277,20 @@
         ],
         "title": "StatsBombCompetition",
         "type": "object"
+      },
+      "Status": {
+        "description": "An enumeration with all the possible job statuses.",
+        "enum": [
+          "todo",
+          "doing",
+          "succeeded",
+          "failed",
+          "cancelled",
+          "aborting",
+          "aborted"
+        ],
+        "title": "Status",
+        "type": "string"
       },
       "Token": {
         "properties": {
@@ -1867,13 +1991,14 @@
     },
     "/api/v1/soccer/competitions/ingest": {
       "post": {
+        "description": "Queue a competitions + matches ingest for the worker.\n\nReturns the job; poll `GET /soccer/jobs/{id}` for its status.\nIf an identical ingest is already queued, that job is returned instead.",
         "operationId": "ingestSoccerData",
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/IngestResult"
+                  "$ref": "#/components/schemas/JobPublic"
                 }
               }
             },
@@ -2058,6 +2183,7 @@
     },
     "/api/v1/soccer/events/ingest": {
       "post": {
+        "description": "Queue an events, lineups and 360 frames ingest for one competition season.\n\nReturns the job; poll `GET /soccer/jobs/{id}` for its status.\nIf an identical ingest is already queued, that job is returned instead.",
         "operationId": "ingestEvents",
         "parameters": [
           {
@@ -2086,11 +2212,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Ingestevents",
-                  "type": "object"
+                  "$ref": "#/components/schemas/JobPublic"
                 }
               }
             },
@@ -2181,6 +2303,176 @@
           }
         ],
         "summary": "Read Frames",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/jobs/": {
+      "get": {
+        "description": "Jobs, newest first.",
+        "operationId": "readJobs",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Status"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "skip",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Skip",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobsPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Jobs",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/jobs/stats": {
+      "get": {
+        "description": "Job counts per status.",
+        "operationId": "readJobStats",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStats"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Job Stats",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/jobs/{job_id}": {
+      "get": {
+        "operationId": "readJob",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Job Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Job",
         "tags": [
           "soccer"
         ]

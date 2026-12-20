@@ -273,17 +273,86 @@ export type HttpValidationError = {
 };
 
 /**
- * IngestResult
+ * JobPublic
  */
-export type IngestResult = {
+export type JobPublic = {
     /**
-     * Imported Competitions
+     * Id
      */
-    imported_competitions: number;
+    id: number;
     /**
-     * Imported Matches
+     * Task Name
      */
-    imported_matches: number;
+    task_name: string;
+    status: Status;
+    /**
+     * Attempts
+     */
+    attempts: number;
+    /**
+     * Queueing Lock
+     */
+    queueing_lock: string | null;
+    /**
+     * Task Kwargs
+     */
+    task_kwargs: {
+        [key: string]: unknown;
+    };
+    /**
+     * Last Error
+     */
+    last_error?: string | null;
+};
+
+/**
+ * JobStats
+ *
+ * Job counts per status, summed over all queues.
+ */
+export type JobStats = {
+    /**
+     * Todo
+     */
+    todo: number;
+    /**
+     * Doing
+     */
+    doing: number;
+    /**
+     * Succeeded
+     */
+    succeeded: number;
+    /**
+     * Failed
+     */
+    failed: number;
+    /**
+     * Cancelled
+     */
+    cancelled: number;
+    /**
+     * Aborted
+     */
+    aborted: number;
+    /**
+     * Oldest Todo Age Seconds
+     */
+    oldest_todo_age_seconds: number | null;
+};
+
+/**
+ * JobsPublic
+ */
+export type JobsPublic = {
+    /**
+     * Data
+     */
+    data: Array<JobPublic>;
+    /**
+     * Count
+     */
+    count: number;
 };
 
 /**
@@ -651,6 +720,13 @@ export type StatsBombCompetition = {
      */
     has_360: boolean;
 };
+
+/**
+ * Status
+ *
+ * An enumeration with all the possible job statuses.
+ */
+export type Status = 'todo' | 'doing' | 'succeeded' | 'failed' | 'cancelled' | 'aborting' | 'aborted';
 
 /**
  * Token
@@ -1319,7 +1395,7 @@ export type IngestSoccerDataResponses = {
     /**
      * Successful Response
      */
-    200: IngestResult;
+    202: JobPublic;
 };
 
 export type IngestSoccerDataResponse = IngestSoccerDataResponses[keyof IngestSoccerDataResponses];
@@ -1515,13 +1591,9 @@ export type IngestEventsError = IngestEventsErrors[keyof IngestEventsErrors];
 
 export type IngestEventsResponses = {
     /**
-     * Response Ingestevents
-     *
      * Successful Response
      */
-    202: {
-        [key: string]: string;
-    };
+    202: JobPublic;
 };
 
 export type IngestEventsResponse = IngestEventsResponses[keyof IngestEventsResponses];
@@ -1666,6 +1738,94 @@ export type ReadPlayerSeasonStatsResponses = {
 };
 
 export type ReadPlayerSeasonStatsResponse = ReadPlayerSeasonStatsResponses[keyof ReadPlayerSeasonStatsResponses];
+
+export type ReadJobsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Status
+         */
+        status?: Status | null;
+        /**
+         * Task Name
+         */
+        task_name?: string | null;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/soccer/jobs/';
+};
+
+export type ReadJobsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadJobsError = ReadJobsErrors[keyof ReadJobsErrors];
+
+export type ReadJobsResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobsPublic;
+};
+
+export type ReadJobsResponse = ReadJobsResponses[keyof ReadJobsResponses];
+
+export type ReadJobStatsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/soccer/jobs/stats';
+};
+
+export type ReadJobStatsResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobStats;
+};
+
+export type ReadJobStatsResponse = ReadJobStatsResponses[keyof ReadJobStatsResponses];
+
+export type ReadJobData = {
+    body?: never;
+    path: {
+        /**
+         * Job Id
+         */
+        job_id: number;
+    };
+    query?: never;
+    url: '/api/v1/soccer/jobs/{job_id}';
+};
+
+export type ReadJobErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadJobError = ReadJobErrors[keyof ReadJobErrors];
+
+export type ReadJobResponses = {
+    /**
+     * Successful Response
+     */
+    200: JobPublic;
+};
+
+export type ReadJobResponse = ReadJobResponses[keyof ReadJobResponses];
 
 export type PrivateCreateUserData = {
     body: PrivateUserCreate;

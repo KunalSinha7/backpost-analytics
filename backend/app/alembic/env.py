@@ -38,6 +38,7 @@ from app.models.stadium import Stadium  # noqa
 from app.models.team import Team, TeamAlias  # noqa
 from app.models.match_formation import MatchFormation, MatchFormationSlot  # noqa
 from app.models.shot_freeze_frame import ShotFreezeFrame  # noqa
+from app.models.job import JobError  # noqa
 
 target_metadata = SQLModel.metadata
 
@@ -45,6 +46,14 @@ target_metadata = SQLModel.metadata
 # can be acquired:
 # my_important_option = config.get_main_option("my_important_option")
 # ... etc.
+
+
+def include_object(object, name, type_, reflected, compare_to):
+    # procrastinate's schema comes from its own Alembic branch
+    # (procrastinate.contrib.alembic), and models/job.py declares a
+    # procrastinate_jobs stub only for JobError's FK: autogenerate must not
+    # touch either. (Not include_name: job_error's reflected FK needs the table.)
+    return not (name or "").startswith("procrastinate_")
 
 
 def get_url():
@@ -65,7 +74,11 @@ def run_migrations_offline():
     """
     url = get_url()
     context.configure(
-        url=url, target_metadata=target_metadata, literal_binds=True, compare_type=True
+        url=url,
+        target_metadata=target_metadata,
+        literal_binds=True,
+        compare_type=True,
+        include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -90,7 +103,10 @@ def run_migrations_online():
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata, compare_type=True
+            connection=connection,
+            target_metadata=target_metadata,
+            compare_type=True,
+            include_object=include_object,
         )
 
         with context.begin_transaction():

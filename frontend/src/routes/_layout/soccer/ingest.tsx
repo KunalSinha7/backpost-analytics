@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { SoccerService } from "@/client"
 import { Badge } from "@/components/ui/badge"
@@ -25,10 +25,66 @@ export const Route = createFileRoute("/_layout/soccer/ingest")({
   head: () => ({ meta: [{ title: "Ingest - The Backpost" }] }),
 })
 
-function IngestPage() {
+const ACTIVE_STATUSES = ["todo", "doing"]
+
+// Query keys whose data each job kind changes. Ingesting events also changes
+// competitions' event_match_count and the player stats built from events.
+const AFFECTED_QUERIES: Record<string, string[]> = {
+  ingest_competitions: ["competitions", "matches"],
+  ingest_events: ["competitions", "matches", "events", "lineups", "players"],
+}
+
+// Ingest runs in the worker; poll the job until it settles (#127).
+function JobStatus({ jobId }: { jobId: number }) {
   const queryClient = useQueryClient()
+  const { data: job } = useQuery({
+    queryKey: ["jobs", jobId],
+    queryFn: () => SoccerService.readJob(jobId),
+    refetchInterval: (query) =>
+      query.state.status !== "error" &&
+      ACTIVE_STATUSES.includes(query.state.data?.status ?? "todo")
+        ? 2000
+        : false,
+  })
+
+  useEffect(() => {
+    if (job?.status === "succeeded") {
+      for (const key of AFFECTED_QUERIES[job.task_name] ?? []) {
+        queryClient.invalidateQueries({ queryKey: [key] })
+      }
+    }
+  }, [job?.status, job?.task_name, queryClient])
+
+  if (!job) return null
+  return (
+    <div className="flex flex-col gap-1 text-sm border rounded-md px-4 py-3">
+      <div className="flex items-center gap-2">
+        <Badge
+          variant={
+            job.status === "failed"
+              ? "destructive"
+              : job.status === "succeeded"
+                ? "default"
+                : "secondary"
+          }
+        >
+          {job.status}
+        </Badge>
+        <span className="text-muted-foreground">Attempts: {job.attempts}</span>
+      </div>
+      {job.last_error && job.status !== "succeeded" && (
+        <pre className="text-destructive text-xs whitespace-pre-wrap break-words max-h-48 overflow-auto">
+          {job.last_error}
+        </pre>
+      )}
+    </div>
+  )
+}
+
+function IngestPage() {
   const [selectedKey, setSelectedKey] = useState<string>("")
-  const [statusMsg, setStatusMsg] = useState<string | null>(null)
+  const [allJobId, setAllJobId] = useState<number | null>(null)
+  const [eventsJobId, setEventsJobId] = useState<number | null>(null)
 
   const { data: available = [], isLoading: loadingAvailable } = useQuery({
     queryKey: ["competitions", "available"],
@@ -41,13 +97,7 @@ function IngestPage() {
 
   const ingestAll = useMutation({
     mutationFn: () => SoccerService.ingestSoccerData(),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ["competitions"] })
-      queryClient.invalidateQueries({ queryKey: ["matches"] })
-      setStatusMsg(
-        `Imported ${data.imported_competitions} competitions and ${data.imported_matches} matches.`,
-      )
-    },
+    onSuccess: (job) => setAllJobId(job.id),
   })
 
   const ingestEvents = useMutation({
@@ -56,11 +106,7 @@ function IngestPage() {
         competitionStatsbombId: selected!.competition_id,
         seasonId: selected!.season_id,
       }),
-    onSuccess: () => {
-      setStatusMsg(
-        `Event ingestion started for ${selected!.competition_name} ${selected!.season_name}.`,
-      )
-    },
+    onSuccess: (job) => setEventsJobId(job.id),
   })
 
   const groupedByCompetition = available.reduce<
@@ -81,12 +127,6 @@ function IngestPage() {
         </p>
       </div>
 
-      {statusMsg && (
-        <p className="text-sm text-muted-foreground border rounded-md px-4 py-3">
-          {statusMsg}
-        </p>
-      )}
-
       {/* Step 1 */}
       <Card>
         <CardHeader>
@@ -96,13 +136,14 @@ function IngestPage() {
             their matches. Safe to run repeatedly — skips already-ingested rows.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-col gap-4">
           <LoadingButton
             loading={ingestAll.isPending}
             onClick={() => ingestAll.mutate()}
           >
-            {ingestAll.isPending ? "Importing…" : "Ingest All"}
+            {ingestAll.isPending ? "Queueing…" : "Ingest All"}
           </LoadingButton>
+          {allJobId && <JobStatus jobId={allJobId} />}
         </CardContent>
       </Card>
 
@@ -160,8 +201,9 @@ function IngestPage() {
             disabled={!selected || ingestEvents.isPending}
             onClick={() => ingestEvents.mutate()}
           >
-            {ingestEvents.isPending ? "Ingesting…" : "Ingest"}
+            {ingestEvents.isPending ? "Queueing…" : "Ingest"}
           </LoadingButton>
+          {eventsJobId && <JobStatus jobId={eventsJobId} />}
         </CardContent>
       </Card>
     </div>
