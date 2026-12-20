@@ -1,12 +1,15 @@
+import uuid
 from unittest.mock import patch
 
 import pandas as pd
 import pytest
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app.exceptions.event import StatsBombFetchError
 from app.models.competition_stage import CompetitionStage
 from app.models.event import Event
+from app.models.lineup import Lineup
+from app.models.lineup_position import LineupPosition
 from app.models.manager import Manager
 from app.models.match import SoccerMatch
 from app.models.player import Player
@@ -20,6 +23,7 @@ from app.services.lineup import LineupService
 from app.services.match import MatchService
 from tests.utils.soccer import (
     create_competition,
+    create_event,
     create_ingested_edition,
     create_match,
 )
@@ -209,7 +213,7 @@ def test_match_service_ingest_idempotent(db: Session) -> None:
     assert n2 == 0
 
 
-# IDs 6019-6021 / matches 60016-60018 reserved for raw backfill tests
+# ID 6019 / match 60016 reserved for the raw-payload test
 
 
 def _matches_df_with_ids(match_id: int) -> pd.DataFrame:
@@ -225,65 +229,18 @@ def _matches_df_with_ids(match_id: int) -> pd.DataFrame:
     return df
 
 
-def _strip_raw(db: Session, statsbomb_id: int) -> SoccerMatch:
-    """Return a match to its pre-`raw`-column state."""
-    match = db.exec(
-        select(SoccerMatch).where(SoccerMatch.statsbomb_id == statsbomb_id)
-    ).one()
-    match.raw = None
-    db.add(match)
-    db.commit()
-    return match
-
-
-def test_match_service_backfill_raw_populates_existing_rows(db: Session) -> None:
+def test_match_service_ingest_stores_raw_payload(db: Session) -> None:
     comp = create_ingested_edition(db, statsbomb_id=6019, season_id=6019)
     with patch("statsbombpy.sb.matches", return_value=_matches_df_with_ids(60016)):
         MatchService(db).ingest([comp])
     db.commit()
-    match = _strip_raw(db, 60016)
-    assert match.raw is None
 
-    with patch("statsbombpy.sb.matches", return_value=_matches_df_with_ids(60016)):
-        updated = MatchService(db).backfill_raw([comp])
-
-    assert updated == 1
-    db.refresh(match)
-    # The point of the backfill: ids the typed columns never stored.
+    match = db.exec(select(SoccerMatch).where(SoccerMatch.statsbomb_id == 60016)).one()
+    # `raw` keeps the source ids the typed columns never store.
     assert match.raw is not None
     assert match.raw["home_team_id"] == 147
     assert match.raw["away_team_id"] == 200
     assert match.raw["competition_stage_id"] == 10
-
-
-def test_match_service_backfill_raw_is_idempotent(db: Session) -> None:
-    comp = create_ingested_edition(db, statsbomb_id=6020, season_id=6020)
-    with patch("statsbombpy.sb.matches", return_value=_matches_df_with_ids(60017)):
-        MatchService(db).ingest([comp])
-    db.commit()
-    _strip_raw(db, 60017)
-
-    with patch("statsbombpy.sb.matches", return_value=_matches_df_with_ids(60017)):
-        first = MatchService(db).backfill_raw([comp])
-    # A second pass must not even re-fetch, so a partial run is safe to repeat.
-    with patch("statsbombpy.sb.matches", side_effect=AssertionError("re-fetched")):
-        second = MatchService(db).backfill_raw([comp])
-
-    assert first == 1
-    assert second == 0
-
-
-def test_match_service_backfill_raw_survives_fetch_error(db: Session) -> None:
-    comp = create_ingested_edition(db, statsbomb_id=6021, season_id=6021)
-    with patch("statsbombpy.sb.matches", return_value=_matches_df_with_ids(60018)):
-        MatchService(db).ingest([comp])
-    db.commit()
-    _strip_raw(db, 60018)
-
-    with patch("statsbombpy.sb.matches", side_effect=Exception("network error")):
-        updated = MatchService(db).backfill_raw([comp])
-
-    assert updated == 0
 
 
 # IDs 6022-6026 / matches 60019-60023 reserved for deferred-entity tests
@@ -349,62 +306,6 @@ def test_match_service_ingest_leaves_deferred_entities_null_when_absent(
     assert match.competition_stage_id is None
 
 
-def test_match_service_backfill_deferred_entities_populates_existing_rows(
-    db: Session,
-) -> None:
-    comp = create_ingested_edition(db, statsbomb_id=6024, season_id=6024)
-    with patch("statsbombpy.sb.matches", return_value=_matches_df(60021)):
-        MatchService(db).ingest([comp])
-    db.commit()
-    match = db.exec(select(SoccerMatch).where(SoccerMatch.statsbomb_id == 60021)).one()
-    assert match.referee_id is None
-
-    with patch(
-        "statsbombpy.sb.matches", return_value=_matches_df_with_deferred_entities(60021)
-    ):
-        updated = MatchService(db).backfill_deferred_entities([comp])
-
-    assert updated == 1
-    db.refresh(match)
-    assert match.referee_id is not None
-    assert match.stadium_id is not None
-    assert match.home_manager_id is not None
-    assert match.away_manager_id is not None
-    assert match.competition_stage_id is not None
-
-
-def test_match_service_backfill_deferred_entities_is_idempotent(db: Session) -> None:
-    comp = create_ingested_edition(db, statsbomb_id=6025, season_id=6025)
-    with patch("statsbombpy.sb.matches", return_value=_matches_df(60022)):
-        MatchService(db).ingest([comp])
-    db.commit()
-
-    with patch(
-        "statsbombpy.sb.matches", return_value=_matches_df_with_deferred_entities(60022)
-    ):
-        first = MatchService(db).backfill_deferred_entities([comp])
-    # A second pass must not even re-fetch, once every FK is resolved.
-    with patch("statsbombpy.sb.matches", side_effect=AssertionError("re-fetched")):
-        second = MatchService(db).backfill_deferred_entities([comp])
-
-    assert first == 1
-    assert second == 0
-
-
-def test_match_service_backfill_deferred_entities_survives_fetch_error(
-    db: Session,
-) -> None:
-    comp = create_ingested_edition(db, statsbomb_id=6026, season_id=6026)
-    with patch("statsbombpy.sb.matches", return_value=_matches_df(60023)):
-        MatchService(db).ingest([comp])
-    db.commit()
-
-    with patch("statsbombpy.sb.matches", side_effect=Exception("network error")):
-        updated = MatchService(db).backfill_deferred_entities([comp])
-
-    assert updated == 0
-
-
 # ── EventService ───────────────────────────────────────────────────────────
 
 # IDs 6006-6008 / matches 60003-60005 reserved for event service tests
@@ -437,7 +338,7 @@ def test_event_service_ingest_idempotent(db: Session) -> None:
     assert n2 == 0
 
 
-# IDs 6014-6018 / matches 60011-60015 reserved for end_location/pass_recipient backfill tests
+# IDs 6014-6018 / matches 60011-60015 reserved for end_location/pass_recipient tests
 
 
 def _get_event(db: Session, statsbomb_id: str) -> Event:
@@ -542,6 +443,55 @@ def test_lineup_service_ingest_skips_fetch_error(db: Session) -> None:
     with patch("statsbombpy.sb.lineups", side_effect=Exception("fetch error")):
         n = LineupService(db).ingest_for_competition(6011, 6011)
     assert n == 0
+
+
+# IDs 6027-6028 / matches 60024-60025 reserved for lineup stint tests
+
+
+def _stints_for_match(db: Session, match_id: uuid.UUID) -> list[LineupPosition]:
+    return list(
+        db.exec(
+            select(LineupPosition)
+            .join(Lineup, col(Lineup.id) == col(LineupPosition.lineup_id))
+            .where(Lineup.match_id == match_id)
+        ).all()
+    )
+
+
+def test_lineup_service_ingest_flattens_stints(db: Session) -> None:
+    """Minutes played come from `lineup_position`, so ingest must write it."""
+    comp = create_competition(db, statsbomb_id=6027, season_id=6027)
+    match = create_match(db, comp.id, statsbomb_id=60024, home_team="Team A")
+    create_event(db, match.id, team="Team A", minute=93, second=10)
+    with patch("statsbombpy.sb.lineups", return_value=_lineups_dict()):
+        LineupService(db).ingest_for_competition(6027, 6027)
+
+    stints = _stints_for_match(db, match.id)
+    assert len(stints) == 1
+    # Open-ended stint resolves to the match's last event.
+    assert stints[0].to_seconds == 93 * 60 + 10
+
+
+def test_lineup_service_ingest_waits_for_events_before_flattening(
+    db: Session,
+) -> None:
+    """Without events the final whistle is unknown, so stints are deferred.
+
+    Writing them anyway would freeze open-ended stints at zero minutes, and
+    the idempotency check would then never revisit them.
+    """
+    comp = create_competition(db, statsbomb_id=6028, season_id=6028)
+    match = create_match(db, comp.id, statsbomb_id=60025, home_team="Team A")
+    with patch("statsbombpy.sb.lineups", return_value=_lineups_dict()):
+        LineupService(db).ingest_for_competition(6028, 6028)
+    assert _stints_for_match(db, match.id) == []
+
+    create_event(db, match.id, team="Team A", minute=90, second=0)
+    with patch("statsbombpy.sb.lineups", return_value=_lineups_dict()):
+        LineupService(db).ingest_for_competition(6028, 6028)
+    stints = _stints_for_match(db, match.id)
+    assert len(stints) == 1
+    assert stints[0].to_seconds == 90 * 60
 
 
 # ── Frame360Service ────────────────────────────────────────────────────────

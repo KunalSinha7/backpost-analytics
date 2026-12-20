@@ -6,7 +6,7 @@ from sqlmodel import Field, SQLModel
 class ShotFreezeFrame(SQLModel, table=True):
     """One visible player's position at the instant of a shot.
 
-    Backfilled from `event.raw_event['shot_freeze_frame']` — the dedicated
+    Extracted from `event.raw_event['shot_freeze_frame']` at ingest — the dedicated
     `frame360` table holds 0 rows in practice, so this is the only positional
     context actually present in the database.
 

@@ -62,10 +62,9 @@ class SoccerMatch(SoccerMatchBase, table=True):
     )
     # Deferred entities (issue #30): nullable FKs alongside the free-text
     # columns above (`referee`, `stadium`, `home_manager_name`,
-    # `away_manager_name`, `competition_stage_name`), which are left in place.
-    # Nothing reads these yet — same "expand only" shape as Phase 1's
-    # identity work — so, like `raw`, they stay off the Base/Public contract
-    # rather than becoming part of the API surface for no consumer.
+    # `away_manager_name`, `competition_stage_name`), which the API still
+    # returns. No endpoint reads the FKs, so, like `raw`, they stay off the
+    # Base/Public contract.
     referee_id: uuid.UUID | None = Field(
         default=None, foreign_key="referee.id", index=True
     )

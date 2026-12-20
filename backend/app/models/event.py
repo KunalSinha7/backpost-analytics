@@ -32,9 +32,10 @@ class Event(EventBase, table=True):
     # would be redundant with this one.
     __table_args__ = (Index("ix_event_match_id_index", "match_id", "index"),)
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    # jsonb, not the json this column started as (see the 20260822 migration
-    # for the conversion rationale) — needed for ->> extraction on the backfill
-    # below and for issue #31's jsonb_array_elements_text on related_events.
+    # jsonb in the database, not the json this column started as (see the
+    # 20260822 migration for the conversion rationale) — needed for the ->>
+    # extraction that links assists and for issue #31's
+    # jsonb_array_elements_text on related_events.
     raw_event: dict = Field(default_factory=dict, sa_type=JSON)
     # Not index=True: these are the leading columns of composite indexes
     # declared in the migrations, which single-column indexes would duplicate.

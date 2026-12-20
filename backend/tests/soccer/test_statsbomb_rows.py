@@ -67,7 +67,7 @@ def test_match_row_retains_the_nine_entity_ids() -> None:
 
 
 def test_match_row_entity_ids_survive_model_dump() -> None:
-    """The backfill reads these out of a dump, not off the attribute."""
+    """Ingest reads these out of a dump, not off the attribute."""
     dumped = StatsBombMatchRow.model_validate(_match_payload()).model_dump()
 
     for field in MATCH_ENTITY_ID_FIELDS:
