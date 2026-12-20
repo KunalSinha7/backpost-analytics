@@ -38,7 +38,7 @@ jobs:
       - uses: tiangolo/latest-changes@a8b61c97c207b9f0770d49ef657e26c5f20c8935 # 0.7.2
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          latest_changes_file: ./release-notes.md
+          latest_changes_file: ./docs/release-notes.md
           latest_changes_header: "## Latest Changes"
           end_regex: "^## "
           debug_logs: true

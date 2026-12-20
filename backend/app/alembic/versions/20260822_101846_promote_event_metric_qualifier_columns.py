@@ -60,7 +60,7 @@ the same family of value (`shot_statsbomb_xg`, `pass_length`, `pass_angle`)
 is cast via `::double precision`, which — unlike `::int` — accepts a decimal
 point natively, so this particular hazard does not apply to them. It is
 recorded here because it is the reason this migration exists at all (§1.5 of
-database-normalization.md), not because these specific casts trip it.
+docs/database-normalization.md), not because these specific casts trip it.
 
 ## Gate — NOT verified in this environment
 
