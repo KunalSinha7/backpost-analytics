@@ -6,18 +6,17 @@ import pytest
 from sqlmodel import Session, col, select
 
 from app.models.competition import Competition, CompetitionSeason, Season
+from app.models.lineup import Lineup
 from app.models.lineup_position import LineupPosition
 from app.models.player import Player
-from app.services.lineup_position_backfill import (
-    LineupPositionBackfillService,
-    parse_clock,
-)
+from app.services.lineup_position import LineupPositionService, parse_clock
 from app.services.player import PlayerService
 from tests.utils.soccer import (
     create_competition,
     create_event,
     create_lineup,
     create_match,
+    create_player,
 )
 
 # The match's last event, so an open-ended stint has a real final whistle to
@@ -65,8 +64,7 @@ def _season_fixture(
     # Created explicitly: the player table is normally populated by the lineup
     # ingest, which these fixtures bypass by inserting lineups directly.
     player_name = f"Stat Player {base}"
-    db.add(Player(statsbomb_id=base, name=player_name))
-    db.commit()
+    create_player(db, player_name, statsbomb_id=base)
     comp = create_competition(db, statsbomb_id=base, season_id=base)
     match = create_match(
         db,
@@ -113,9 +111,9 @@ def _season_fixture(
     )
     db.commit()
 
-    # The fixtures resolve team/player/competition/season as they build, so
-    # only the stint flattening still needs a backfill pass.
-    LineupPositionBackfillService(db).run()
+    # The fixtures insert lineups directly, bypassing `LineupService`, so the
+    # stint flattening that lineup ingest ends with is run here by hand.
+    LineupPositionService(db).populate_for_matches([match.id])
 
     player = db.exec(select(Player).where(Player.statsbomb_id == base)).one()
     edition = db.exec(
@@ -141,7 +139,7 @@ _FULL_MATCH_STINT = [
 ]
 
 
-# ── backfill ────────────────────────────────────────────────────────────────
+# ── stints ──────────────────────────────────────────────────────────────────
 
 
 def test_open_ended_stint_resolves_to_the_final_whistle(db: Session) -> None:
@@ -197,11 +195,12 @@ def test_multi_stint_minutes_sum(db: Session) -> None:
     assert stats.appearances == 1
 
 
-def test_backfill_is_idempotent(db: Session) -> None:
+def test_stint_flattening_is_idempotent(db: Session) -> None:
     _season_fixture(db, base=93003, stints=_FULL_MATCH_STINT, pass_events=1)
     before = len(db.exec(select(LineupPosition)).all())
 
-    second = LineupPositionBackfillService(db).run()
+    match_ids = list(set(db.exec(select(Lineup.match_id)).all()))
+    second = LineupPositionService(db).populate_for_matches(match_ids)
     assert second.stints_created == 0
     assert len(db.exec(select(LineupPosition)).all()) == before
 

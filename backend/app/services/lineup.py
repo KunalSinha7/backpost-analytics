@@ -10,6 +10,7 @@ from app.models.team import TeamAlias
 from app.repositories.lineup import LineupRepository
 from app.repositories.match import MatchRepository
 from app.repositories.player import PlayerRepository
+from app.services.lineup_position import LineupPositionService
 from app.services.resolver import EntityResolver
 from app.utils.statsbomb import StatsBombLineupPlayerRow
 
@@ -23,6 +24,7 @@ class LineupService:
         self.match_repo = MatchRepository(session)
         self.player_repo = PlayerRepository(session)
         self.resolver = EntityResolver(session)
+        self.lineup_position_service = LineupPositionService(session)
 
     def list_by_match(
         self, match_id: uuid.UUID
@@ -115,4 +117,8 @@ class LineupService:
                 len(batch),
             )
 
+        # Stints are flattened from the committed lineups, across every match
+        # of the competition rather than only the ones imported above, so a
+        # re-run also fills in matches whose events arrived later.
+        self.lineup_position_service.populate_for_matches([m.id for m in matches])
         return total_imported

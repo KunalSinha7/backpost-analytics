@@ -331,12 +331,6 @@ class EntityResolver:
                 )
             ).first()
         if player is None:
-            # Fall back to the legacy unique key so a player already created by
-            # another feed is reused rather than duplicated.
-            player = self.session.exec(
-                select(Player).where(Player.statsbomb_id == int(key))
-            ).first()
-        if player is None:
             player = Player(
                 statsbomb_id=int(key),
                 name=name or key,
@@ -345,17 +339,8 @@ class EntityResolver:
             )
             self.session.add(player)
             self.session.flush()
-        else:
-            self.attach_player_source(player)
         self._player_cache[key] = player
         return player
-
-    def attach_player_source(self, player: Player) -> None:
-        """Fill in the source/external id on a player that predates them."""
-        if player.source_id is None:
-            player.source_id = self.source.id
-        if player.external_id is None:
-            player.external_id = normalize_external_id(player.statsbomb_id)
 
     @property
     def source_id(self) -> uuid.UUID:

@@ -7,7 +7,7 @@ class DataSource(SQLModel, table=True):
     """A provider of ingested soccer data, e.g. StatsBomb.
 
     No `*Public` schema: there is no API surface for sources today. Entities
-    gain `source_id` / `external_id` in a later phase; this table is the target.
+    carry `source_id` / `external_id`, which together are their identity.
     """
 
     __tablename__ = "data_source"  # type: ignore[assignment]
