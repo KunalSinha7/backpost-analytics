@@ -21,6 +21,22 @@ Non-goals: real-time serving today, and microservices.
 - **Source payloads are kept, but only per table.** They live in `raw` / `raw_event` jsonb columns on the normalized tables, not in a separate layer.
 - **Player stats are computed per request.** `GET /soccer/players/{id}/stats` runs its queries against the clean tables every time. There are no per-match or team stats.
 
+```mermaid
+flowchart LR
+  SB["StatsBomb open data"]
+  UI["Frontend"]
+  subgraph web["backend process (FastAPI)"]
+    CI["POST /competitions/ingest<br/>runs inside the request"]
+    EI["POST /events/ingest<br/>BackgroundTask"]
+    RD["GET routes<br/>player stats computed per request"]
+  end
+  DB[("Postgres<br/>clean tables<br/>+ raw / raw_event jsonb columns")]
+  UI --> CI & EI & RD
+  CI & EI -->|fetch| SB
+  CI & EI -->|"parse, insert only missing rows"| DB
+  RD -->|"query + aggregate every request"| DB
+```
+
 ## Target architecture
 
 Diagrams are [Mermaid](https://mermaid.js.org/): GitHub renders them, and you edit them as text in this file (preview at [mermaid.live](https://mermaid.live)).
@@ -209,5 +225,130 @@ flowchart LR
 | Later | #134 | Multi-source identity |
 | Later | #135 | Live data ingestion |
 | Later | #136 | Opposition-adjusted metrics with versioned model outputs |
+
+### Architecture after each phase
+
+Each diagram shows the system once that phase is done. Parts with a thick orange border are new or changed in that phase. Parts the phase doesn't touch are left out. Start from the [current state](#current-state) diagram.
+
+**After P0 (#127): job queue and worker.** Ingest moves out of the web process. The API only creates jobs and reports their status. Fetching and parsing still happen together, and stats are still computed per request.
+
+```mermaid
+flowchart LR
+  SB["StatsBomb open data"]
+  UI["Frontend"]
+  subgraph api["api process (FastAPI)"]
+    JB["POST ingest → 202 + job id<br/>GET /jobs, /jobs/{id}"]:::changed
+    RD["GET routes<br/>player stats computed per request"]
+  end
+  subgraph worker["worker process (same image)"]
+    WI["ingest job<br/>fetch + parse + insert missing rows"]:::changed
+  end
+  DB[("Postgres<br/>clean tables + raw columns<br/>+ job table")]:::changed
+  UI -->|"start ingest, poll status"| JB
+  UI --> RD
+  JB -->|enqueue| DB
+  WI -->|"claim job (SKIP LOCKED)"| DB
+  WI -->|fetch| SB
+  WI -->|write clean rows| DB
+  RD --> DB
+  classDef changed stroke:#d97706,stroke-width:3px
+```
+
+**After P1 (#128): modules.** Only the code moves; runtime behaviour is unchanged. `transform` and `stats` start out empty, and the code that fills them moves in during P3 and P4.
+
+```mermaid
+flowchart LR
+  subgraph before["Today: backend/app"]
+    OR["api/routes/*"]
+    OS["services/* (ingest + player stats)"]
+    ORP["repositories/*, models/*"]
+    OC["core/ (config, db, security)"]
+  end
+  subgraph after["After P1: modules"]
+    API["api<br/>routes, read queries,<br/>player stats (until P4)"]:::changed
+    ING["ingestion<br/>fetch + parse (parse moves in P3)"]:::changed
+    TR["transform<br/>(empty until P3)"]:::changed
+    ST["stats<br/>(empty until P4)"]:::changed
+    CORE["core<br/>db, settings, models, job queue"]:::changed
+  end
+  OR --> API
+  OS --> ING
+  OS -->|"get_season_stats"| API
+  ORP --> CORE
+  OC --> CORE
+  API & ING & TR & ST -->|"only allowed import"| CORE
+  classDef changed stroke:#d97706,stroke-width:3px
+```
+
+**After P2 (#129): raw layer.** Ingestion stores every payload with a content hash and enqueues a transform job only for matches whose payload changed. Until P3 is done, it also keeps parsing directly into the clean tables, so nothing downstream breaks.
+
+```mermaid
+flowchart LR
+  SB["StatsBomb open data"]
+  subgraph worker["worker process"]
+    ING["ingestion job<br/>fetch, hash, store"]:::changed
+    PARSE["parse + insert missing rows<br/>(still in ingestion until P3)"]
+  end
+  RAW[("raw_payload<br/>payload + content_hash")]:::changed
+  CLEAN[("clean tables<br/>+ raw columns (kept until P3)")]
+  Q[("job table")]
+  ING -->|fetch| SB
+  ING -->|"write if hash new / changed"| RAW
+  ING -->|"changed → enqueue transform(match)"| Q
+  ING --> PARSE --> CLEAN
+  classDef changed stroke:#d97706,stroke-width:3px
+```
+
+**After P3 (#130): per-match transforms.** Parsing moves from ingestion into `transform` jobs that read `raw_payload` and replace one match's clean rows at a time, so corrections take effect. The per-table `raw` columns are no longer needed. Stats are still computed per request.
+
+```mermaid
+flowchart LR
+  SB["StatsBomb open data"]
+  subgraph worker["worker process"]
+    ING["ingestion job<br/>fetch, hash, store"]
+    TR["transform(match) job<br/>source adapter → canonical model"]:::changed
+  end
+  RAW[("raw_payload")]
+  CLEAN[("clean tables<br/>(raw columns dropped)")]:::changed
+  Q[("job table")]
+  API["api process<br/>player stats computed per request"]
+  ING -->|fetch| SB
+  ING --> RAW
+  ING -->|"enqueue transform(match)"| Q
+  Q --> TR
+  RAW --> TR
+  TR -->|"replace the match's rows, one transaction"| CLEAN
+  TR -->|"enqueue stats(match)"| Q
+  CLEAN --> API
+  classDef changed stroke:#d97706,stroke-width:3px
+```
+
+**After P4 (#131): calculated layer.** `stats` jobs fill the calculated tables, and the API serves stats from them instead of aggregating on each request. This is the [target architecture](#target-architecture) for StatsBomb. #125, #126, #132 and #133 then add tables to this layer without changing its shape.
+
+```mermaid
+flowchart LR
+  SB["StatsBomb open data"]
+  subgraph worker["worker process"]
+    ING["ingestion job"]
+    TR["transform(match) job"]
+    ST["stats(match) job<br/>per-match rows, then affected<br/>season + career rows"]:::changed
+  end
+  RAW[("raw_payload")]
+  CLEAN[("clean tables")]
+  CALC[("calculated tables<br/>*_match_stats, *_season_stats,<br/>*_career_stats")]:::changed
+  Q[("job table")]
+  API["api process<br/>stats served from calculated tables"]:::changed
+  ING -->|fetch| SB
+  ING --> RAW
+  ING -->|"enqueue transform"| Q
+  Q --> TR
+  RAW --> TR --> CLEAN
+  TR -->|"enqueue stats"| Q
+  Q --> ST
+  CLEAN --> ST --> CALC
+  CALC -->|"precomputed stats"| API
+  CLEAN -->|"match context, events"| API
+  classDef changed stroke:#d97706,stroke-width:3px
+```
 
 Related, but separate from this plan: #122 (closed by #124), #123 (the E2E suite runs on every `compose watch`), #52 (soccer E2E coverage), #38 (OpenLineage).
