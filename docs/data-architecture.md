@@ -107,8 +107,11 @@ sequenceDiagram
   S->>S: affected = entities in old stats rows ∪ entities in new clean rows
   S->>S: rebuild per-match rows, delete rows for entities no longer in the match
   S->>Q: enqueue rollup(entity, competition season) for each affected entity
-  Q->>S: rollup jobs (one at a time per entity)
-  S->>S: re-sum season and career rows from per-match rows
+  Q->>S: rollup jobs (one at a time per entity + season)
+  S->>S: re-sum season rows from per-match rows
+  S->>Q: enqueue rollup_career(entity)
+  Q->>S: rollup_career jobs (one at a time per entity)
+  S->>S: re-sum career rows from season rows
 ```
 
 What a single match reprocesses:
@@ -117,10 +120,10 @@ What a single match reprocesses:
 flowchart TD
   M["New or corrected match<br/>e.g. Real Madrid vs Barcelona"] --> PM["player_match_stats<br/>~30 players in the match"]
   M --> TM["team_match_stats<br/>2 teams"]
-  PM --> PS["player_competition_season_stats<br/>those players, 1 competition season"]
-  PS --> PC["player_career_stats<br/>those players"]
-  TM --> TS["team_competition_season_stats<br/>2 teams, 1 competition season"]
-  TS --> TC["team_career_stats<br/>2 teams"]
+  PM -->|"rollup job"| PS["player_competition_season_stats<br/>those players, 1 competition season"]
+  PS -->|"rollup_career job"| PC["player_career_stats<br/>those players"]
+  TM -->|"rollup job"| TS["team_competition_season_stats<br/>2 teams, 1 competition season"]
+  TS -->|"rollup_career job"| TC["team_career_stats<br/>2 teams"]
   X["Every other player, team and competition season<br/>not touched"]:::untouched
   classDef untouched stroke-dasharray: 5 5
 ```
@@ -131,8 +134,8 @@ Rules that keep this correct:
 - **Jobs read current state, not a snapshot.** A transform reads the latest raw rows for its match, and a rollup re-sums whatever per-match rows exist when it runs. That is what makes it safe to collapse duplicate jobs.
 - **Higher-level stats are sums of per-match rows.** Season and career rows are never computed independently of the match rows they summarize.
 - **The affected set includes removals.** A correction can take a player out of a match. The stats job therefore uses the entities in the match's existing stats rows as well as those in the new clean rows, deletes per-match rows for entities that are no longer in the match, and rolls up both sets. A match deleted at the source, or moved to another competition season, is handled the same way.
-- **A full rebuild must match the incremental path.** A full rebuild runs the same per-match transform and stats code for every match, then the rollups. It is not a separate implementation, for example in DuckDB. The test compares tables ignoring the surrogate ids of shared entities, and compares float columns (such as xG) with a tolerance.
-- **Shared-entity attributes are deterministic.** Fields that several matches can set, such as `player.nickname` or `nationality`, take the value from the most recently fetched payload, not whichever match was processed first. #134 extends this to per-field precedence between providers.
+- **A full rebuild must match the incremental path.** A full rebuild runs the same per-match transform and stats code for every match, then the rollups. It is not a separate implementation, for example in DuckDB. The test compares tables ignoring the surrogate ids of shared entities and of `soccer_match`, and compares float columns (such as xG) with a tolerance.
+- **Shared-entity attributes are deterministic.** Fields that several matches can set, such as `player.nickname` or `nationality`, take the value from the most recently fetched payload, not whichever match was processed first: an update applies only if the payload's `fetched_at` is newer than the entity's stored `attrs_fetched_at`. #134 extends this to per-field precedence between providers.
 
 Postgres materialized views don't fit, because `REFRESH MATERIALIZED VIEW` recomputes the whole view.
 
@@ -142,26 +145,26 @@ The clean layer has two kinds of rows, and a match transform treats them differe
 
 | Kind | Tables | What a transform does |
 |---|---|---|
-| The match itself | `soccer_match` | Upserts it on `(source_id, external_id)`. The row and its id are never replaced, so `/match/{id}` URLs and `*_match_stats` foreign keys stay valid |
+| The match itself | `soccer_match` | Upserts it on `(source_id, external_id)`, which P3 adds to the table (today it only has `statsbomb_id`). The row and its id are never replaced, so `/match/{id}` URLs and `*_match_stats` foreign keys stay valid |
 | Shared entities | `player`, `team`, `team_alias`, `position`, `referee`, `stadium`, `manager`, `competition`, `season`, `competition_stage` | Get-or-create with `INSERT … ON CONFLICT DO NOTHING`, then `SELECT`, so two workers creating the same new player don't collide. Never deleted by a match transform |
 | Match-owned rows | `event`, `event_relation`, `match_formation`, `match_formation_player`, `shot_freeze_frame`, `frame360`, `lineup`, `lineup_position` | Deleted and re-inserted inside the transaction. Most of these foreign keys are RESTRICT today, so the delete runs in FK order or the migration switches them to `ON DELETE CASCADE` |
 
-**Ids stay stable.** Match-owned rows get deterministic ids: `uuid5` from the source and the row's natural key (for example, the event's external id, or match + player for a lineup). Reprocessing a match recreates the same ids, so event links and frontend keys survive a correction, and "transforming twice gives identical rows" can be checked literally. P3 switches existing rows to these ids once, during the cutover.
+**Ids stay stable.** Match-owned rows get deterministic ids: `uuid5` from the source and the row's natural key built from provider ids, never from our own uuids (for example, the event's external id, or the StatsBomb match id + StatsBomb player id for a lineup). A rebuild into an empty database then produces the same ids. Reprocessing a match recreates the same ids, so event links and frontend keys survive a correction, and "transforming twice gives identical rows" can be checked literally. P3 switches existing rows to these ids once, during the cutover.
 
 ### Concurrency
 
 The design assumes several workers. Three rules stop jobs from running into each other:
 
 - **Duplicate jobs collapse.** A partial unique index on `(kind, entity_key) WHERE status = 'queued'` means enqueueing a job that's already waiting is a no-op.
-- **One transform per match at a time.** A transform takes `pg_advisory_xact_lock` on its match before reading raw rows. Without it, two delete-and-insert transactions on the same match would collide on unique keys or interleave.
-- **One rollup per entity at a time.** Season and career rows are rebuilt by a `rollup(entity, competition season)` job, not inside the match's stats job. Two matches for the same team therefore can't each compute a sum that misses the other's uncommitted match row and then overwrite one another. The rollup takes an advisory lock on its key. A job that needs several keys locks them in sorted order to avoid deadlocks.
+- **Every handler locks its job's key.** Dedup only covers queued jobs: a job can be enqueued again while one is running, and an expired lease can hand a job to a second worker while the first is still alive. So each handler takes `pg_advisory_xact_lock` on its `entity_key` before reading anything. `transform(match)` and `stats(match)` both lock the match. Without this, two delete-and-insert transactions on the same match would collide on unique keys or interleave.
+- **One rollup per key at a time.** Season rows are rebuilt by a `rollup(entity, competition season)` job, not inside the match's stats job, so two matches for the same team can't each compute a sum that misses the other's uncommitted match row. Career rows get their own `rollup_career(entity)` job, enqueued (deduplicated) by each season rollup and locked on the entity alone. Otherwise two rollups for the same player in different competition seasons, say a league match and a cup match, would hold different locks and overwrite the career row. A job that needs several keys locks them in sorted order to avoid deadlocks.
 
-Tested by running two stats jobs at once for matches of the same team, then checking that the season row equals the sum of its match rows.
+Tested by running, at once: two stats jobs for matches of the same team (season row equals the sum of its match rows); two rollups for one player in different competition seasons (career row equals the sum of season rows); and two copies of `stats(match)` for the same match.
 
 ### Job lifecycle
 
 - **Claim:** a short transaction picks a job with `FOR UPDATE SKIP LOCKED`, sets it to `running` with a lease (`locked_until`), and commits. The job then runs in its own transactions.
-- **Heartbeat and reclaim:** a running worker extends its lease. A job whose lease expires, for example because its worker crashed, goes back to `queued`.
+- **Heartbeat and reclaim:** a running worker extends its lease. A job whose lease expires, for example because its worker crashed, goes back to `queued`. If an identical job is already queued (the dedup index), the reclaimed one is marked `superseded` instead.
 - **Retries:** exponential backoff, up to `max_attempts`, then `failed` with the last error. Failed jobs are visible in the job-status endpoints.
 - **Size:** after P2, every job is one match or one entity, so a retry repeats a small piece of work, not a whole competition.
 - **Monitoring:** queue depth, failed-job count, and the age of the oldest queued job. Without these, a stuck pipeline looks like stale data with no error.
@@ -246,7 +249,7 @@ Each phase depends on the one before it. The frontend issues can start as soon a
 ```mermaid
 flowchart LR
   P0["#127 P0: job queue + worker"] --> P1["#128 P1: modules"] --> P2["#129 P2: raw layer"] --> P3["#130 P3: transforms"] --> P4["#131 P4: calculated layer"]
-  P4 --> S125["#125 player match stats"] --> S126["#126 player season/career"]
+  P4 ===|"ship together"| S125["#125 player match stats"] --> S126["#126 player season/career"]
   P4 --> S132["#132 team stats"]
   S125 & S126 & S132 --> S133["#133 xG"]
   S125 & S126 --> F121["#121 player pages"]
@@ -301,7 +304,7 @@ flowchart LR
   classDef changed stroke:#d97706,stroke-width:3px
 ```
 
-**After P1 (#128): modules.** Only the code moves; runtime behaviour is unchanged. Service code that serves API routes (user, the `list_*` reads, player stats) goes to `api`, and the ingest code goes to `ingestion`. `transform` and `stats` start out empty, and the code that fills them moves in during P3 and P4.
+**After P1 (#128): modules.** Only the code moves; runtime behaviour is unchanged. Service and repository code that serves API routes (user, the `list_*` reads, player stats queries) goes to `api`. Repository code the pipeline writes through goes with its module, and table models go to `core`. The ingest code goes to `ingestion`. `transform` and `stats` start out empty, and the code that fills them moves in during P3 and P4.
 
 ```mermaid
 flowchart LR
@@ -309,7 +312,9 @@ flowchart LR
     OR["api/routes/*"]
     OS["services/* ingest methods"]
     OSR["services/* reads:<br/>user, list_*, get_season_stats"]
-    ORP["repositories/*, models/*"]
+    ORP["models/*"]
+    ORR["repositories/* read queries<br/>(list_*, player season_*)"]
+    ORW["repositories/* ingest writes"]
     OC["core/ (config, db, security)"]
   end
   subgraph after["After P1: modules"]
@@ -323,6 +328,8 @@ flowchart LR
   OS --> ING
   OSR --> API
   ORP --> CORE
+  ORR --> API
+  ORW --> ING
   OC --> CORE
   API & ING & TR & ST -->|"only allowed import"| CORE
   classDef changed stroke:#d97706,stroke-width:3px
@@ -355,7 +362,7 @@ Cutover, in order:
 
 1. Fetch everything again into `raw_payload`. The existing `raw` columns hold flattened rows, so they can't be converted.
 2. Transform every match. This also moves match-owned rows to the stable `uuid5` ids.
-3. Check row counts against the tables as they were before the cutover.
+3. Produce a diff report of row counts against the tables as they were before the cutover, and review it. Counts can legitimately change where StatsBomb corrected data, so this is a review, not an equality check.
 4. Only then drop the `raw` / `raw_event` columns, in a separate, later migration.
 
 ```mermaid
@@ -391,7 +398,7 @@ flowchart LR
     ING["ingestion job"]
     TR["transform(match) job"]
     ST["stats(match) job<br/>per-match rows for old ∪ new entities"]:::changed
-    RU["rollup(entity, season) job<br/>re-sum season + career rows"]:::changed
+    RU["rollup(entity, season) and<br/>rollup_career(entity) jobs"]:::changed
   end
   RAW[("raw_payload")]
   CLEAN[("clean tables")]
