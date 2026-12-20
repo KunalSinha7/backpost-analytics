@@ -6,7 +6,7 @@ Status: **proposed** (2026-12-20). Tracking issue: #137.
 
 - **Layered data.** Keep what a provider sent, separately from the cleaned data, and separately from calculated stats, so each layer can be rebuilt from the one below.
 - **Incremental processing.** A new or corrected match reprocesses only that match and the players, teams and competition seasons in it, not unrelated data.
-- **Fast reads.** The API serves precomputed rows. Nothing is aggregated per request.
+- **Fast reads.** Stats endpoints serve precomputed rows and never aggregate events per request. Cheap listing counters (`match_count`, `event_match_count`, `has_events`) stay as indexed queries on the clean tables.
 - **Room to grow.** More stats (xG, team stats), more providers (other APIs, scraping), live data, and model-based metrics such as strength of opposition, without redesigning the pipeline.
 - **Stay simple.** One repo, one Docker image, one Postgres database. New infrastructure is added only when a concrete need appears.
 
@@ -17,6 +17,7 @@ Non-goals: real-time serving today, and microservices.
 - **Fetching and parsing happen together.** StatsBomb open data is fetched and normalized in one step:
   - `POST /soccer/competitions/ingest` runs competitions and matches synchronously inside the request.
   - `POST /soccer/events/ingest` runs events, lineups (including stints) and 360 frames as a FastAPI `BackgroundTask` in the web process.
+  - `GET /soccer/competitions/available` imports statsbombpy inside the route and fetches StatsBomb's competition list over the network on every Ingest page load.
 - **Existing rows are never updated.** Matches and lineups already stored are skipped. Events are downloaded again for every match on every run, but rows that already exist are skipped. Either way, StatsBomb corrections to existing matches are never picked up.
 - **Source payloads are kept, but only per table, and not as sent.** `competition_season`, `soccer_match`, `lineup` (`raw`) and `event` (`raw_event`) store the flattened row that statsbombpy's DataFrame produced, not the provider's JSON. `frame360` stores only parsed fields. None of this is a separate layer.
 - **Player stats are computed per request.** `GET /soccer/players/{id}/stats` runs its queries against the clean tables every time. There are no per-match or team stats.
@@ -52,7 +53,7 @@ flowchart LR
     LIVE["Live feeds (later)"]
   end
   RAW[("Raw layer<br/>raw_payload + content_hash")]
-  CLEAN[("Clean layer<br/>match, event, lineup,<br/>lineup_position, ...")]
+  CLEAN[("Clean layer<br/>soccer_match, event, lineup,<br/>lineup_position, ...")]
   CALC[("Calculated layer<br/>*_match_stats, *_season_stats,<br/>*_career_stats")]
   SRV["API (read-only)"]
   SB & OAPI & SCR & LIVE -->|ingestion| RAW
@@ -72,8 +73,12 @@ flowchart LR
 
 - **Format.** `payload` is the provider's JSON, not a DataFrame row. For StatsBomb that means statsbombpy's dict format, or the files themselves.
 - **Grain.** There is one row per match for each of matches, events, lineups and 360 frames, so that a change can be traced to a single match. The per-season matches file is split into one row per match. The competitions list is one row per competition season.
+- **Key and retention.** `raw_payload` is unique on `(source_id, kind, external_id)` and upserted: it holds the latest payload, not a history. A `final` payload replaces a `provisional` one (#135).
 - **Hash.** `content_hash` is the sha256 of canonical JSON (sorted keys, no whitespace), so the same data always hashes the same.
-- **Avoiding refetches.** StatsBomb's `last_updated` / `last_updated_360` on the match can be used to skip fetching events, lineups and frames that haven't changed.
+- **Match discovery.** Ingestion finds a competition season's matches from its own `matches` raw rows, never from the clean `soccer_match` table, so it doesn't depend on transform having run.
+- **When to refetch.** A match's events, lineups and frames are fetched when the match is new, or when its `last_updated` / `last_updated_360` changed. Event corrections live in the events file, so a changed `last_updated` must trigger refetching them before the transform job is enqueued. Ingestion writes all of a match's changed raw rows and enqueues one `transform(match)` in a single transaction.
+- **Competition seasons.** `soccer_match.competition_season_id` is NOT NULL, so `transform(match)` get-or-creates its competition season from the latest `competitions` raw row, like any shared entity. There's no ordering dependency on a separate competitions transform. A changed `competitions` row enqueues `transform(competition_season)` to update the catalog fields.
+- **Ingest page catalog.** After P2, `GET /soccer/competitions/available` reads the `competitions` raw rows that ingestion syncs, instead of calling StatsBomb from the API process.
 
 ### Work queue and change propagation
 
@@ -83,7 +88,7 @@ A Postgres `job` table is the only coordination between stages. Nothing calls ac
 2. **Transform** rebuilds that match's clean rows in one transaction (see [Transform unit of work](#transform-unit-of-work)), and enqueues a **stats job for that match** in that same transaction.
 3. **Stats** rebuilds that match's per-match rows, works out which players, teams and competition seasons were affected, and rebuilds only their season and career rows.
 
-Writing a row and enqueueing the job that follows it always commit together. Otherwise a crash between the two leaves a changed payload whose hash already matches, and that match is never reprocessed. This is the main reason the queue lives in Postgres.
+Writing a row and enqueueing the job that follows it always commit together. Otherwise a crash between the two leaves a changed payload whose hash already matches, and that match is never reprocessed. The rule applies to every hop: ingestion → `transform`, `transform` → `stats`, `stats` → `rollup`, and `rollup` → `rollup_career`. This is the main reason the queue lives in Postgres.
 
 ```mermaid
 sequenceDiagram
@@ -133,7 +138,7 @@ Rules that keep this correct:
 - **Every job is safe to re-run.** Running a job twice produces the same rows. Retries also depend on the [job lifecycle](#job-lifecycle) and on the [concurrency](#concurrency) rules.
 - **Jobs read current state, not a snapshot.** A transform reads the latest raw rows for its match, and a rollup re-sums whatever per-match rows exist when it runs. That is what makes it safe to collapse duplicate jobs.
 - **Higher-level stats are sums of the level below.** Season rows sum per-match rows, and career rows sum season rows. Neither is ever computed independently of the rows it summarizes.
-- **The affected set includes removals.** A correction can take a player out of a match. The stats job therefore uses the entities in the match's existing stats rows as well as those in the new clean rows, deletes per-match rows for entities that are no longer in the match, and rolls up both sets. A match deleted at the source, or moved to another competition season, is handled the same way.
+- **The affected set includes removals.** A correction can take a player out of a match. The stats job therefore uses the entities in the match's existing stats rows as well as those in the new clean rows, deletes per-match rows for entities that are no longer in the match, and rolls up both sets. A match deleted at the source, or moved to another competition season, is handled the same way. When a rollup finds no per-match rows left for its `(entity, competition season)`, it deletes the season row, and `rollup_career` deletes a career row with no season rows left, so incremental results match a full rebuild.
 - **A full rebuild must match the incremental path.** A full rebuild runs the same per-match transform and stats code for every match, then the rollups. It is not a separate implementation, for example in DuckDB. The test compares tables ignoring the surrogate ids of shared entities and of `soccer_match`, and compares float columns (such as xG) with a tolerance.
 - **Shared-entity attributes are deterministic.** Fields that several matches can set, such as `player.nickname` or `nationality`, take the value from the most recently fetched payload, not whichever match was processed first: an update applies only if the payload's `fetched_at` is newer than the entity's stored `attrs_fetched_at`. #134 extends this to per-field precedence between providers.
 
@@ -147,9 +152,9 @@ The clean layer has two kinds of rows, and a match transform treats them differe
 |---|---|---|
 | The match itself | `soccer_match` | Upserts it on `(source_id, external_id)`, which P3 adds to the table (today it only has `statsbomb_id`). The row and its id are never replaced, so `/match/{id}` URLs and `*_match_stats` foreign keys stay valid |
 | Shared entities | `player`, `team`, `team_alias`, `position`, `referee`, `stadium`, `manager`, `competition`, `season`, `competition_stage` | Get-or-create with `INSERT … ON CONFLICT DO NOTHING`, then `SELECT`, so two workers creating the same new player don't collide. Never deleted by a match transform |
-| Match-owned rows | `event`, `event_relation`, `match_formation`, `match_formation_player`, `shot_freeze_frame`, `frame360`, `lineup`, `lineup_position` | Deleted and re-inserted inside the transaction. Most of these foreign keys are RESTRICT today, so the delete runs in FK order or the migration switches them to `ON DELETE CASCADE` |
+| Match-owned rows | `event`, `event_relation`, `match_formation`, `match_formation_slot`, `shot_freeze_frame`, `frame360`, `lineup`, `lineup_position` | Deleted and re-inserted inside the transaction. Most of these foreign keys are RESTRICT today, so the delete runs in FK order or the migration switches them to `ON DELETE CASCADE` |
 
-**Ids stay stable.** Match-owned rows get deterministic ids: `uuid5` from the source and the row's natural key built from provider ids, never from our own uuids (for example, the event's external id, or the StatsBomb match id + StatsBomb player id for a lineup). A rebuild into an empty database then produces the same ids. Reprocessing a match recreates the same ids, so event links and frontend keys survive a correction, and "transforming twice gives identical rows" can be checked literally. P3 switches existing rows to these ids once, during the cutover.
+**Ids stay stable.** Match-owned rows get deterministic ids: `uuid5` from the source and the row's natural key built from provider ids, never from our own uuids (for example, the event's external id, or the StatsBomb match id + StatsBomb player id for a lineup). Rows without their own provider id (`lineup_position`, `match_formation_slot`, `shot_freeze_frame`) add their index in the source array to the key, because a player can have several stints in the same position in one match. A rebuild into an empty database then produces the same ids. Reprocessing a match recreates the same ids, so event links and frontend keys survive a correction, and "transforming twice gives identical rows" can be checked literally. P3 switches existing rows to these ids once, during the cutover.
 
 ### Concurrency
 
@@ -244,18 +249,21 @@ Stats like xG, totals and per-90 are additive and stay incremental. Strength-of-
 
 ## Plan
 
-Each phase depends on the one before it. The frontend issues can start as soon as the API they need exists. Dashed arrows lead to later, unscheduled work.
+Each phase depends on the one before it. The frontend issues can start as soon as the API they need exists. Thick lines join issues that ship together. Dashed arrows are soft dependencies or lead to later, unscheduled work.
 
 ```mermaid
 flowchart LR
   P0["#127 P0: job queue + worker"] --> P1["#128 P1: modules"] --> P2["#129 P2: raw layer"] --> P3["#130 P3: transforms"] --> P4["#131 P4: calculated layer"]
-  P4 ===|"ship together"| S125["#125 player match stats"] --> S126["#126 player season/career"]
+  P4 ===|"ship together"| S125["#125 player match stats"]
+  P4 ===|"ship together"| S126["#126 player season/career"]
+  S125 --> S126
   P4 --> S132["#132 team stats"]
   S125 & S126 & S132 --> S133["#133 xG"]
   S125 & S126 --> F121["#121 player pages"]
+  F124 -.->|"links to /match/{id}"| F121
   F124["#124 match pages (can start now)"]
-  P1 -.-> L134["#134 multi-source identity (later)"]
-  P2 -.-> L135["#135 live ingestion (later)"]
+  P3 -.-> L134["#134 multi-source identity (later)"]
+  P4 -.-> L135["#135 live ingestion (later)"]
   S133 -.-> L136["#136 opposition-adjusted (later)"]
 ```
 
@@ -265,9 +273,9 @@ flowchart LR
 | P1 | #128 | Split into `core` / `ingestion` / `transform` / `stats` / `api` modules with pytestarch boundaries |
 | P2 | #129 | Raw layer: `raw_payload` with content hashes; changed payloads enqueue their match |
 | P3 | #130 | Per-match transforms from raw to the clean layer; source adapter interface |
-| P4 | #131 | Calculated layer: change propagation and rollup framework, shipped with #125's `player_match_stats` as its first table |
+| P4 | #131 | Calculated layer: change propagation and rollup framework, shipped together with #125 and #126 so it's tested against real match, season and career tables |
 | Stats | #125 | Player stats and events for a single match (`player_match_stats`) |
-| Stats | #126 | Player season and career stats (sums of match rows) |
+| Stats | #126 | Player season stats (sums of match rows) and career stats (sums of season rows) |
 | Stats | #132 | Team match, season and career stats |
 | Stats | #133 | xG for players and teams |
 | Frontend | #124 | Match pages (`/match/{id}` overview, events, visualize). Uses existing endpoints; can start now |
@@ -304,7 +312,7 @@ flowchart LR
   classDef changed stroke:#d97706,stroke-width:3px
 ```
 
-**After P1 (#128): modules.** Only the code moves; runtime behaviour is unchanged. Service and repository code that serves API routes (user, the `list_*` reads, player stats queries) goes to `api`. Repository code the pipeline writes through goes with its module, and table models go to `core`. The ingest code goes to `ingestion`. `transform` and `stats` start out empty, and the code that fills them moves in during P3 and P4.
+**After P1 (#128): modules.** Only the code moves; runtime behaviour is unchanged. One exception to the import rule is documented and temporary: `GET /competitions/available` keeps calling StatsBomb from the API until P2 gives it a synced catalog to read. Service and repository code that serves API routes (user, the `list_*` reads, player stats queries) goes to `api`. Repository code the pipeline writes through goes with its module, and table models go to `core`. The ingest code goes to `ingestion`. `transform` and `stats` start out empty, and the code that fills them moves in during P3 and P4.
 
 ```mermaid
 flowchart LR
@@ -318,7 +326,7 @@ flowchart LR
     OC["core/ (config, db, security)"]
   end
   subgraph after["After P1: modules"]
-    API["api<br/>routes, read queries,<br/>player stats (until #126)"]:::changed
+    API["api<br/>routes, read queries,<br/>player stats (until P4)"]:::changed
     ING["ingestion<br/>fetch + parse (parse moves in P3)"]:::changed
     TR["transform<br/>(empty until P3)"]:::changed
     ST["stats<br/>(empty until P4)"]:::changed
@@ -363,7 +371,7 @@ Cutover, in order:
 1. Fetch everything again into `raw_payload`. The existing `raw` columns hold flattened rows, so they can't be converted.
 2. Transform every match. This also moves match-owned rows to the stable `uuid5` ids.
 3. Produce a diff report of row counts against the tables as they were before the cutover, and review it. Counts can legitimately change where StatsBomb corrected data, so this is a review, not an equality check.
-4. Only then drop the `raw` / `raw_event` columns, in a separate, later migration.
+4. Only then drop the `raw` / `raw_event` columns, in a separate, later migration. Before that, the derivation queries that read those columns in SQL must be rewritten against `raw_payload` or the parsed clean rows: `EventRepository.link_assist_events_for_match`, `EventRelationRepository`, `MatchFormationRepository`, `ShotFreezeFrameRepository` and `LineupPositionService`. The formation and freeze-frame queries also join on `player.statsbomb_id`, which has to go through the source mapping instead.
 
 ```mermaid
 flowchart LR
@@ -389,7 +397,7 @@ flowchart LR
   classDef changed stroke:#d97706,stroke-width:3px
 ```
 
-**After P4 (#131): calculated layer.** `stats` and `rollup` jobs fill the calculated tables. P4 ships with #125's `player_match_stats` as its first table, so the framework is tested against a real table. Once #126 adds the season and career tables, the player stats endpoint reads from them instead of aggregating on each request. That is the [target architecture](#target-architecture) for StatsBomb. #132 and #133 then add tables to this layer without changing its shape.
+**After P4 (#131): calculated layer.** `stats` and `rollup` jobs fill the calculated tables. P4 ships together with #125 (`player_match_stats`) and #126 (season and career tables), so match, season and career propagation are all tested against real tables, and the player stats endpoint reads from them instead of aggregating on each request. That is the [target architecture](#target-architecture) for StatsBomb. #132 and #133 then add tables to this layer without changing its shape.
 
 ```mermaid
 flowchart LR
@@ -404,7 +412,7 @@ flowchart LR
   CLEAN[("clean tables")]
   CALC[("calculated tables<br/>*_match_stats, *_season_stats,<br/>*_career_stats")]:::changed
   Q[("job table")]
-  API["api process<br/>stats from calculated tables<br/>(player stats endpoint once #126 lands)"]:::changed
+  API["api process<br/>player stats from calculated tables"]:::changed
   ING -->|fetch| SB
   ING --> RAW
   ING -->|"enqueue transform"| Q
@@ -420,4 +428,4 @@ flowchart LR
   classDef changed stroke:#d97706,stroke-width:3px
 ```
 
-Related, but separate from this plan: #122 (closed by #124), #123 (the E2E suite runs on every `compose watch`), #52 (soccer E2E coverage), #38 (OpenLineage).
+Related, but separate from this plan: #122 (to be closed by #124), #123 (the E2E suite runs on every `compose watch`), #52 (soccer E2E coverage), #38 (OpenLineage).
