@@ -23,14 +23,27 @@ Non-goals: real-time serving today, and microservices.
 
 ## Target architecture
 
+Diagrams are [Mermaid](https://mermaid.js.org/): GitHub renders them, and you edit them as text in this file (preview at [mermaid.live](https://mermaid.live)).
+
 ### Layers
 
-```
-providers ──▶ raw layer ──▶ clean layer ──▶ calculated layer ──▶ API
-(StatsBomb,   raw_payload   event, lineup,  player_match_stats,   read-only
- APIs, live,  + hash        lineup_position, team_match_stats,
- scraping)                  match, …        *_season_stats,
-                                            *_career_stats
+```mermaid
+flowchart LR
+  subgraph Providers
+    SB["StatsBomb open data"]
+    OAPI["Other APIs"]
+    SCR["Scrapers"]
+    LIVE["Live feeds (later)"]
+  end
+  RAW[("Raw layer<br/>raw_payload + content_hash")]
+  CLEAN[("Clean layer<br/>match, event, lineup,<br/>lineup_position, ...")]
+  CALC[("Calculated layer<br/>*_match_stats, *_season_stats,<br/>*_career_stats")]
+  SRV["API (read-only)"]
+  SB & OAPI & SCR & LIVE -->|ingestion| RAW
+  RAW -->|transform| CLEAN
+  CLEAN -->|stats| CALC
+  CALC -->|"precomputed stats"| SRV
+  CLEAN -->|"match context, events"| SRV
 ```
 
 | Layer | Contents | Written by | Rebuilt from |
@@ -46,6 +59,44 @@ A Postgres `job` table is the only coordination between stages. Nothing calls ac
 1. **Ingest** writes raw rows. When a payload's hash is new or has changed, it enqueues a **transform job for that match**.
 2. **Transform** rebuilds that match's clean rows in one transaction, replacing them so that corrections take effect, then enqueues a **stats job for that match**.
 3. **Stats** rebuilds that match's per-match rows, works out which players, teams and competition seasons were affected, and rebuilds only their season and career rows.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant P as Provider
+  participant I as ingestion
+  participant Q as job queue
+  participant T as transform
+  participant S as stats
+  I->>P: fetch matches / events / lineups
+  I->>I: compare content_hash with stored raw_payload
+  alt payload new or changed
+    I->>Q: enqueue transform(match_id)
+  else unchanged
+    I->>I: skip
+  end
+  Q->>T: transform(match_id)
+  T->>T: replace the match's clean rows (one transaction)
+  T->>Q: enqueue stats(match_id)
+  Q->>S: stats(match_id)
+  S->>S: rebuild per-match rows
+  S->>S: find affected players, teams, competition seasons
+  S->>S: rebuild only their season and career rows
+```
+
+What a single match reprocesses:
+
+```mermaid
+flowchart TD
+  M["New or corrected match<br/>e.g. Real Madrid vs Barcelona"] --> PM["player_match_stats<br/>~30 players in the match"]
+  M --> TM["team_match_stats<br/>2 teams"]
+  PM --> PS["player_competition_season_stats<br/>those players, 1 competition season"]
+  PS --> PC["player_career_stats<br/>those players"]
+  TM --> TS["team_competition_season_stats<br/>2 teams, 1 competition season"]
+  TS --> TC["team_career_stats<br/>2 teams"]
+  X["Every other player, team and competition season<br/>not touched"]:::untouched
+  classDef untouched stroke-dasharray: 5 5
+```
 
 Rules that keep this correct:
 
@@ -64,6 +115,22 @@ backend/app/
   transform/   raw → clean (canonical model, source adapters)
   stats/       clean → calculated tables
   api/         read-only routes + create-job / job-status
+```
+
+```mermaid
+flowchart LR
+  UI["Frontend"] -->|"reads, create job, job status"| APIP["api process<br/>FastAPI"]
+  APIP -->|"read calculated + clean; enqueue jobs"| DB[("Postgres<br/>raw, clean, calculated, job")]
+  W["worker process<br/>ingestion, transform, stats"] -->|"claim jobs, write layers"| DB
+  W -->|fetch| PROV["Providers"]
+  LRX["live-receiver (later)"] -.->|"provisional payloads"| DB
+  subgraph modules["Allowed imports: every module depends only on core"]
+    direction TB
+    api --> core
+    ingestion --> core
+    transform --> core
+    stats --> core
+  end
 ```
 
 - **How modules communicate:** only through the database. Boundaries are enforced with pytestarch, which already checks routes → services → repositories. For example, `api` may not import `ingestion`, `transform` or `stats`.
@@ -111,7 +178,20 @@ Stats like xG, totals and per-90 are additive and stay incremental. Strength-of-
 
 ## Plan
 
-Each phase depends on the one before it. The frontend issues can start as soon as the API they need exists.
+Each phase depends on the one before it. The frontend issues can start as soon as the API they need exists. Dashed arrows lead to later, unscheduled work.
+
+```mermaid
+flowchart LR
+  P0["#127 P0: job queue + worker"] --> P1["#128 P1: modules"] --> P2["#129 P2: raw layer"] --> P3["#130 P3: transforms"] --> P4["#131 P4: calculated layer"]
+  P4 --> S125["#125 player match stats"] --> S126["#126 player season/career"]
+  P4 --> S132["#132 team stats"]
+  S125 & S126 & S132 --> S133["#133 xG"]
+  S125 & S126 --> F121["#121 player pages"]
+  F124["#124 match pages (can start now)"]
+  P1 -.-> L134["#134 multi-source identity (later)"]
+  P2 -.-> L135["#135 live ingestion (later)"]
+  S133 -.-> L136["#136 opposition-adjusted (later)"]
+```
 
 | Phase | Issue | Summary |
 |---|---|---|
