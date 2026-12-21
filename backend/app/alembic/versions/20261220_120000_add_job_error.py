@@ -5,7 +5,7 @@ Revises: 3a71c4e9d052
 Create Date: 2026-12-20 12:00:00.000000
 
 procrastinate only logs a failed attempt's exception. A task middleware
-(`app.worker.app.record_job_error`) stores it here instead: a short
+(`app.core.queue.record_job_error`) stores it here instead: a short
 summary that the API returns, and the full traceback. The FK to
 `procrastinate_jobs` needs procrastinate's Alembic branch first, hence
 `depends_on`; ON DELETE CASCADE drops the errors with their job.

@@ -4,8 +4,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from app.api.deps import SessionDep
-from app.models.player import PlayerPublic, PlayerSeasonStats, PlayersPublic
-from app.services.player import PlayerService
+from app.api.services.player import PlayerService
+from app.core.models.player import PlayerPublic, PlayerSeasonStats, PlayersPublic
 
 router = APIRouter(prefix="/players", tags=["soccer"])
 

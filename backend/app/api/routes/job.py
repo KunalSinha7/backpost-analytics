@@ -4,8 +4,8 @@ from fastapi import APIRouter, HTTPException, Path, Query
 from procrastinate.jobs import Status
 
 from app.api.deps import SessionDep, SuperuserDep
-from app.models.job import JobPublic, JobsPublic, JobStats
-from app.services.job import JobService
+from app.core.models.job import JobPublic, JobsPublic, JobStats
+from app.core.services.job import JobService
 
 router = APIRouter(prefix="/jobs", tags=["soccer"])
 

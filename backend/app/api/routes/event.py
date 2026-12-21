@@ -5,10 +5,10 @@ from typing import Any
 from fastapi import APIRouter
 
 from app.api.deps import SessionDep, SuperuserDep
-from app.models.event import EventPublic, EventsPublic
-from app.models.job import JobPublic
-from app.services.event import EventService
-from app.services.job import JobService
+from app.api.services.event import EventService
+from app.core.models.event import EventPublic, EventsPublic
+from app.core.models.job import JobPublic
+from app.core.services.job import JobService
 
 router = APIRouter(prefix="/events", tags=["soccer"])
 logger = logging.getLogger(__name__)

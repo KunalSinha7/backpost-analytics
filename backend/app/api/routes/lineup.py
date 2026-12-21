@@ -4,8 +4,8 @@ from typing import Any
 from fastapi import APIRouter
 
 from app.api.deps import SessionDep
-from app.models.lineup import LineupPublic, LineupsPublic
-from app.services.lineup import LineupService
+from app.api.services.lineup import LineupService
+from app.core.models.lineup import LineupPublic, LineupsPublic
 
 router = APIRouter(prefix="/lineups", tags=["soccer"])
 

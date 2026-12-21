@@ -4,7 +4,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.deps import CurrentUser, SessionDep, get_current_active_superuser
-from app.exceptions.user import (
+from app.api.exceptions.user import (
     EmailAlreadyExistsError,
     IncorrectPasswordError,
     InsufficientPrivilegesError,
@@ -12,7 +12,8 @@ from app.exceptions.user import (
     SuperuserCannotDeleteSelfError,
     UserNotFoundError,
 )
-from app.models import (
+from app.api.services.user import UserService
+from app.core.models import (
     Message,
     UpdatePassword,
     UserCreate,
@@ -22,7 +23,6 @@ from app.models import (
     UserUpdate,
     UserUpdateMe,
 )
-from app.services.user import UserService
 
 router = APIRouter(prefix="/users", tags=["users"])
 

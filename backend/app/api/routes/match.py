@@ -5,8 +5,12 @@ from typing import Any
 from fastapi import APIRouter
 
 from app.api.deps import SessionDep
-from app.models.match import SoccerMatchesPublic, SoccerMatchPublic, SoccerTeamsPublic
-from app.services.match import MatchService
+from app.api.services.match import MatchService
+from app.core.models.match import (
+    SoccerMatchesPublic,
+    SoccerMatchPublic,
+    SoccerTeamsPublic,
+)
 
 router = APIRouter(prefix="/matches", tags=["soccer"])
 logger = logging.getLogger(__name__)

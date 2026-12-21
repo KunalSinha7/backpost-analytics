@@ -19,26 +19,26 @@ fileConfig(config.config_file_name)
 # target_metadata = mymodel.Base.metadata
 # target_metadata = None
 
-from app.models import SQLModel  # noqa
+from app.core.models import SQLModel  # noqa
 from app.core.config import settings  # noqa
-from app.models.competition import Competition, CompetitionSeason, Season  # noqa
-from app.models.competition_stage import CompetitionStage  # noqa
-from app.models.data_source import DataSource  # noqa
-from app.models.manager import Manager  # noqa
-from app.models.match import SoccerMatch  # noqa
-from app.models.event import Event  # noqa
-from app.models.event_relation import EventRelation  # noqa
-from app.models.lineup import Lineup  # noqa
-from app.models.lineup_position import LineupPosition  # noqa
-from app.models.frame360 import Frame360  # noqa
-from app.models.player import Player  # noqa
-from app.models.position import Position  # noqa
-from app.models.referee import Referee  # noqa
-from app.models.stadium import Stadium  # noqa
-from app.models.team import Team, TeamAlias  # noqa
-from app.models.match_formation import MatchFormation, MatchFormationSlot  # noqa
-from app.models.shot_freeze_frame import ShotFreezeFrame  # noqa
-from app.models.job import JobError  # noqa
+from app.core.models.competition import Competition, CompetitionSeason, Season  # noqa
+from app.core.models.competition_stage import CompetitionStage  # noqa
+from app.core.models.data_source import DataSource  # noqa
+from app.core.models.manager import Manager  # noqa
+from app.core.models.match import SoccerMatch  # noqa
+from app.core.models.event import Event  # noqa
+from app.core.models.event_relation import EventRelation  # noqa
+from app.core.models.lineup import Lineup  # noqa
+from app.core.models.lineup_position import LineupPosition  # noqa
+from app.core.models.frame360 import Frame360  # noqa
+from app.core.models.player import Player  # noqa
+from app.core.models.position import Position  # noqa
+from app.core.models.referee import Referee  # noqa
+from app.core.models.stadium import Stadium  # noqa
+from app.core.models.team import Team, TeamAlias  # noqa
+from app.core.models.match_formation import MatchFormation, MatchFormationSlot  # noqa
+from app.core.models.shot_freeze_frame import ShotFreezeFrame  # noqa
+from app.core.models.job import JobError  # noqa
 
 target_metadata = SQLModel.metadata
 

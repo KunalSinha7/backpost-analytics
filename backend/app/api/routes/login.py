@@ -6,12 +6,12 @@ from fastapi.responses import HTMLResponse
 from fastapi.security import OAuth2PasswordRequestForm
 
 from app.api.deps import CurrentUser, SessionDep, get_current_active_superuser
+from app.api.exceptions.user import InactiveUserError, InvalidTokenError
+from app.api.services.user import UserService
+from app.api.utils import generate_password_reset_token, generate_reset_password_email
 from app.core import security
 from app.core.config import settings
-from app.exceptions.user import InactiveUserError, InvalidTokenError
-from app.models import Message, NewPassword, Token, UserPublic
-from app.services.user import UserService
-from app.utils import generate_password_reset_token, generate_reset_password_email
+from app.core.models import Message, NewPassword, Token, UserPublic
 
 router = APIRouter(tags=["login"])
 

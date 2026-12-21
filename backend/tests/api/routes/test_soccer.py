@@ -8,7 +8,7 @@ from sqlalchemy import text
 from sqlmodel import Session
 
 from app.core.config import settings
-from app.worker.app import procrastinate_app
+from app.core.queue import procrastinate_app
 from tests.utils.soccer import (
     create_competition,
     create_event,

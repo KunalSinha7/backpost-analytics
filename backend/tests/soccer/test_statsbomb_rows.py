@@ -7,7 +7,7 @@ are unrecoverable from the DB afterwards.
 
 import math
 
-from app.utils.statsbomb import (
+from app.ingestion.statsbomb import (
     StatsBombCompetitionRow,
     StatsBombEventRow,
     StatsBombFrameRow,

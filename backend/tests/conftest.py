@@ -7,27 +7,27 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlmodel import Session, col, delete, select
 
+from app.api.repositories.user import create_user as _original_create_user
 from app.core.config import settings
 from app.core.db import engine, init_db
+from app.core.models import User
+from app.core.models.competition import Competition, CompetitionSeason, Season
+from app.core.models.competition_stage import CompetitionStage
+from app.core.models.event import Event
+from app.core.models.frame360 import Frame360
+from app.core.models.lineup import Lineup
+from app.core.models.lineup_position import LineupPosition
+from app.core.models.manager import Manager
+from app.core.models.match import SoccerMatch
+from app.core.models.match_formation import MatchFormation, MatchFormationSlot
+from app.core.models.player import Player
+from app.core.models.position import Position
+from app.core.models.referee import Referee
+from app.core.models.shot_freeze_frame import ShotFreezeFrame
+from app.core.models.stadium import Stadium
+from app.core.models.team import Team, TeamAlias
 from app.core.security import get_password_hash, verify_password
 from app.main import app
-from app.models import User
-from app.models.competition import Competition, CompetitionSeason, Season
-from app.models.competition_stage import CompetitionStage
-from app.models.event import Event
-from app.models.frame360 import Frame360
-from app.models.lineup import Lineup
-from app.models.lineup_position import LineupPosition
-from app.models.manager import Manager
-from app.models.match import SoccerMatch
-from app.models.match_formation import MatchFormation, MatchFormationSlot
-from app.models.player import Player
-from app.models.position import Position
-from app.models.referee import Referee
-from app.models.shot_freeze_frame import ShotFreezeFrame
-from app.models.stadium import Stadium
-from app.models.team import Team, TeamAlias
-from app.repositories.user import create_user as _original_create_user
 from tests.utils.user import authentication_token_from_email
 from tests.utils.utils import get_superuser_token_headers
 
@@ -130,8 +130,8 @@ def db() -> Generator[Session, None, None]:
         _reset_users(session)
         _wipe_soccer_data(session)
         with (
-            patch("app.repositories.user.create_user", _tracking_create_user),
-            patch("app.services.user.create_user", _tracking_create_user),
+            patch("app.api.repositories.user.create_user", _tracking_create_user),
+            patch("app.api.services.user.create_user", _tracking_create_user),
         ):
             yield session
         _wipe_soccer_data(session)

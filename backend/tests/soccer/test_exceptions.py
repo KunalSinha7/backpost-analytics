@@ -1,6 +1,6 @@
-from app.exceptions.competition import CompetitionNotFoundError
-from app.exceptions.event import EventIngestError, StatsBombFetchError
-from app.exceptions.match import MatchNotFoundError
+from app.ingestion.exceptions.competition import CompetitionNotFoundError
+from app.ingestion.exceptions.event import EventIngestError, StatsBombFetchError
+from app.ingestion.exceptions.match import MatchNotFoundError
 
 
 def test_competition_not_found_error() -> None:
