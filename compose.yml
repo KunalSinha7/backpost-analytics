@@ -131,6 +131,41 @@ services:
 
       # Enable redirection for HTTP and HTTPS
       - traefik.http.routers.${STACK_NAME?Variable not set}-backend-http.middlewares=https-redirect
+  # procrastinate worker: runs queued jobs (ingest today; transform and stats
+  # later, #127). Same image as the backend with a different command; it serves
+  # no HTTP, so no Traefik labels or ports. Scale it with `--scale worker=N`:
+  # procrastinate claims each job once, and a job's `lock` keeps two jobs for
+  # the same entity from running at once.
+  worker:
+    image: '${DOCKER_IMAGE_BACKEND?Variable not set}:${TAG-latest}'
+    restart: always
+    command: ["python", "-m", "app.worker", "--app=app.worker.app.procrastinate_app", "worker", "--concurrency=2"]
+    networks:
+      - default
+    depends_on:
+      db:
+        condition: service_healthy
+        restart: true
+      prestart:
+        condition: service_completed_successfully
+    environment:
+      - PROJECT_NAME=${PROJECT_NAME?Variable not set}
+      - DOMAIN=${DOMAIN}
+      - FRONTEND_HOST=${FRONTEND_HOST?Variable not set}
+      - ENVIRONMENT=${ENVIRONMENT}
+      - SECRET_KEY=${SECRET_KEY?Variable not set}
+      - FIRST_SUPERUSER=${FIRST_SUPERUSER?Variable not set}
+      - FIRST_SUPERUSER_PASSWORD=${FIRST_SUPERUSER_PASSWORD?Variable not set}
+      - POSTGRES_SERVER=db
+      - POSTGRES_PORT=${POSTGRES_PORT}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_USER=${POSTGRES_USER?Variable not set}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD?Variable not set}
+      - SENTRY_DSN=${SENTRY_DSN}
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+
 volumes:
   app-db-data:
 

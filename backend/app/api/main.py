@@ -5,6 +5,7 @@ from app.api.routes import (
     competition,
     event,
     frame360,
+    job,
     lineup,
     login,
     match,
@@ -29,6 +30,7 @@ soccer_router.include_router(event.router)
 soccer_router.include_router(lineup.router)
 soccer_router.include_router(frame360.router)
 soccer_router.include_router(player.router)
+soccer_router.include_router(job.router)
 api_router.include_router(soccer_router)
 
 if settings.is_development:

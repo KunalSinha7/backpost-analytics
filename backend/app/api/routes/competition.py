@@ -1,24 +1,19 @@
 import logging
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlmodel import SQLModel
 
 from app.api.deps import SessionDep, get_current_active_superuser
-from app.exceptions.competition import CompetitionNotFoundError
 from app.models import User
 from app.models.competition import CompetitionPublic, CompetitionsPublic
+from app.models.job import JobPublic
 from app.services.competition import CompetitionService
-from app.services.match import MatchService
+from app.services.job import JobService
 
 router = APIRouter(prefix="/competitions", tags=["soccer"])
 logger = logging.getLogger(__name__)
 SuperuserDep = Annotated[User, Depends(get_current_active_superuser)]
-
-
-class IngestResult(SQLModel):
-    imported_competitions: int
-    imported_matches: int
 
 
 @router.get("/", response_model=CompetitionsPublic, operation_id="readCompetitions")
@@ -47,17 +42,21 @@ def read_competitions(
     )
 
 
-@router.post("/ingest", response_model=IngestResult, operation_id="ingestSoccerData")
+@router.post(
+    "/ingest",
+    status_code=202,
+    response_model=JobPublic,
+    operation_id="ingestSoccerData",
+)
 def ingest_soccer_data(session: SessionDep, _current_user: SuperuserDep) -> Any:
-    svc = CompetitionService(session)
-    match_svc = MatchService(session)
-    try:
-        n_comps, competitions = svc.ingest()
-        n_matches = match_svc.ingest(competitions)
-        session.commit()
-    except CompetitionNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e)) from e
-    return IngestResult(imported_competitions=n_comps, imported_matches=n_matches)
+    """Queue a competitions + matches ingest for the worker.
+
+    Returns the job; poll `GET /soccer/jobs/{id}` for its status.
+    If an identical ingest is already queued, that job is returned instead.
+    """
+    job = JobService(session).enqueue_ingest_competitions()
+    session.commit()
+    return job
 
 
 class StatsBombCompetition(SQLModel):

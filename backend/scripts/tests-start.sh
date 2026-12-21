@@ -43,6 +43,6 @@ python app/tests_pre_start.py
 
 # Schema comes from migrations, same as production — so a broken migration fails
 # the suite rather than being papered over by create_all().
-alembic upgrade head
+alembic upgrade heads
 
 bash scripts/test.sh "$@"

@@ -11,6 +11,7 @@ import {
   readCompetitions,
   readEvents,
   readFrames,
+  readJob,
   readLineups,
   readMatches,
   readMatchTeams,
@@ -35,7 +36,7 @@ import type {
   CompetitionsPublic,
   EventsPublic,
   Frames360Public,
-  IngestResult,
+  JobPublic,
   LineupsPublic,
   Message,
   NewPassword,
@@ -223,8 +224,13 @@ export class SoccerService {
     return res.data
   }
 
-  public static async ingestSoccerData(): Promise<IngestResult> {
+  public static async ingestSoccerData(): Promise<JobPublic> {
     const res = await ingestSoccerData()
+    return res.data
+  }
+
+  public static async readJob(jobId: number): Promise<JobPublic> {
+    const res = await readJob({ path: { job_id: jobId } })
     return res.data
   }
 
@@ -336,7 +342,7 @@ export class SoccerService {
       competition_statsbomb_id?: number
       season_id?: number
     }
-  }): Promise<Record<string, string>> {
+  }): Promise<JobPublic> {
     const raw = options && "query" in options ? options.query : options
     const query = raw
       ? {

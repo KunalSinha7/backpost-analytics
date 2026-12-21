@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from sqlmodel import Session, col, delete, select
 
 from app.core.config import settings
@@ -56,6 +57,11 @@ def _assert_disposable_database() -> None:
 def _wipe_soccer_data(session: Session) -> None:
     """Delete all soccer test data respecting FK order: children before parents."""
     _assert_disposable_database()
+    # A leaked waiting job would dedup the next run's enqueue onto a stale row.
+    # Periodic defers reference jobs without ON DELETE CASCADE, so they go
+    # first; job_error rows cascade with their job.
+    session.execute(text("DELETE FROM procrastinate_periodic_defers"))
+    session.execute(text("DELETE FROM procrastinate_jobs"))
     # match_formation_slot/shot_freeze_frame reference event (directly or via
     # match_formation) and must go first; match_formation itself references
     # event too, so it also precedes the Event delete below.
