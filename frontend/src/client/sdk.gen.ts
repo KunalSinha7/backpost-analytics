@@ -2,7 +2,7 @@
 
 import { type Client, type Options as Options2, type TDataShape, urlSearchParamsBodySerializer } from './client';
 import { client } from './client.gen';
-import type { GetAvailableCompetitionsData, GetAvailableCompetitionsResponses, IngestEventsData, IngestEventsErrors, IngestEventsResponses, IngestSoccerDataData, IngestSoccerDataResponses, LoginLoginAccessTokenData, LoginLoginAccessTokenErrors, LoginLoginAccessTokenResponses, LoginRecoverPasswordData, LoginRecoverPasswordErrors, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentErrors, LoginRecoverPasswordHtmlContentResponses, LoginRecoverPasswordResponses, LoginResetPasswordData, LoginResetPasswordErrors, LoginResetPasswordResponses, LoginTestTokenData, LoginTestTokenResponses, PrivateCreateUserData, PrivateCreateUserErrors, PrivateCreateUserResponses, ReadCompetitionsData, ReadCompetitionsErrors, ReadCompetitionsResponses, ReadEventsData, ReadEventsErrors, ReadEventsResponses, ReadFramesData, ReadFramesErrors, ReadFramesResponses, ReadJobData, ReadJobErrors, ReadJobResponses, ReadJobsData, ReadJobsErrors, ReadJobsResponses, ReadJobStatsData, ReadJobStatsResponses, ReadLineupsData, ReadLineupsErrors, ReadLineupsResponses, ReadMatchesData, ReadMatchesErrors, ReadMatchesResponses, ReadMatchTeamsData, ReadMatchTeamsErrors, ReadMatchTeamsResponses, ReadPlayersData, ReadPlayerSeasonStatsData, ReadPlayerSeasonStatsErrors, ReadPlayerSeasonStatsResponses, ReadPlayersErrors, ReadPlayersResponses, UsersCreateUserData, UsersCreateUserErrors, UsersCreateUserResponses, UsersDeleteUserData, UsersDeleteUserErrors, UsersDeleteUserMeData, UsersDeleteUserMeResponses, UsersDeleteUserResponses, UsersReadUserByIdData, UsersReadUserByIdErrors, UsersReadUserByIdResponses, UsersReadUserMeData, UsersReadUserMeResponses, UsersReadUsersData, UsersReadUsersErrors, UsersReadUsersResponses, UsersRegisterUserData, UsersRegisterUserErrors, UsersRegisterUserResponses, UsersUpdatePasswordMeData, UsersUpdatePasswordMeErrors, UsersUpdatePasswordMeResponses, UsersUpdateUserData, UsersUpdateUserErrors, UsersUpdateUserMeData, UsersUpdateUserMeErrors, UsersUpdateUserMeResponses, UsersUpdateUserResponses, UtilsHealthCheckData, UtilsHealthCheckResponses, UtilsTestEmailData, UtilsTestEmailErrors, UtilsTestEmailResponses } from './types.gen';
+import type { GetAvailableCompetitionsData, GetAvailableCompetitionsResponses, IngestEventsData, IngestEventsErrors, IngestEventsResponses, IngestSoccerDataData, IngestSoccerDataResponses, LoginLoginAccessTokenData, LoginLoginAccessTokenErrors, LoginLoginAccessTokenResponses, LoginRecoverPasswordData, LoginRecoverPasswordErrors, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentErrors, LoginRecoverPasswordHtmlContentResponses, LoginRecoverPasswordResponses, LoginResetPasswordData, LoginResetPasswordErrors, LoginResetPasswordResponses, LoginTestTokenData, LoginTestTokenResponses, PrivateCreateUserData, PrivateCreateUserErrors, PrivateCreateUserResponses, ReadCompetitionsData, ReadCompetitionsErrors, ReadCompetitionsResponses, ReadEventsData, ReadEventsErrors, ReadEventsResponses, ReadFramesData, ReadFramesErrors, ReadFramesResponses, ReadJobData, ReadJobErrors, ReadJobResponses, ReadJobsData, ReadJobsErrors, ReadJobsResponses, ReadJobStatsData, ReadJobStatsResponses, ReadLineupsData, ReadLineupsErrors, ReadLineupsResponses, ReadMatchesData, ReadMatchesErrors, ReadMatchesResponses, ReadMatchTeamsData, ReadMatchTeamsErrors, ReadMatchTeamsResponses, ReadPlayersData, ReadPlayerSeasonStatsData, ReadPlayerSeasonStatsErrors, ReadPlayerSeasonStatsResponses, ReadPlayersErrors, ReadPlayersResponses, RefreshAvailableCompetitionsData, RefreshAvailableCompetitionsResponses, UsersCreateUserData, UsersCreateUserErrors, UsersCreateUserResponses, UsersDeleteUserData, UsersDeleteUserErrors, UsersDeleteUserMeData, UsersDeleteUserMeResponses, UsersDeleteUserResponses, UsersReadUserByIdData, UsersReadUserByIdErrors, UsersReadUserByIdResponses, UsersReadUserMeData, UsersReadUserMeResponses, UsersReadUsersData, UsersReadUsersErrors, UsersReadUsersResponses, UsersRegisterUserData, UsersRegisterUserErrors, UsersRegisterUserResponses, UsersUpdatePasswordMeData, UsersUpdatePasswordMeErrors, UsersUpdatePasswordMeResponses, UsersUpdateUserData, UsersUpdateUserErrors, UsersUpdateUserMeData, UsersUpdateUserMeErrors, UsersUpdateUserMeResponses, UsersUpdateUserResponses, UtilsHealthCheckData, UtilsHealthCheckResponses, UtilsTestEmailData, UtilsTestEmailErrors, UtilsTestEmailResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -242,12 +242,28 @@ export const ingestSoccerData = <ThrowOnError extends boolean = true>(options?: 
 /**
  * Get Available Competitions
  *
- * Returns the full StatsBomb open data competition catalog.
+ * Returns the StatsBomb open data competition catalog, as last synced by
+ * the worker (`POST /competitions/available/refresh` syncs it again).
  */
 export const getAvailableCompetitions = <ThrowOnError extends boolean = true>(options?: Options<GetAvailableCompetitionsData, ThrowOnError>) => (options?.client ?? client).get<GetAvailableCompetitionsResponses, unknown, ThrowOnError>({
     responseType: 'json',
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/v1/soccer/competitions/available',
+    ...options
+});
+
+/**
+ * Refresh Available Competitions
+ *
+ * Queue a sync of the StatsBomb competition catalog for the worker.
+ *
+ * Returns the job; poll `GET /soccer/jobs/{id}` for its status.
+ * If a sync is already queued, that job is returned instead.
+ */
+export const refreshAvailableCompetitions = <ThrowOnError extends boolean = true>(options?: Options<RefreshAvailableCompetitionsData, ThrowOnError>) => (options?.client ?? client).post<RefreshAvailableCompetitionsResponses, unknown, ThrowOnError>({
+    responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/soccer/competitions/available/refresh',
     ...options
 });
 

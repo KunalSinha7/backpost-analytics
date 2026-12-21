@@ -73,34 +73,37 @@ class StatsBombCompetition(SQLModel):
     response_model=list[StatsBombCompetition],
     operation_id="getAvailableCompetitions",
 )
-def get_available_competitions() -> list[StatsBombCompetition]:
-    """Returns the full StatsBomb open data competition catalog."""
-    import math
-    import warnings
-
-    from statsbombpy import sb  # type: ignore[import-untyped]
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        df = sb.competitions()
-
-    result = []
-    for _, row in df.iterrows():
-        val = row.get("match_available_360")
-        has_360 = (
-            val is not None
-            and not (isinstance(val, float) and math.isnan(val))
-            and str(val) not in ("", "nan", "None")
+def get_available_competitions(session: SessionDep) -> list[StatsBombCompetition]:
+    """Returns the StatsBomb open data competition catalog, as last synced by
+    the worker (`POST /competitions/available/refresh` syncs it again)."""
+    result = [
+        StatsBombCompetition(
+            competition_id=row["competition_id"],
+            competition_name=row["competition_name"],
+            country_name=row["country_name"],
+            season_id=row["season_id"],
+            season_name=row["season_name"],
+            has_360=bool(row.get("match_available_360")),
         )
-        result.append(
-            StatsBombCompetition(
-                competition_id=int(row["competition_id"]),
-                competition_name=str(row["competition_name"]),
-                country_name=str(row["country_name"]),
-                season_id=int(row["season_id"]),
-                season_name=str(row["season_name"]),
-                has_360=bool(has_360),
-            )
-        )
-
+        for row in CompetitionService(session).list_catalog()
+    ]
     return sorted(result, key=lambda x: (x.competition_name, x.season_name))
+
+
+@router.post(
+    "/available/refresh",
+    status_code=202,
+    response_model=JobPublic,
+    operation_id="refreshAvailableCompetitions",
+)
+def refresh_available_competitions(
+    session: SessionDep, _current_user: SuperuserDep
+) -> Any:
+    """Queue a sync of the StatsBomb competition catalog for the worker.
+
+    Returns the job; poll `GET /soccer/jobs/{id}` for its status.
+    If a sync is already queued, that job is returned instead.
+    """
+    job = JobService(session).enqueue_sync_catalog()
+    session.commit()
+    return job

@@ -17,6 +17,7 @@ import {
   readMatchTeams,
   readPlayerSeasonStats,
   readPlayers,
+  refreshAvailableCompetitions,
   usersCreateUser,
   usersDeleteUser,
   usersDeleteUserMe,
@@ -221,6 +222,11 @@ export class SoccerService {
     Array<StatsBombCompetition>
   > {
     const res = await getAvailableCompetitions()
+    return res.data
+  }
+
+  public static async refreshAvailableCompetitions(): Promise<JobPublic> {
+    const res = await refreshAvailableCompetitions()
     return res.data
   }
 

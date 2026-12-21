@@ -39,6 +39,7 @@ from app.core.models.team import Team, TeamAlias  # noqa
 from app.core.models.match_formation import MatchFormation, MatchFormationSlot  # noqa
 from app.core.models.shot_freeze_frame import ShotFreezeFrame  # noqa
 from app.core.models.job import JobError  # noqa
+from app.core.models.raw_payload import RawPayload  # noqa
 
 target_metadata = SQLModel.metadata
 

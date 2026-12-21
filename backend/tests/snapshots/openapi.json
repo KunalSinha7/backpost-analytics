@@ -1960,7 +1960,7 @@
     },
     "/api/v1/soccer/competitions/available": {
       "get": {
-        "description": "Returns the full StatsBomb open data competition catalog.",
+        "description": "Returns the StatsBomb open data competition catalog, as last synced by\nthe worker (`POST /competitions/available/refresh` syncs it again).",
         "operationId": "getAvailableCompetitions",
         "responses": {
           "200": {
@@ -1984,6 +1984,33 @@
           }
         ],
         "summary": "Get Available Competitions",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/competitions/available/refresh": {
+      "post": {
+        "description": "Queue a sync of the StatsBomb competition catalog for the worker.\n\nReturns the job; poll `GET /soccer/jobs/{id}` for its status.\nIf a sync is already queued, that job is returned instead.",
+        "operationId": "refreshAvailableCompetitions",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Refresh Available Competitions",
         "tags": [
           "soccer"
         ]

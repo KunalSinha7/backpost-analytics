@@ -9,12 +9,15 @@ from app.core.models.job import JobError, JobPublic, JobStats
 from app.core.queue import (
     INGEST_COMPETITIONS_TASK,
     INGEST_EVENTS_TASK,
+    SYNC_CATALOG_TASK,
+    TRANSFORM_TASK,
     procrastinate_app,
 )
 
 
 class JobService:
-    """What the API needs from the queue: defer ingest jobs and read them.
+    """Defer jobs by name and read them, for the API and for pipeline jobs
+    that enqueue the next step (ingestion enqueues transform).
 
     Defers join the caller's transaction and don't commit, so a job and the
     rows written with it commit (or roll back) together.
@@ -39,6 +42,21 @@ class JobService:
             f"ingest_events:statsbomb:{competition_statsbomb_id}:{season_id}",
             competition_statsbomb_id=competition_statsbomb_id,
             season_id=season_id,
+        )
+
+    def enqueue_sync_catalog(self) -> JobPublic:
+        return self._defer(SYNC_CATALOG_TASK, SYNC_CATALOG_TASK)
+
+    def enqueue_transform(
+        self, source_key: str, entity: str, external_id: str
+    ) -> JobPublic:
+        """One transform per entity, e.g. ("statsbomb", "match", "3788741")."""
+        return self._defer(
+            TRANSFORM_TASK,
+            f"transform:{entity}:{source_key}:{external_id}",
+            source_key=source_key,
+            entity=entity,
+            external_id=external_id,
         )
 
     def _defer(self, task_name: str, key: str, **kwargs: Any) -> JobPublic:

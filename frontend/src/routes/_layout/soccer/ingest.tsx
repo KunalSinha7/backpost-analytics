@@ -19,6 +19,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import useCustomToast from "@/hooks/useCustomToast"
+import { handleError } from "@/utils"
 
 export const Route = createFileRoute("/_layout/soccer/ingest")({
   component: IngestPage,
@@ -29,9 +31,16 @@ const ACTIVE_STATUSES = ["todo", "doing"]
 
 // Query keys whose data each job kind changes. Ingesting events also changes
 // competitions' event_match_count and the player stats built from events.
-const AFFECTED_QUERIES: Record<string, string[]> = {
-  ingest_competitions: ["competitions", "matches"],
-  ingest_events: ["competitions", "matches", "events", "lineups", "players"],
+const AFFECTED_QUERIES: Record<string, string[][]> = {
+  ingest_competitions: [["competitions"], ["matches"]],
+  ingest_events: [
+    ["competitions"],
+    ["matches"],
+    ["events"],
+    ["lineups"],
+    ["players"],
+  ],
+  sync_catalog: [["competitions", "available"]],
 }
 
 // Ingest runs in the worker; poll the job until it settles (#127).
@@ -49,8 +58,8 @@ function JobStatus({ jobId }: { jobId: number }) {
 
   useEffect(() => {
     if (job?.status === "succeeded") {
-      for (const key of AFFECTED_QUERIES[job.task_name] ?? []) {
-        queryClient.invalidateQueries({ queryKey: [key] })
+      for (const queryKey of AFFECTED_QUERIES[job.task_name] ?? []) {
+        queryClient.invalidateQueries({ queryKey })
       }
     }
   }, [job?.status, job?.task_name, queryClient])
@@ -82,9 +91,11 @@ function JobStatus({ jobId }: { jobId: number }) {
 }
 
 function IngestPage() {
+  const { showErrorToast } = useCustomToast()
   const [selectedKey, setSelectedKey] = useState<string>("")
   const [allJobId, setAllJobId] = useState<number | null>(null)
   const [eventsJobId, setEventsJobId] = useState<number | null>(null)
+  const [refreshJobId, setRefreshJobId] = useState<number | null>(null)
 
   const { data: available = [], isLoading: loadingAvailable } = useQuery({
     queryKey: ["competitions", "available"],
@@ -98,6 +109,13 @@ function IngestPage() {
   const ingestAll = useMutation({
     mutationFn: () => SoccerService.ingestSoccerData(),
     onSuccess: (job) => setAllJobId(job.id),
+    onError: handleError.bind(showErrorToast),
+  })
+
+  const refreshCatalog = useMutation({
+    mutationFn: () => SoccerService.refreshAvailableCompetitions(),
+    onSuccess: (job) => setRefreshJobId(job.id),
+    onError: handleError.bind(showErrorToast),
   })
 
   const ingestEvents = useMutation({
@@ -107,6 +125,7 @@ function IngestPage() {
         seasonId: selected!.season_id,
       }),
     onSuccess: (job) => setEventsJobId(job.id),
+    onError: handleError.bind(showErrorToast),
   })
 
   const groupedByCompetition = available.reduce<
@@ -153,7 +172,8 @@ function IngestPage() {
           <CardTitle>Events, Lineups &amp; 360 Frames</CardTitle>
           <CardDescription>
             Imports detailed match data for a single competition and season.
-            Competitions &amp; Matches must be ingested first.
+            Competitions &amp; Matches must be ingested first. The list is
+            StatsBomb's catalog, synced daily; Refresh catalog syncs it now.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -196,14 +216,24 @@ function IngestPage() {
             </SelectContent>
           </Select>
 
-          <LoadingButton
-            loading={ingestEvents.isPending}
-            disabled={!selected || ingestEvents.isPending}
-            onClick={() => ingestEvents.mutate()}
-          >
-            {ingestEvents.isPending ? "Queueing…" : "Ingest"}
-          </LoadingButton>
+          <div className="flex gap-2">
+            <LoadingButton
+              loading={ingestEvents.isPending}
+              disabled={!selected || ingestEvents.isPending}
+              onClick={() => ingestEvents.mutate()}
+            >
+              {ingestEvents.isPending ? "Queueing…" : "Ingest"}
+            </LoadingButton>
+            <LoadingButton
+              variant="outline"
+              loading={refreshCatalog.isPending}
+              onClick={() => refreshCatalog.mutate()}
+            >
+              {refreshCatalog.isPending ? "Queueing…" : "Refresh catalog"}
+            </LoadingButton>
+          </div>
           {eventsJobId && <JobStatus jobId={eventsJobId} />}
+          {refreshJobId && <JobStatus jobId={refreshJobId} />}
         </CardContent>
       </Card>
     </div>

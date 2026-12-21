@@ -139,7 +139,18 @@ services:
   worker:
     image: '${DOCKER_IMAGE_BACKEND?Variable not set}:${TAG-latest}'
     restart: always
-    command: ["python", "-m", "app.worker", "--app=app.worker.app.procrastinate_app", "worker", "--concurrency=2"]
+    # Syncs the StatsBomb catalog once on start (#129): the task's queueing_lock
+    # turns a second waiting sync into a no-op, and a failed defer doesn't
+    # keep the worker from starting.
+    command:
+      - sh
+      - -c
+      - >-
+        python -m app.worker --app=app.worker.app.procrastinate_app
+        defer --ignore-already-enqueued sync_catalog
+        || echo "Could not defer sync_catalog";
+        exec python -m app.worker --app=app.worker.app.procrastinate_app
+        worker --concurrency=2
     networks:
       - default
     depends_on:

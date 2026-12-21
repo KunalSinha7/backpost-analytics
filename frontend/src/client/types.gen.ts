@@ -1418,6 +1418,22 @@ export type GetAvailableCompetitionsResponses = {
 
 export type GetAvailableCompetitionsResponse = GetAvailableCompetitionsResponses[keyof GetAvailableCompetitionsResponses];
 
+export type RefreshAvailableCompetitionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/soccer/competitions/available/refresh';
+};
+
+export type RefreshAvailableCompetitionsResponses = {
+    /**
+     * Successful Response
+     */
+    202: JobPublic;
+};
+
+export type RefreshAvailableCompetitionsResponse = RefreshAvailableCompetitionsResponses[keyof RefreshAvailableCompetitionsResponses];
+
 export type ReadMatchesData = {
     body?: never;
     path?: never;

@@ -22,6 +22,7 @@ from app.core.models.match import SoccerMatch
 from app.core.models.match_formation import MatchFormation, MatchFormationSlot
 from app.core.models.player import Player
 from app.core.models.position import Position
+from app.core.models.raw_payload import RawPayload
 from app.core.models.referee import Referee
 from app.core.models.shot_freeze_frame import ShotFreezeFrame
 from app.core.models.stadium import Stadium
@@ -62,6 +63,7 @@ def _wipe_soccer_data(session: Session) -> None:
     # first; job_error rows cascade with their job.
     session.execute(text("DELETE FROM procrastinate_periodic_defers"))
     session.execute(text("DELETE FROM procrastinate_jobs"))
+    session.execute(delete(RawPayload))
     # match_formation_slot/shot_freeze_frame reference event (directly or via
     # match_formation) and must go first; match_formation itself references
     # event too, so it also precedes the Event delete below.
