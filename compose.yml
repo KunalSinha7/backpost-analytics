@@ -131,7 +131,7 @@ services:
 
       # Enable redirection for HTTP and HTTPS
       - traefik.http.routers.${STACK_NAME?Variable not set}-backend-http.middlewares=https-redirect
-  # procrastinate worker: runs queued jobs (ingest today; transform and stats
+  # procrastinate worker: runs queued jobs (ingest and transform; stats
   # later, #127). Same image as the backend with a different command; it serves
   # no HTTP, so no Traefik labels or ports. Scale it with `--scale worker=N`:
   # procrastinate claims each job once, and a job's `lock` keeps two jobs for

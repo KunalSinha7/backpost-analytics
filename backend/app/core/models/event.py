@@ -1,12 +1,13 @@
 import uuid
 
-from sqlalchemy import JSON, Index
+from sqlalchemy import Column, Index, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
 
 class EventBase(SQLModel):
     statsbomb_id: str = Field(max_length=36, index=True, unique=True)
-    match_id: uuid.UUID = Field(foreign_key="soccer_match.id")
+    match_id: uuid.UUID = Field(foreign_key="soccer_match.id", ondelete="CASCADE")
     index: int
     period: int
     timestamp: str | None = Field(default=None, max_length=20)
@@ -30,13 +31,28 @@ class Event(EventBase, table=True):
     # table is "the events of one match, in index order", so the second column
     # serves the ORDER BY as well as the lookup. A leading-column-only index
     # would be redundant with this one.
-    __table_args__ = (Index("ix_event_match_id_index", "match_id", "index"),)
+    __table_args__ = (
+        Index("ix_event_match_id_index", "match_id", "index"),
+        # Deleting an event looks up the events linked to it (ON DELETE SET
+        # NULL); a transform deletes thousands. Partial: links are rare.
+        Index(
+            "ix_event_key_pass_event_id",
+            "key_pass_event_id",
+            postgresql_where=text("key_pass_event_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_event_assisted_shot_event_id",
+            "assisted_shot_event_id",
+            postgresql_where=text("assisted_shot_event_id IS NOT NULL"),
+        ),
+    )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    # jsonb in the database, not the json this column started as (see the
-    # 20260822 migration for the conversion rationale) — needed for the ->>
-    # extraction that links assists and for issue #31's
-    # jsonb_array_elements_text on related_events.
-    raw_event: dict = Field(default_factory=dict, sa_type=JSON)
+    # The flattened statsbombpy row the event was parsed from. Nothing reads
+    # it since transforms parse raw_payload (#130), and they leave it NULL;
+    # it is dropped in cutover step 4. none_as_null: see the note on Lineup.raw.
+    raw_event: dict | None = Field(
+        default=None, sa_column=Column(JSONB(none_as_null=True), nullable=True)
+    )
     # Not index=True: these are the leading columns of composite indexes
     # declared in the migrations, which single-column indexes would duplicate.
     #
@@ -50,10 +66,8 @@ class Event(EventBase, table=True):
     substitution_replacement_id: uuid.UUID | None = Field(
         default=None, foreign_key="player.id"
     )
-    # Self-FKs carrying assist attribution, sourced from `raw_event`'s
-    # `shot_key_pass_id` / `pass_assisted_shot_id`. Not indexed: nothing
-    # queries "which shots did this pass key" (the reverse direction) yet, and
-    # the forward lookup is a single-row fetch by this column's own value.
+    # Self-FKs carrying assist attribution, from the events payload's
+    # `shot_key_pass_id` / `pass_assisted_shot_id`.
     #
     # ondelete="SET NULL" rather than the app's usual unset (= RESTRICT): these
     # are the first self-referencing FKs on this table, and a plain bulk

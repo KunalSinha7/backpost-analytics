@@ -9,7 +9,7 @@ class LineupPosition(SQLModel, table=True):
     A player who starts, shifts position, and is subbed off has three stints.
 
     Times are seconds from kick-off, not the source's "MM:SS" strings, which
-    `lineup.raw` already preserves verbatim.
+    the `lineups` raw payload keeps verbatim.
 
     `to_seconds` is NOT NULL: a stint still running at the final whistle is
     resolved to the match's last event when the row is written, so minutes are
@@ -18,7 +18,9 @@ class LineupPosition(SQLModel, table=True):
 
     __tablename__ = "lineup_position"  # type: ignore[assignment]
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    lineup_id: uuid.UUID = Field(foreign_key="lineup.id", index=True)
+    lineup_id: uuid.UUID = Field(
+        foreign_key="lineup.id", index=True, ondelete="CASCADE"
+    )
     position_id: uuid.UUID = Field(foreign_key="position.id", index=True)
     from_period: int
     to_period: int

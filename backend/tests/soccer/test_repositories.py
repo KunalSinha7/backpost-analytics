@@ -3,7 +3,6 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-import pytest
 from sqlalchemy import event, inspect
 from sqlmodel import Session
 
@@ -14,22 +13,6 @@ from app.api.repositories.lineup import LineupRepository
 from app.api.repositories.match import MatchRepository
 from app.api.repositories.player import PlayerRepository
 from app.core.models.player import Player
-from app.ingestion.exceptions.competition import CompetitionNotFoundError
-from app.ingestion.repositories.competition import (
-    CompetitionRepository as IngestCompetitionRepository,
-)
-from app.ingestion.repositories.event import (
-    EventRepository as IngestEventRepository,
-)
-from app.ingestion.repositories.frame360 import (
-    Frame360Repository as IngestFrame360Repository,
-)
-from app.ingestion.repositories.lineup import (
-    LineupRepository as IngestLineupRepository,
-)
-from app.ingestion.repositories.match import (
-    MatchRepository as IngestMatchRepository,
-)
 from tests.utils.soccer import (
     create_competition,
     create_event,
@@ -54,28 +37,6 @@ def test_competition_list_all_returns_seeded(db: Session) -> None:
     rows, count = repo.list_all()
     assert count >= 1
     assert any(comp.external_id == "1001" for _, comp, *_ in rows)
-
-
-def test_competition_get_existing_keys(db: Session) -> None:
-    create_competition(db, statsbomb_id=1002, season_id=1002)
-    repo = IngestCompetitionRepository(db)
-    keys = repo.get_existing_keys()
-    assert (1002, 1002) in keys
-
-
-def test_competition_get_by_statsbomb_key(db: Session) -> None:
-    created = create_competition(db, statsbomb_id=1003, season_id=1003)
-    repo = IngestCompetitionRepository(db)
-    comp = repo.get_by_statsbomb_key(1003, 1003)
-    # Identity rather than a field read: the source ids now live on the
-    # competition/season rows, so this asserts the join found the right edition.
-    assert comp.id == created.id
-
-
-def test_competition_get_by_statsbomb_key_not_found(db: Session) -> None:
-    repo = IngestCompetitionRepository(db)
-    with pytest.raises(CompetitionNotFoundError):
-        repo.get_by_statsbomb_key(99999, 99999)
 
 
 def test_competition_list_all_has_events_filter(db: Session) -> None:
@@ -263,28 +224,6 @@ def test_match_list_all_has_events_filter(db: Session) -> None:
     assert match_without.id not in ids
 
 
-def test_match_get_existing_statsbomb_ids(db: Session) -> None:
-    comp = create_competition(db, statsbomb_id=2004, season_id=2004)
-    create_match(db, comp.id, statsbomb_id=20005)
-    repo = IngestMatchRepository(db)
-    ids = repo.get_existing_statsbomb_ids()
-    assert 20005 in ids
-
-
-def test_match_list_for_competition(db: Session) -> None:
-    comp = create_competition(db, statsbomb_id=2005, season_id=2005)
-    create_match(db, comp.id, statsbomb_id=20006)
-    repo = IngestMatchRepository(db)
-    matches = repo.list_for_competition(2005, 2005)
-    assert any(m.statsbomb_id == 20006 for m in matches)
-
-
-def test_match_list_for_competition_missing_comp(db: Session) -> None:
-    repo = IngestMatchRepository(db)
-    matches = repo.list_for_competition(99999, 99999)
-    assert matches == []
-
-
 def test_match_list_distinct_teams(db: Session) -> None:
     comp = create_competition(db, statsbomb_id=2006, season_id=2006)
     create_match(
@@ -348,16 +287,6 @@ def test_event_list_by_match_empty(db: Session) -> None:
     assert events == []
 
 
-def test_event_get_existing_statsbomb_ids(db: Session) -> None:
-    comp = create_competition(db, statsbomb_id=3002, season_id=3002)
-    match = create_match(db, comp.id, statsbomb_id=30002)
-    ev = create_event(db, match.id, statsbomb_id="test-ev-id-001")
-
-    repo = IngestEventRepository(db)
-    ids = repo.get_existing_statsbomb_ids()
-    assert ev.statsbomb_id in ids
-
-
 def test_event_list_by_match_filter_by_player(db: Session) -> None:
     comp = create_competition(db, statsbomb_id=3003, season_id=3003)
     match = create_match(db, comp.id, statsbomb_id=30003)
@@ -406,15 +335,6 @@ def test_event_list_by_match_filter_by_possession(db: Session) -> None:
 # ── LineupRepository ───────────────────────────────────────────────────────
 
 
-def test_lineup_has_lineups_for_match(db: Session) -> None:
-    comp = create_competition(db, statsbomb_id=4001, season_id=4001)
-    match = create_match(db, comp.id, statsbomb_id=40001)
-    repo = IngestLineupRepository(db)
-    assert not repo.has_lineups_for_match(match.id)
-    create_lineup(db, match.id)
-    assert repo.has_lineups_for_match(match.id)
-
-
 def test_lineup_list_by_match(db: Session) -> None:
     comp = create_competition(db, statsbomb_id=4002, season_id=4002)
     match = create_match(db, comp.id, statsbomb_id=40002)
@@ -443,13 +363,3 @@ def test_frame360_list_by_match(db: Session) -> None:
     frames, count = repo.list_by_match(match.id)
     assert count == 1
     assert frames[0].id == frame.id
-
-
-def test_frame360_get_existing_event_ids(db: Session) -> None:
-    comp = create_competition(db, statsbomb_id=5002, season_id=5002)
-    match = create_match(db, comp.id, statsbomb_id=50002)
-    create_frame(db, match.id, "evt-frame-002")
-
-    repo = IngestFrame360Repository(db)
-    ids = repo.get_existing_event_ids_for_match(match.id)
-    assert "evt-frame-002" in ids

@@ -1,7 +1,7 @@
 import uuid
-from typing import NamedTuple
+from datetime import datetime
 
-from sqlalchemy import Column, UniqueConstraint
+from sqlalchemy import Column, DateTime, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, Relationship, SQLModel
 
@@ -24,6 +24,12 @@ class Competition(SQLModel, table=True):
     gender: str = Field(max_length=20)
     is_youth: bool = False
     is_international: bool = False
+    # fetched_at of the raw payload these attributes came from (#130): a
+    # transform overwrites them only with a more recently fetched payload's.
+    attrs_fetched_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore
+    )
 
 
 class Season(SQLModel, table=True):
@@ -40,6 +46,12 @@ class Season(SQLModel, table=True):
     source_id: uuid.UUID = Field(foreign_key="data_source.id", index=True)
     external_id: str = Field(max_length=64)
     name: str = Field(max_length=100, index=True)
+    # fetched_at of the raw payload these attributes came from (#130): a
+    # transform overwrites them only with a more recently fetched payload's.
+    attrs_fetched_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore
+    )
 
 
 class CompetitionSeasonBase(SQLModel):
@@ -60,23 +72,16 @@ class CompetitionSeason(CompetitionSeasonBase, table=True):
     )
     competition_id: uuid.UUID = Field(foreign_key="competition.id", index=True)
     season_id: uuid.UUID = Field(foreign_key="season.id", index=True)
+    # fetched_at of the raw payload these attributes came from (#130): a
+    # transform overwrites them only with a more recently fetched payload's.
+    attrs_fetched_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore
+    )
     # none_as_null: see the note on Lineup.raw.
     raw: dict | None = Field(
         default=None, sa_column=Column(JSONB(none_as_null=True), nullable=True)
     )
-
-
-class IngestedEdition(NamedTuple):
-    """An edition plus the source ids it was ingested under.
-
-    `competition_season` no longer stores StatsBomb's integer ids, so callers
-    that must talk back to the source (match ingest calls `sb.matches` with
-    them) carry them alongside the row rather than reading them off it.
-    """
-
-    edition: "CompetitionSeason"
-    competition_statsbomb_id: int
-    season_statsbomb_id: int
 
 
 class CompetitionPublic(CompetitionSeasonBase):
@@ -105,7 +110,7 @@ class CompetitionPublic(CompetitionSeasonBase):
         event_match_count: int = 0,
     ) -> "CompetitionPublic":
         return cls(
-            **edition.model_dump(exclude={"raw"}),
+            **edition.model_dump(exclude={"raw", "attrs_fetched_at"}),
             country_name=competition.country_name,
             competition_name=competition.name,
             competition_gender=competition.gender,

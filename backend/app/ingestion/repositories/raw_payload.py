@@ -36,6 +36,15 @@ class RawPayloadRepository:
         ).all()
         return dict(rows)
 
+    def external_ids(self, kind: RawKind) -> list[str]:
+        return list(
+            self.session.exec(
+                select(RawPayload.external_id).where(
+                    RawPayload.source_id == self.source_id, RawPayload.kind == kind
+                )
+            ).all()
+        )
+
     def upsert(
         self,
         kind: RawKind,

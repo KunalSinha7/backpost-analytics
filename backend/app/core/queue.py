@@ -2,8 +2,9 @@
 and the worker (`python -m app.worker ... worker`) runs them.
 
 Each module registers its own tasks on this app (ingest: app.ingestion.tasks,
-transform: app.transform.tasks), and only the worker (app.worker.app) imports them. Everyone else defers by
-task name, so they don't import the module that owns the task.
+transform: app.transform.tasks, stats: app.stats.tasks), and only the worker
+(app.worker.app) imports them. Everyone else defers by task name, so they don't
+import the module that owns the task.
 """
 
 import logging
@@ -23,6 +24,8 @@ INGEST_COMPETITIONS_TASK = "ingest_competitions"
 INGEST_EVENTS_TASK = "ingest_events"
 SYNC_CATALOG_TASK = "sync_catalog"
 TRANSFORM_TASK = "transform"
+TRANSFORM_ALL_TASK = "transform_all"
+STATS_TASK = "stats"
 
 logger = logging.getLogger(__name__)
 

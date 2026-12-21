@@ -91,7 +91,7 @@ def _todo_transforms(db: Session) -> list[str]:
 
 
 def _finish_jobs(db: Session) -> None:
-    """Stand-in for the no-op transform running, so new jobs aren't deduped
+    """Stand-in for the transforms running, so new jobs aren't deduped
     onto the ones already waiting."""
     db.execute(text("UPDATE procrastinate_jobs SET status = 'succeeded'"))
     db.commit()
@@ -203,6 +203,13 @@ def test_ingest_matches_writes_only_changed_matches(db: Session) -> None:
         ("matches", "9282"),
     ]
     sb.events_mock.assert_not_called()
+
+
+def test_a_season_without_a_matches_file_is_skipped(db: Session) -> None:
+    _finish_jobs(db)
+    with patch("statsbombpy.sb.matches", side_effect=_not_found):
+        assert RawIngestService(db).ingest_matches(9296, 9296) == 0
+    assert _todo_transforms(db) == []
 
 
 def test_missing_lineups_or_frames_skip_only_that_kind(db: Session) -> None:
@@ -320,12 +327,11 @@ def test_content_hash_is_canonical() -> None:
     assert content_hash({"a": 1}) != content_hash({"a": 2})
 
 
-def test_ingest_events_task_writes_raw_rows_too(db: Session) -> None:
+def test_ingest_events_task_writes_raw_rows(db: Session) -> None:
     _finish_jobs(db)
-    # The season has no clean matches, so only the raw layer has work to do.
     with FakeStatsBomb(9251).patched():
         result = ingest_events(competition_statsbomb_id=9250, season_id=9250)
-    assert result == {"changed_matches": 1, "events": 0, "lineups": 0, "frames": 0}
+    assert result == {"changed_matches": 1}
     assert _todo_transforms(db) == ["transform:match:statsbomb:9251"]
 
 

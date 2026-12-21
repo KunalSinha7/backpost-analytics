@@ -6,9 +6,8 @@ from sqlmodel import Field, SQLModel
 class ShotFreezeFrame(SQLModel, table=True):
     """One visible player's position at the instant of a shot.
 
-    Extracted from `event.raw_event['shot_freeze_frame']` at ingest — the dedicated
-    `frame360` table holds 0 rows in practice, so this is the only positional
-    context actually present in the database.
+    Parsed from the shot's `freeze_frame` in the `events` raw payload. Unlike
+    `frame360`, it exists for every shot, not only for matches with 360 data.
 
     `player_id`/`position_id` are nullable for the same reason as
     `MatchFormationSlot`: an id that fails to resolve should not cost the rest
@@ -19,7 +18,7 @@ class ShotFreezeFrame(SQLModel, table=True):
 
     __tablename__ = "shot_freeze_frame"  # type: ignore[assignment]
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    event_id: uuid.UUID = Field(foreign_key="event.id", index=True)
+    event_id: uuid.UUID = Field(foreign_key="event.id", index=True, ondelete="CASCADE")
     player_id: uuid.UUID | None = Field(
         default=None, foreign_key="player.id", index=True
     )

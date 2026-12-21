@@ -1,10 +1,12 @@
 """Ingest tasks, registered on core's procrastinate app. Only the worker
 imports this module; the API defers these tasks by name (see JobService).
 
-Ingest skips rows it already has, so a retried or re-run job is safe. Raw
-payloads are written only when their hash changed (RawIngestService). Each
-ingest job uses its entity key as both `queueing_lock` (one waiting job per
-key) and `lock` (one running job per key); see JobService.
+Ingest only fetches: it writes raw payloads when their hash changed, and
+enqueues a transform for each changed match or competition season in the same
+transaction (RawIngestService). Transform jobs build the clean tables. A
+retried or re-run ingest is safe because unchanged payloads aren't rewritten.
+Each ingest job uses its entity key as both `queueing_lock` (one waiting job
+per key) and `lock` (one running job per key); see JobService.
 """
 
 import psycopg
@@ -21,15 +23,9 @@ from app.core.queue import (
     procrastinate_app,
 )
 from app.ingestion.exceptions.event import StatsBombFetchError
-from app.ingestion.services.competition import CompetitionService
-from app.ingestion.services.event import EventService
-from app.ingestion.services.frame360 import Frame360Service
-from app.ingestion.services.lineup import LineupService
-from app.ingestion.services.match import MatchService
 from app.ingestion.services.raw import RawIngestService
 
-# Only transient errors are retried; anything else (e.g. CompetitionNotFoundError)
-# fails on its first attempt. The wait before retry n is 4 ** n seconds: 4, 16,
+# Only transient errors are retried; anything else fails on its first attempt. The wait before retry n is 4 ** n seconds: 4, 16,
 # 64, 256 and 1024 s (~23 min). max_attempts counts retries, so 6 runs in all.
 INGEST_RETRY = RetryStrategy(
     max_attempts=5,
@@ -60,37 +56,21 @@ def sync_catalog(timestamp: int | None = None) -> dict[str, int]:  # noqa: ARG00
 
 @procrastinate_app.task(name=INGEST_COMPETITIONS_TASK, retry=INGEST_RETRY)
 def ingest_competitions() -> dict[str, int]:
+    """ "Ingest All": the competitions catalog plus every competition season's
+    matches, without events (the events ingest fetches those per season)."""
     with Session(engine) as session:
-        n_competitions, competitions = CompetitionService(session).ingest()
-        n_matches = MatchService(session).ingest(competitions)
-        session.commit()
         raw = RawIngestService(session)
-        n_changed = sum(raw.ingest_matches(cid, sid) for _, cid, sid in competitions)
-    return {
-        "imported_competitions": n_competitions,
-        "imported_matches": n_matches,
-        "changed_matches": n_changed,
-    }
+        n_competitions = raw.sync_catalog()
+        n_matches = sum(raw.ingest_matches(cid, sid) for cid, sid in raw.catalog())
+    return {"changed_competitions": n_competitions, "changed_matches": n_matches}
 
 
 @procrastinate_app.task(name=INGEST_EVENTS_TASK, retry=INGEST_RETRY)
 def ingest_events(competition_statsbomb_id: int, season_id: int) -> dict[str, int]:
+    """One competition season's matches, with the events, lineups and frames
+    of those that are new or changed."""
     with Session(engine) as session:
         n_changed = RawIngestService(session).ingest_season(
             competition_statsbomb_id, season_id
         )
-        n_events = EventService(session).ingest_for_competition(
-            competition_statsbomb_id, season_id
-        )
-        n_lineups = LineupService(session).ingest_for_competition(
-            competition_statsbomb_id, season_id
-        )
-        n_frames = Frame360Service(session).ingest_for_competition(
-            competition_statsbomb_id, season_id
-        )
-    return {
-        "changed_matches": n_changed,
-        "events": n_events,
-        "lineups": n_lineups,
-        "frames": n_frames,
-    }
+    return {"changed_matches": n_changed}

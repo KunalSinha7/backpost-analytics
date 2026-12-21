@@ -1,3 +1,4 @@
+import uuid
 from typing import Any
 
 from procrastinate.exceptions import AlreadyEnqueued
@@ -9,6 +10,7 @@ from app.core.models.job import JobError, JobPublic, JobStats
 from app.core.queue import (
     INGEST_COMPETITIONS_TASK,
     INGEST_EVENTS_TASK,
+    STATS_TASK,
     SYNC_CATALOG_TASK,
     TRANSFORM_TASK,
     procrastinate_app,
@@ -17,7 +19,8 @@ from app.core.queue import (
 
 class JobService:
     """Defer jobs by name and read them, for the API and for pipeline jobs
-    that enqueue the next step (ingestion enqueues transform).
+    that enqueue the next step (ingestion enqueues transform, transform
+    enqueues stats).
 
     Defers join the caller's transaction and don't commit, so a job and the
     rows written with it commit (or roll back) together.
@@ -57,6 +60,12 @@ class JobService:
             source_key=source_key,
             entity=entity,
             external_id=external_id,
+        )
+
+    def enqueue_stats(self, match_id: uuid.UUID) -> JobPublic:
+        """One stats job per clean match, keyed like its transform."""
+        return self._defer(
+            STATS_TASK, f"stats:match:{match_id}", match_id=str(match_id)
         )
 
     def _defer(self, task_name: str, key: str, **kwargs: Any) -> JobPublic:

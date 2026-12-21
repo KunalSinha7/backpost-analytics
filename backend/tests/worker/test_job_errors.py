@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.core.db import engine
 from app.core.models.job import JobError
 from app.core.queue import procrastinate_app
-from app.ingestion.exceptions.competition import CompetitionNotFoundError
+from app.ingestion.exceptions.match import MatchNotFoundError
 from app.ingestion.tasks import INGEST_RETRY
 
 QUEUE = "test_job_errors"
@@ -28,7 +28,7 @@ def always_fails() -> None:
 
 @procrastinate_app.task(name="test_permanent_error", queue=QUEUE, retry=INGEST_RETRY)
 def permanent_error() -> None:
-    raise CompetitionNotFoundError(1, 2)
+    raise MatchNotFoundError(1)
 
 
 @pytest.fixture(scope="module")
@@ -93,7 +93,7 @@ def test_permanent_error_is_not_retried(
 ) -> None:
     [error] = _errors(db, failed_jobs["permanent"])
     assert error.attempt == 1
-    assert error.summary.startswith("CompetitionNotFoundError")
+    assert error.summary.startswith("MatchNotFoundError")
 
 
 def test_job_endpoint_returns_error_summary(

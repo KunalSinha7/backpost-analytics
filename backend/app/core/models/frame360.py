@@ -5,7 +5,9 @@ from sqlmodel import Field, SQLModel
 
 
 class Frame360Base(SQLModel):
-    match_id: uuid.UUID = Field(foreign_key="soccer_match.id", index=True)
+    match_id: uuid.UUID = Field(
+        foreign_key="soccer_match.id", index=True, ondelete="CASCADE"
+    )
     event_statsbomb_id: str = Field(max_length=36, index=True)
     visible_area: list = Field(default_factory=list, sa_type=JSON)
     freeze_frame: list = Field(default_factory=list, sa_type=JSON)
@@ -14,8 +16,10 @@ class Frame360Base(SQLModel):
 class Frame360(Frame360Base, table=True):
     __tablename__ = "frame360"  # type: ignore[assignment]
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    # SET NULL, not CASCADE: replacing a match's events keeps its frames, which
+    # the transform then links to the new events.
     event_id: uuid.UUID | None = Field(
-        default=None, foreign_key="event.id", unique=True
+        default=None, foreign_key="event.id", unique=True, ondelete="SET NULL"
     )
 
 

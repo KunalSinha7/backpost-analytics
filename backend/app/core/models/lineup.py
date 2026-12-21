@@ -8,7 +8,9 @@ from app.core.models.player import Player
 
 
 class LineupBase(SQLModel):
-    match_id: uuid.UUID = Field(foreign_key="soccer_match.id", index=True)
+    match_id: uuid.UUID = Field(
+        foreign_key="soccer_match.id", index=True, ondelete="CASCADE"
+    )
     statsbomb_player_id: int
     jersey_number: int
     started: bool = Field(default=False)

@@ -10,14 +10,24 @@ from hashlib import blake2b
 
 from sqlmodel import Session, select
 
-from app.core.models.competition import CompetitionSeason, IngestedEdition
+from app.core.db import STATSBOMB_SOURCE_KEY
+from app.core.models import get_datetime_utc
+from app.core.models.competition import CompetitionSeason
+from app.core.models.data_source import DataSource
 from app.core.models.event import Event
 from app.core.models.frame360 import Frame360
 from app.core.models.lineup import Lineup
 from app.core.models.match import SoccerMatch
 from app.core.models.player import Player
 from app.core.models.team import Team
-from app.ingestion.services.resolver import EntityResolver
+from app.transform.canonical import (
+    CompetitionRef,
+    CompetitionSeasonData,
+    EntityRef,
+    PlayerRef,
+    TeamRef,
+)
+from app.transform.repositories.entity import EntityRepository
 
 
 def _stable_external_id(name: str) -> str:
@@ -33,14 +43,25 @@ def _stable_external_id(name: str) -> str:
     return str(int(blake2b(name.encode(), digest_size=3).hexdigest(), 16))
 
 
+def _source_id(db: Session) -> uuid.UUID:
+    return db.exec(
+        select(DataSource.id).where(DataSource.key == STATSBOMB_SOURCE_KEY)
+    ).one()
+
+
+def _entities(db: Session) -> EntityRepository:
+    """The transform's get-or-create, so fixtures resolve entities as it does."""
+    return EntityRepository(db, _source_id(db), STATSBOMB_SOURCE_KEY)
+
+
 def create_team(db: Session, name: str, external_id: object = None) -> Team:
-    resolver = EntityResolver(db)
-    team = resolver.resolve_team(
-        external_id if external_id is not None else _stable_external_id(name),
-        name,
-        authoritative_name=True,
-    )
+    """Get-or-create a team, renaming an existing one to `name`."""
+    key = str(external_id) if external_id is not None else _stable_external_id(name)
+    entities = _entities(db)
+    team_id = entities.resolve(Team, [(TeamRef(key, name), get_datetime_utc())])[key]
+    entities.add_team_aliases([(key, team_id, name)])
     db.commit()
+    team = db.get(Team, team_id)
     assert team is not None
     return team
 
@@ -59,56 +80,42 @@ def create_player(db: Session, name: str, statsbomb_id: int | None = None) -> Pl
         existing = db.exec(select(Player).where(Player.name == name)).first()
         if existing is not None:
             return existing
-    resolver = EntityResolver(db)
-    player = resolver.resolve_player(
-        statsbomb_id if statsbomb_id is not None else _stable_external_id(name), name
-    )
+    key = str(statsbomb_id) if statsbomb_id is not None else _stable_external_id(name)
+    player_id = _entities(db).resolve(Player, [(PlayerRef(key, name), None)])[key]
     db.commit()
+    player = db.get(Player, player_id)
     assert player is not None
     return player
-
-
-def create_ingested_edition(db: Session, **kwargs: object) -> IngestedEdition:
-    """`create_competition`, paired with the source ids ingest needs.
-
-    Match ingest calls StatsBomb with the competition/season ids, which the
-    edition row no longer carries, so they travel beside it.
-    """
-    statsbomb_id = int(kwargs.get("statsbomb_id", 999))  # type: ignore[arg-type]
-    season_id = int(kwargs.get("season_id", 999))  # type: ignore[arg-type]
-    return IngestedEdition(create_competition(db, **kwargs), statsbomb_id, season_id)
 
 
 def create_competition(db: Session, **kwargs: object) -> CompetitionSeason:
     """A `CompetitionSeason` plus the competition and season it points at.
 
     That, not `Competition`, is what /competitions serves and what tests want.
+    The `statsbomb_id`/`season_id` kwargs are the competition's and season's
+    `external_id`.
     """
-    statsbomb_id = int(kwargs.get("statsbomb_id", 999))  # type: ignore[arg-type]
-    season_id = int(kwargs.get("season_id", 999))  # type: ignore[arg-type]
-    resolver = EntityResolver(db)
-    competition = resolver.resolve_competition(
-        statsbomb_id,
-        str(kwargs.get("competition_name", "Test League")),
-        country_name=str(kwargs.get("country_name", "Test Country")),
-        gender=str(kwargs.get("competition_gender", "male")),
-        is_youth=bool(kwargs.get("competition_youth", False)),
-        is_international=bool(kwargs.get("competition_international", False)),
+    statsbomb_id = str(kwargs.get("statsbomb_id", 999))
+    season_id = str(kwargs.get("season_id", 999))
+    competition_season_id = _entities(db).competition_season(
+        CompetitionSeasonData(
+            external_id=f"{statsbomb_id}:{season_id}",
+            competition=CompetitionRef(
+                statsbomb_id,
+                str(kwargs.get("competition_name", "Test League")),
+                country_name=str(kwargs.get("country_name", "Test Country")),
+                gender=str(kwargs.get("competition_gender", "male")),
+                is_youth=bool(kwargs.get("competition_youth", False)),
+                is_international=bool(kwargs.get("competition_international", False)),
+            ),
+            season=EntityRef(season_id, str(kwargs.get("season_name", "2099"))),
+        ),
+        None,
     )
-    season = resolver.resolve_season(season_id, str(kwargs.get("season_name", "2099")))
-    assert competition is not None and season is not None
-
-    # The `statsbomb_id`/`season_id` kwargs above still steer the source ids —
-    # they reach the row through the resolved competition/season `external_id`,
-    # not through columns on the edition itself.
-    comp = CompetitionSeason(
-        competition_id=competition.id,
-        season_id=season.id,
-    )
-    db.add(comp)
     db.commit()
-    db.refresh(comp)
-    return comp
+    competition_season = db.get(CompetitionSeason, competition_season_id)
+    assert competition_season is not None
+    return competition_season
 
 
 def create_match(
@@ -116,8 +123,11 @@ def create_match(
 ) -> SoccerMatch:
     home = create_team(db, str(kwargs.get("home_team", "Home FC")))
     away = create_team(db, str(kwargs.get("away_team", "Away FC")))
+    statsbomb_id = kwargs.get("statsbomb_id", 88888)
     match = SoccerMatch(
-        statsbomb_id=kwargs.get("statsbomb_id", 88888),
+        statsbomb_id=statsbomb_id,
+        source_id=_source_id(db),
+        external_id=str(statsbomb_id),
         competition_season_id=competition_season_id,
         match_date=kwargs.get("match_date", "2099-01-01"),
         home_team_id=home.id,
@@ -125,7 +135,6 @@ def create_match(
         home_score=kwargs.get("home_score", 1),
         away_score=kwargs.get("away_score", 0),
         match_status_360=kwargs.get("match_status_360", None),
-        raw=kwargs.get("raw"),
     )
     db.add(match)
     db.commit()
@@ -159,7 +168,6 @@ def create_event(db: Session, match_id: uuid.UUID, **kwargs: object) -> Event:
         possession=kwargs.get("possession"),
         end_location_x=kwargs.get("end_location_x"),
         end_location_y=kwargs.get("end_location_y"),
-        raw_event=kwargs.get("raw_event") or {},
     )
     db.add(event)
     db.commit()
@@ -187,7 +195,6 @@ def create_lineup(db: Session, match_id: uuid.UUID, **kwargs: object) -> Lineup:
         statsbomb_player_id=statsbomb_player_id,
         jersey_number=kwargs.get("jersey_number", 10),
         started=kwargs.get("started", True),
-        raw=kwargs.get("raw"),
     )
     db.add(lineup)
     db.commit()
