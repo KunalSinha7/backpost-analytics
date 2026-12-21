@@ -5,12 +5,12 @@ import uuid
 import pytest
 from sqlmodel import Session, col, select
 
-from app.models.competition import Competition, CompetitionSeason, Season
-from app.models.lineup import Lineup
-from app.models.lineup_position import LineupPosition
-from app.models.player import Player
-from app.services.lineup_position import LineupPositionService, parse_clock
-from app.services.player import PlayerService
+from app.api.services.player import PlayerService
+from app.core.models.competition import Competition, CompetitionSeason, Season
+from app.core.models.lineup import Lineup
+from app.core.models.lineup_position import LineupPosition
+from app.core.models.player import Player
+from app.ingestion.services.lineup_position import LineupPositionService, parse_clock
 from tests.utils.soccer import (
     create_competition,
     create_event,

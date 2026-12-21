@@ -9,7 +9,7 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
 from app.core.config import settings
-from app.worker.app import procrastinate_app
+from app.core.queue import procrastinate_app
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 

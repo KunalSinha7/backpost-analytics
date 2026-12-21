@@ -5,22 +5,22 @@ import pandas as pd
 import pytest
 from sqlmodel import Session, col, select
 
-from app.exceptions.event import StatsBombFetchError
-from app.models.competition_stage import CompetitionStage
-from app.models.event import Event
-from app.models.lineup import Lineup
-from app.models.lineup_position import LineupPosition
-from app.models.manager import Manager
-from app.models.match import SoccerMatch
-from app.models.player import Player
-from app.models.referee import Referee
-from app.models.stadium import Stadium
-from app.repositories.competition import CompetitionRepository
-from app.services.competition import CompetitionService
-from app.services.event import EventService
-from app.services.frame360 import Frame360Service
-from app.services.lineup import LineupService
-from app.services.match import MatchService
+from app.core.models.competition_stage import CompetitionStage
+from app.core.models.event import Event
+from app.core.models.lineup import Lineup
+from app.core.models.lineup_position import LineupPosition
+from app.core.models.manager import Manager
+from app.core.models.match import SoccerMatch
+from app.core.models.player import Player
+from app.core.models.referee import Referee
+from app.core.models.stadium import Stadium
+from app.ingestion.exceptions.event import StatsBombFetchError
+from app.ingestion.repositories.competition import CompetitionRepository
+from app.ingestion.services.competition import CompetitionService
+from app.ingestion.services.event import EventService
+from app.ingestion.services.frame360 import Frame360Service
+from app.ingestion.services.lineup import LineupService
+from app.ingestion.services.match import MatchService
 from tests.utils.soccer import (
     create_competition,
     create_event,

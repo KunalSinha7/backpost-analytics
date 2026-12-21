@@ -11,17 +11,15 @@ from procrastinate.jobs import Job
 from sqlalchemy import text
 from sqlmodel import Session, select
 
-from app.exceptions.competition import CompetitionNotFoundError
-from app.exceptions.event import StatsBombFetchError
-from app.models.competition import Competition
-from app.services.job import JobService
-from app.worker.app import procrastinate_app
-from app.worker.tasks import (
+from app.core.models.competition import Competition
+from app.core.queue import procrastinate_app, remove_old_jobs, retry_stalled_jobs
+from app.core.services.job import JobService
+from app.ingestion.exceptions.competition import CompetitionNotFoundError
+from app.ingestion.exceptions.event import StatsBombFetchError
+from app.ingestion.tasks import (
     INGEST_RETRY,
     ingest_competitions,
     ingest_events,
-    remove_old_jobs,
-    retry_stalled_jobs,
 )
 
 

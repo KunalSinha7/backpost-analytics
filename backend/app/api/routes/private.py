@@ -4,9 +4,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from app.api.deps import SessionDep
-from app.exceptions.user import EmailAlreadyExistsError
-from app.models import UserCreate, UserPublic
-from app.services.user import UserService
+from app.api.exceptions.user import EmailAlreadyExistsError
+from app.api.services.user import UserService
+from app.core.models import UserCreate, UserPublic
 
 router = APIRouter(tags=["private"], prefix="/private")
 

@@ -4,8 +4,8 @@ from typing import Any
 from fastapi import APIRouter
 
 from app.api.deps import SessionDep
-from app.models.frame360 import Frame360Public, Frames360Public
-from app.services.frame360 import Frame360Service
+from app.api.services.frame360 import Frame360Service
+from app.core.models.frame360 import Frame360Public, Frames360Public
 
 router = APIRouter(prefix="/frames", tags=["soccer"])
 

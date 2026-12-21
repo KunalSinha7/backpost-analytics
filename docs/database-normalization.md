@@ -369,7 +369,7 @@ Services depend on the `SourceProvider` Protocol; `statsbombpy` is imported only
 
 Add an architecture rule to `tests/test_architecture.py`:
 ```python
-def test_only_ingest_adapter_imports_statsbombpy(...)  # app.services must not import statsbombpy
+def test_only_ingest_adapter_imports_statsbombpy(...)  # app.ingestion must not import statsbombpy
 ```
 
 ---

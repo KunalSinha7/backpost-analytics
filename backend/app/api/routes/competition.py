@@ -5,11 +5,11 @@ from fastapi import APIRouter, Depends
 from sqlmodel import SQLModel
 
 from app.api.deps import SessionDep, get_current_active_superuser
-from app.models import User
-from app.models.competition import CompetitionPublic, CompetitionsPublic
-from app.models.job import JobPublic
-from app.services.competition import CompetitionService
-from app.services.job import JobService
+from app.api.services.competition import CompetitionService
+from app.core.models import User
+from app.core.models.competition import CompetitionPublic, CompetitionsPublic
+from app.core.models.job import JobPublic
+from app.core.services.job import JobService
 
 router = APIRouter(prefix="/competitions", tags=["soccer"])
 logger = logging.getLogger(__name__)

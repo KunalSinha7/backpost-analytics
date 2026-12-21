@@ -14,14 +14,14 @@ import uuid
 import pytest
 from sqlmodel import Session, func, select
 
-from app.models.event import Event
-from app.models.event_relation import EventRelation
-from app.models.match_formation import MatchFormation, MatchFormationSlot
-from app.models.shot_freeze_frame import ShotFreezeFrame
-from app.repositories.event import EventRepository
-from app.repositories.event_relation import EventRelationRepository
-from app.repositories.match_formation import MatchFormationRepository
-from app.repositories.shot_freeze_frame import ShotFreezeFrameRepository
+from app.core.models.event import Event
+from app.core.models.event_relation import EventRelation
+from app.core.models.match_formation import MatchFormation, MatchFormationSlot
+from app.core.models.shot_freeze_frame import ShotFreezeFrame
+from app.ingestion.repositories.event import EventRepository
+from app.ingestion.repositories.event_relation import EventRelationRepository
+from app.ingestion.repositories.match_formation import MatchFormationRepository
+from app.ingestion.repositories.shot_freeze_frame import ShotFreezeFrameRepository
 from tests.utils.soccer import create_competition, create_event, create_match
 
 _ids = itertools.count(32100)

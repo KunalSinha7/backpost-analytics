@@ -10,14 +10,14 @@ from hashlib import blake2b
 
 from sqlmodel import Session, select
 
-from app.models.competition import CompetitionSeason, IngestedEdition
-from app.models.event import Event
-from app.models.frame360 import Frame360
-from app.models.lineup import Lineup
-from app.models.match import SoccerMatch
-from app.models.player import Player
-from app.models.team import Team
-from app.services.resolver import EntityResolver
+from app.core.models.competition import CompetitionSeason, IngestedEdition
+from app.core.models.event import Event
+from app.core.models.frame360 import Frame360
+from app.core.models.lineup import Lineup
+from app.core.models.match import SoccerMatch
+from app.core.models.player import Player
+from app.core.models.team import Team
+from app.ingestion.services.resolver import EntityResolver
 
 
 def _stable_external_id(name: str) -> str:

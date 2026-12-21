@@ -175,7 +175,7 @@ To preview the emails while editing them, start the dev server from the root of 
 $ bun run email:dev
 ```
 
-Values coming from the backend are declared as Jinja placeholders in the component props, for example `username = "{{ username }}"`. The context for each email is built in `generate_*_email()` in `./backend/app/utils/__init__.py`, so a new placeholder needs to be added there too.
+Values coming from the backend are declared as Jinja placeholders in the component props, for example `username = "{{ username }}"`. The context for each email is built in `generate_*_email()` in `./backend/app/api/utils.py`, so a new placeholder needs to be added there too.
 
 Once you are done, regenerate the templates used by the application:
 

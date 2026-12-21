@@ -4,11 +4,11 @@ from fastapi.testclient import TestClient
 from pwdlib.hashers.bcrypt import BcryptHasher
 from sqlmodel import Session
 
+from app.api.repositories import user as crud
+from app.api.utils import generate_password_reset_token
 from app.core.config import settings
+from app.core.models import UserCreate
 from app.core.security import verify_password
-from app.models import UserCreate
-from app.repositories import user as crud
-from app.utils import generate_password_reset_token
 from tests.utils.user import user_authentication_headers
 from tests.utils.utils import random_email, random_lower_string
 

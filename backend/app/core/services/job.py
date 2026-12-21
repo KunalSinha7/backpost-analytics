@@ -1,0 +1,133 @@
+from typing import Any
+
+from procrastinate.exceptions import AlreadyEnqueued
+from procrastinate.jobs import Job, Status
+from sqlalchemy import text
+from sqlmodel import Session, col, select
+
+from app.core.models.job import JobError, JobPublic, JobStats
+from app.core.queue import (
+    INGEST_COMPETITIONS_TASK,
+    INGEST_EVENTS_TASK,
+    procrastinate_app,
+)
+
+
+class JobService:
+    """What the API needs from the queue: defer ingest jobs and read them.
+
+    Defers join the caller's transaction and don't commit, so a job and the
+    rows written with it commit (or roll back) together.
+
+    Tasks are deferred by name, so the API doesn't import the module that
+    defines them. Retries are configured on the task definition and applied
+    by the worker, which has every task registered (app.worker.app).
+    """
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+        self.manager = procrastinate_app.job_manager
+
+    def enqueue_ingest_competitions(self) -> JobPublic:
+        return self._defer(INGEST_COMPETITIONS_TASK, "ingest_competitions:statsbomb")
+
+    def enqueue_ingest_events(
+        self, competition_statsbomb_id: int, season_id: int
+    ) -> JobPublic:
+        return self._defer(
+            INGEST_EVENTS_TASK,
+            f"ingest_events:statsbomb:{competition_statsbomb_id}:{season_id}",
+            competition_statsbomb_id=competition_statsbomb_id,
+            season_id=season_id,
+        )
+
+    def _defer(self, task_name: str, key: str, **kwargs: Any) -> JobPublic:
+        new_job = procrastinate_app.configure_task(
+            task_name, lock=key, queueing_lock=key
+        ).make_new_job(**kwargs)
+        # Twice at most: the waiting job that blocked the first try can start
+        # (and so stop blocking) before we look it up.
+        for _ in range(2):
+            try:
+                # A savepoint, because the failed insert would otherwise abort
+                # the caller's whole transaction. It is emitted when the
+                # connection is requested, so that happens inside the block.
+                with self.session.begin_nested():
+                    connection = self.session.connection().connection.driver_connection
+                    job = self.manager.defer_job(new_job, connection=connection)
+                return self._public([job])[0]
+            except AlreadyEnqueued:
+                # An identical job is already waiting (or has just started):
+                # return it instead.
+                existing = self.manager.list_jobs(
+                    queueing_lock=key, status=Status.TODO.value
+                ) or self.manager.list_jobs(lock=key, status=Status.DOING.value)
+                if existing:
+                    return self._public([max(existing, key=_job_id)])[0]
+        raise RuntimeError(f"Could not defer or find a job for {key}")
+
+    def get(self, job_id: int) -> JobPublic | None:
+        return next(iter(self._public(self.manager.list_jobs(id=job_id))), None)
+
+    def list_jobs(
+        self,
+        *,
+        status: Status | None = None,
+        task_name: str | None = None,
+        skip: int = 0,
+        limit: int = 100,
+    ) -> tuple[list[JobPublic], int]:
+        jobs = self.manager.list_jobs(
+            status=status.value if status else None, task=task_name
+        )
+        # No paging in procrastinate's list_jobs; remove_old_jobs keeps this small.
+        jobs.sort(key=_job_id, reverse=True)
+        return self._public(jobs[skip : skip + limit]), len(jobs)
+
+    def stats(self) -> JobStats:
+        queues = list(self.manager.list_queues())
+        counts = {
+            status.value: sum(queue[status.value] for queue in queues)
+            for status in Status
+            if status is not Status.ABORTING
+        }
+        # When the oldest waiting job was deferred, from procrastinate's event log.
+        oldest_todo_age_seconds = self.session.execute(
+            text(
+                "SELECT extract(epoch FROM now() - min(e.at))"
+                " FROM procrastinate_jobs j"
+                " JOIN procrastinate_events e"
+                " ON e.job_id = j.id AND e.type = 'deferred'"
+                " WHERE j.status = 'todo'"
+            )
+        ).scalar_one()
+        return JobStats(
+            **counts,
+            oldest_todo_age_seconds=(
+                None
+                if oldest_todo_age_seconds is None
+                else float(oldest_todo_age_seconds)
+            ),
+        )
+
+    def _public(self, jobs: list[Job]) -> list[JobPublic]:
+        """Jobs with the error of their latest failed attempt, if any."""
+        errors = self.session.exec(
+            select(JobError)
+            .where(col(JobError.job_id).in_([job.id for job in jobs]))
+            .order_by(col(JobError.job_id), col(JobError.attempt).desc())
+            .distinct(col(JobError.job_id))
+        ).all()
+        last_error = {e.job_id: e.summary for e in errors}
+        return [
+            JobPublic.model_validate(
+                job,
+                from_attributes=True,
+                update={"last_error": last_error.get(_job_id(job))},
+            )
+            for job in jobs
+        ]
+
+
+def _job_id(job: Job) -> int:
+    return job.id or 0

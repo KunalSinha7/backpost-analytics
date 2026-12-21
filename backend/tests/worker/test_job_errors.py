@@ -9,10 +9,10 @@ from sqlmodel import Session, col, select
 
 from app.core.config import settings
 from app.core.db import engine
-from app.exceptions.competition import CompetitionNotFoundError
-from app.models.job import JobError
-from app.worker.app import procrastinate_app
-from app.worker.tasks import INGEST_RETRY
+from app.core.models.job import JobError
+from app.core.queue import procrastinate_app
+from app.ingestion.exceptions.competition import CompetitionNotFoundError
+from app.ingestion.tasks import INGEST_RETRY
 
 QUEUE = "test_job_errors"
 

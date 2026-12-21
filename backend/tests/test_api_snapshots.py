@@ -49,8 +49,8 @@ from fastapi.testclient import TestClient
 from sqlmodel import Session, SQLModel
 
 from app.core.config import settings
-from app.models.competition import Competition
-from app.models.match import SoccerMatch
+from app.core.models.competition import Competition
+from app.core.models.match import SoccerMatch
 
 # conftest owns the wipe order across the soccer tables; reuse it rather than
 # maintaining a second copy that can drift as tables are added.

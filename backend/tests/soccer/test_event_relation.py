@@ -12,8 +12,8 @@ import uuid
 import pytest
 from sqlmodel import Session, select
 
-from app.models.event import Event
-from app.models.event_relation import EventRelation
+from app.core.models.event import Event
+from app.core.models.event_relation import EventRelation
 from tests.utils.soccer import create_competition, create_event, create_match
 
 
