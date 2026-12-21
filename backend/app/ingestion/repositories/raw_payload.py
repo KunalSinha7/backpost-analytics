@@ -62,7 +62,6 @@ class RawPayloadRepository:
             fetched_at=get_datetime_utc(),
             status=status,
         )
-        stored = RawPayload.__table__.c  # type: ignore[attr-defined]
         upsert = new.on_conflict_do_update(
             index_elements=["source_id", "kind", "external_id"],
             set_={
@@ -75,16 +74,18 @@ class RawPayloadRepository:
             # No row comes back when this is false, so nothing was written.
             where=and_(
                 or_(
-                    stored.content_hash != new.excluded.content_hash,
-                    stored.status != new.excluded.status,
-                    stored.source_version.is_distinct_from(new.excluded.source_version),
+                    col(RawPayload.content_hash) != new.excluded.content_hash,
+                    col(RawPayload.status) != new.excluded.status,
+                    col(RawPayload.source_version).is_distinct_from(
+                        new.excluded.source_version
+                    ),
                 ),
                 not_(
                     and_(
-                        stored.status == RawStatus.FINAL,
+                        col(RawPayload.status) == RawStatus.FINAL,
                         new.excluded.status == RawStatus.PROVISIONAL,
                     )
                 ),
             ),
-        ).returning(stored.id)
+        ).returning(col(RawPayload.id))
         return self.session.execute(upsert).first() is not None
