@@ -1,8 +1,8 @@
 """The procrastinate app: the API defers jobs and reads their status through it,
 and the worker (`python -m app.worker ... worker`) runs them.
 
-Each module registers its own tasks on this app (ingest: app.ingestion.tasks),
-and only the worker (app.worker.app) imports them. Everyone else defers by
+Each module registers its own tasks on this app (ingest: app.ingestion.tasks,
+transform: app.transform.tasks), and only the worker (app.worker.app) imports them. Everyone else defers by
 task name, so they don't import the module that owns the task.
 """
 
@@ -21,6 +21,8 @@ from app.core.models.job import JobError
 # Names of tasks deferred by name, shared by their definitions and JobService.
 INGEST_COMPETITIONS_TASK = "ingest_competitions"
 INGEST_EVENTS_TASK = "ingest_events"
+SYNC_CATALOG_TASK = "sync_catalog"
+TRANSFORM_TASK = "transform"
 
 logger = logging.getLogger(__name__)
 

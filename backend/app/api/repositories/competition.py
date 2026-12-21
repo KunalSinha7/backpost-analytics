@@ -4,12 +4,29 @@ from sqlalchemy import distinct, func
 from sqlalchemy import select as sa_select
 from sqlmodel import Session, col, select
 
+from app.core.db import STATSBOMB_SOURCE_KEY
 from app.core.models.competition import Competition, CompetitionSeason, Season
+from app.core.models.data_source import DataSource
+from app.core.models.raw_payload import RawKind, RawPayload
 
 
 class CompetitionRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
+
+    def list_catalog(self) -> list[Any]:
+        """StatsBomb's competitions list as synced by `sync_catalog`, one
+        payload per competition season."""
+        return list(
+            self.session.exec(
+                select(RawPayload.payload)
+                .join(DataSource, col(RawPayload.source_id) == DataSource.id)
+                .where(
+                    DataSource.key == STATSBOMB_SOURCE_KEY,
+                    RawPayload.kind == RawKind.COMPETITIONS,
+                )
+            ).all()
+        )
 
     def list_all(
         self,

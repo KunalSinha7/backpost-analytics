@@ -367,6 +367,14 @@ flowchart LR
   classDef changed stroke:#d97706,stroke-width:3px
 ```
 
+*As built (#129):*
+- `raw_payload.payload` is statsbombpy's dict output (`public.frames` for 360 frames). Events and lineups rows store the `last_updated` they were fetched under in `source_version`, and frames rows store `last_updated_360`. A kind is refetched when its row is missing or its `source_version` differs from the match's current value. So `matches` rows can be written by any job: "Ingest All" writes them for every season, and the per-season events ingest fetches the rest.
+- A missing lineups or frames file skips that kind for the match and is retried on the next run, as the parsing path does. Missing events fail the job.
+- Raw fetches bypass statsbombpy's 10-minute HTTP cache, so Refresh and change detection see StatsBomb's current files.
+- P2 only: while the dual write lasts, a season's matches files and the events of new or changed matches are downloaded twice, once for `raw_payload` and once by the parsing path. P3 removes the second download.
+- The worker command in `compose.yml` defers `sync_catalog` with `procrastinate defer --ignore-already-enqueued` before starting the worker. The task also runs daily at 04:00 UTC and from the Ingest page's Refresh button (`POST /soccer/competitions/available/refresh`).
+- A `provisional` payload never replaces a `final` one.
+
 **After P3 (#130): per-match transforms.** Parsing moves from ingestion into `transform` jobs. Each one reads `raw_payload` and replaces one match's match-owned rows, so corrections take effect (see [Transform unit of work](#transform-unit-of-work)). Stats are still computed per request, and `stats` jobs go to a no-op handler until P4.
 
 Cutover, in order:

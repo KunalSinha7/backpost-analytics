@@ -5,10 +5,13 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from sqlmodel import Session
+from sqlmodel import Session, select
 
 from app.core.config import settings
+from app.core.models.data_source import DataSource
+from app.core.models.raw_payload import RawKind
 from app.core.queue import procrastinate_app
+from app.ingestion.repositories.raw_payload import RawPayloadRepository
 from tests.utils.soccer import (
     create_competition,
     create_event,
@@ -111,37 +114,71 @@ def test_ingest_soccer_data(client: TestClient, superuser_token_headers: dict) -
     assert again.json()["id"] == body["id"]
 
 
-def test_get_available_competitions(
-    client: TestClient, superuser_token_headers: dict
+def test_get_available_competitions_reads_the_synced_catalog(
+    client: TestClient, superuser_token_headers: dict, db: Session
 ) -> None:
-    avail_df = pd.DataFrame(
-        [
+    source = db.exec(select(DataSource).where(DataSource.key == "statsbomb")).one()
+    raw = RawPayloadRepository(db, source.id)
+    for competition_id, season_name, available_360 in [
+        (43, "2022", "2023-01-01T00:00:00"),
+        (43, "2018", None),
+    ]:
+        raw.upsert(
+            RawKind.COMPETITIONS,
+            f"{competition_id}:{season_name}",
             {
-                "competition_id": 43,
-                "season_id": 3,
+                "competition_id": competition_id,
+                "season_id": int(season_name),
                 "country_name": "International",
                 "competition_name": "FIFA World Cup",
-                "competition_gender": "male",
-                "competition_youth": False,
-                "competition_international": True,
-                "season_name": "2018",
-                "match_updated": None,
-                "match_available": None,
-                "match_updated_360": None,
-                "match_available_360": None,
-            }
-        ]
-    )
-    with patch("statsbombpy.sb.competitions", return_value=avail_df):
+                "season_name": season_name,
+                "match_available_360": available_360,
+            },
+        )
+    db.commit()
+
+    with patch("statsbombpy.sb.competitions") as competitions:
         response = client.get(
             f"{BASE}/competitions/available", headers=superuser_token_headers
         )
+        competitions.assert_not_called()
 
     assert response.status_code == 200
-    items = response.json()
-    assert len(items) == 1
-    assert items[0]["competition_name"] == "FIFA World Cup"
-    assert items[0]["has_360"] is False
+    # Sorted by competition, then season.
+    assert [c for c in response.json() if c["competition_id"] == 43] == [
+        {
+            "competition_id": 43,
+            "competition_name": "FIFA World Cup",
+            "country_name": "International",
+            "season_id": 2018,
+            "season_name": "2018",
+            "has_360": False,
+        },
+        {
+            "competition_id": 43,
+            "competition_name": "FIFA World Cup",
+            "country_name": "International",
+            "season_id": 2022,
+            "season_name": "2022",
+            "has_360": True,
+        },
+    ]
+
+
+def test_refresh_available_competitions(
+    client: TestClient, superuser_token_headers: dict
+) -> None:
+    url = f"{BASE}/competitions/available/refresh"
+    with patch("statsbombpy.sb.competitions") as competitions:
+        response = client.post(url, headers=superuser_token_headers)
+        # The request only queues the sync; the worker fetches the catalog.
+        competitions.assert_not_called()
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["task_name"] == "sync_catalog"
+    assert body["queueing_lock"] == "sync_catalog"
+    assert client.post(url, headers=superuser_token_headers).json()["id"] == body["id"]
 
 
 # ── Matches ───────────────────────────────────────────────────────────────
@@ -464,7 +501,7 @@ def test_soccer_endpoints_allow_normal_users_except_ingest(
     # or see jobs. Neither is actually invoked here: a normal user is refused
     # first.
     response = client.request(method, path, headers=normal_user_token_headers)
-    if path.endswith("/ingest") or path.startswith(f"{BASE}/jobs"):
+    if path.endswith(("/ingest", "/refresh")) or path.startswith(f"{BASE}/jobs"):
         assert response.status_code == 403, response.text
     else:
         assert response.status_code not in (401, 403), response.text

@@ -1,3 +1,5 @@
+from typing import Any
+
 from sqlmodel import Session
 
 from app.api.repositories.competition import CompetitionRepository
@@ -18,3 +20,6 @@ class CompetitionService:
         return self.repo.list_all(
             skip=skip, limit=limit, has_matches=has_matches, has_events=has_events
         )
+
+    def list_catalog(self) -> list[Any]:
+        return self.repo.list_catalog()

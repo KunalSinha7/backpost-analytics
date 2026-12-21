@@ -52,7 +52,12 @@ def test_ingest_competitions_task(db: Session) -> None:
     matches_df = pd.DataFrame([], columns=["match_id"])
     with (
         patch("statsbombpy.sb.competitions", return_value=comps_df),
-        patch("statsbombpy.sb.matches", return_value=matches_df),
+        patch(
+            "statsbombpy.sb.matches",
+            side_effect=lambda *_a, fmt="dataframe", **_k: (
+                {} if fmt == "dict" else matches_df
+            ),
+        ),
     ):
         # Calling a task runs its function in-process, without a worker.
         result = ingest_competitions()
@@ -64,7 +69,10 @@ def test_ingest_competitions_task(db: Session) -> None:
 
 
 def test_ingest_events_task_without_matches() -> None:
-    assert ingest_events(competition_statsbomb_id=9104, season_id=9104) == {
+    with patch("statsbombpy.sb.matches", return_value={}):
+        result = ingest_events(competition_statsbomb_id=9104, season_id=9104)
+    assert result == {
+        "changed_matches": 0,
         "events": 0,
         "lineups": 0,
         "frames": 0,

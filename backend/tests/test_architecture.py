@@ -11,7 +11,7 @@ Inside a module, routes -> services -> repositories.
 
 Composition roots wire modules together and sit outside every module, so these
 rules don't cover them: `app.main` (the API), `app.worker` (the worker, which
-imports `ingestion` to register its tasks), `app.initial_data`,
+imports `ingestion` and `transform` to register their tasks), `app.initial_data`,
 `app.backend_pre_start`, `app.tests_pre_start` and `app.alembic`.
 """
 
@@ -91,17 +91,13 @@ def test_only_ingestion_calls_statsbomb(
     ingestion = [
         m for m in arch_with_libraries.modules if m.startswith("app.ingestion.")
     ]
-    # Documented, temporary exception: GET /soccer/competitions/available
-    # (app.api.routes.competition) still calls StatsBomb from the API. P2
-    # (#129) switches it to read the synced catalog, then drop the exception.
-    allowed = [*ingestion, "app.api.routes.competition"]
     (
         Rule()
         .modules_that()
         .are_named("statsbombpy")
         .should_not()
         .be_imported_by_modules_except_modules_that()
-        .are_named(allowed)
+        .are_named(ingestion)
     ).assert_applies(arch_with_libraries)
 
 
