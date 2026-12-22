@@ -15,8 +15,18 @@ Frontend and backend don't restart each other (#97):
 - Edits under `frontend/` are synced into the `frontend` container only. The backend never rebuilds for them.
 - Edits under `backend/` sync into the backend; only a `backend/pyproject.toml` change rebuilds it.
 
-The `worker` service runs queued jobs (ingest today) with [procrastinate](https://procrastinate.readthedocs.io/): ingest tasks are in `backend/app/ingestion/tasks.py`, the queue and its periodic maintenance tasks in `backend/app/core/queue.py`. Under `docker compose watch` it gets the backend's sync rules and restarts on edits under `backend/`; a job it was running is put back in the queue by the `retry_stalled_jobs` periodic task (every 10 minutes), and `remove_old_jobs` deletes succeeded jobs after 30 days. Each failed attempt's error is stored in `job_error`.
-Ingestion also keeps each StatsBomb payload in `raw_payload` (#129). A row is written only when its content hash changes, and the same transaction enqueues a `transform` job for that match or competition season. `transform` (`backend/app/transform/tasks.py`) is a no-op until P3, so these jobs just drain. Until then ingestion still parses into the clean tables too. The `sync_catalog` task fills the `competitions` raw rows that `GET /soccer/competitions/available` reads. It runs daily, from the Ingest page's Refresh button, and when a worker starts: the worker's `command` in `compose.yml` runs `procrastinate defer --ignore-already-enqueued sync_catalog` first. Events, lineups and frames rows keep the match's `last_updated` (`last_updated_360` for frames) in `source_version`, and are refetched when it changes.
+The `worker` service runs queued jobs (ingest, transform) with [procrastinate](https://procrastinate.readthedocs.io/): ingest tasks are in `backend/app/ingestion/tasks.py`, the queue and its periodic maintenance tasks in `backend/app/core/queue.py`. Under `docker compose watch` it gets the backend's sync rules and restarts on edits under `backend/`; a job it was running is put back in the queue by the `retry_stalled_jobs` periodic task (every 10 minutes), and `remove_old_jobs` deletes succeeded jobs after 30 days. Each failed attempt's error is stored in `job_error`.
+Ingestion only fetches: it stores each StatsBomb payload in `raw_payload` (#129). A row is written only when its content hash changes, and the same transaction enqueues a `transform` job for that match or competition season. `transform` (`backend/app/transform/tasks.py`, #130) rebuilds that match's clean rows from its latest raw rows in one transaction, with stable `uuid5` ids, and enqueues a `stats` job (a no-op until P4). The `sync_catalog` task fills the `competitions` raw rows that `GET /soccer/competitions/available` reads. It runs daily, from the Ingest page's Refresh button, and when a worker starts: the worker's `command` in `compose.yml` runs `procrastinate defer --ignore-already-enqueued sync_catalog` first. Events, lineups and frames rows keep the match's `last_updated` (`last_updated_360` for frames) in `source_version`, and are refetched when it changes.
+To rebuild the clean tables from `raw_payload` (after changing a transform, or for the #130 cutover):
+```bash
+docker compose exec -T backend python -m app.transform.row_counts > before.json
+# A match keeps its clean events, lineups or frames if it has no raw row of that
+# kind. To rebuild those too, run the events ingest for its season first.
+docker compose exec worker python -m app.worker --app=app.worker.app.procrastinate_app defer transform_all
+# Once /api/v1/soccer/jobs/stats shows nothing waiting or running:
+docker compose exec -T backend python -m app.transform.row_counts --diff - < before.json
+```
+Stop the worker while deploying the #130 migrations (`docker compose stop worker`): they validate foreign keys and build indexes on `event` and `frame360`, which takes locks that running transforms would block, or wait for.
 The ingest endpoints return `202` with a job; poll `/api/v1/soccer/jobs/{id}` for its status and `last_error` (`/jobs/stats` for counts per status).
 procrastinate's schema is a second Alembic branch, so migrations run with `alembic upgrade heads` (plural).
 
@@ -95,11 +105,12 @@ alembic upgrade heads
 
 ### Backend (`backend/app/`)
 Modules talk through the database (tables, the job queue), not by calling each other. Each of `ingestion`, `transform`, `stats` and `api` imports only `core`; `core` imports none of them. `tests/test_architecture.py` enforces this with pytestarch. Inside a module, routes → services → repositories. See `docs/data-architecture.md`.
-- `core/` — `config.py` (`pydantic-settings`, reads top-level `.env`), `db.py` (engine, `init_db()` seeds the first superuser), `security.py`, `models/` (every SQLModel table and schema, `XBase → XCreate/XUpdate → X (table=True) → XPublic`), `queue.py` (procrastinate app, `job_error` middleware, periodic tasks), `services/job.py` (defers jobs by task name, reads their status)
-- `ingestion/` — StatsBomb fetch and write: `services/` (ingest, entity resolver), `repositories/` (the writes), `statsbomb.py` (row parsing), `tasks.py` (ingest tasks)
-- `transform/`, `stats/` — empty until P3/P4
+- `core/` — `config.py` (`pydantic-settings`, reads top-level `.env`), `db.py` (engine, `init_db()` seeds the first superuser), `security.py`, `models/` (every SQLModel table and schema, `XBase → XCreate/XUpdate → X (table=True) → XPublic`), `queue.py` (procrastinate app, `job_error` middleware, periodic tasks), `services/job.py` (defers jobs by task name, reads their status), `locks.py` (per-entity advisory locks shared by ingestion and transform)
+- `ingestion/` — StatsBomb fetch into `raw_payload`: `services/raw.py`, `repositories/raw_payload.py`, `tasks.py` (ingest tasks)
+- `transform/` — raw → clean, one match per transaction: `statsbomb.py` (source adapter, parses the provider JSON), `canonical.py` (what adapters produce), `services/match.py` (the unit of work), `repositories/` (the writes), `tasks.py`
+- `stats/` — only a no-op `stats` task until P4
 - `api/` — `main.py` (aggregates routers; `private` only in `local`), `deps.py` (DB session, current user, superuser guard), `routes/`, `services/` and `repositories/` (read queries, users), `utils.py` (emails, reset tokens)
-- Composition roots, outside every module: `main.py` (FastAPI app, CORS, Sentry, mounts `api_router` at `/api/v1`), `worker/` (worker entry point; imports `ingestion.tasks` to register them), `initial_data.py`, `backend_pre_start.py`, `tests_pre_start.py`, `alembic/` (migration scripts; always create a revision after changing `core/models/`)
+- Composition roots, outside every module: `main.py` (FastAPI app, CORS, Sentry, mounts `api_router` at `/api/v1`), `worker/` (worker entry point; imports each module's `tasks` to register them), `initial_data.py`, `backend_pre_start.py`, `tests_pre_start.py`, `alembic/` (migration scripts; always create a revision after changing `core/models/`)
 
 ### Frontend (`frontend/src/`)
 - `client/` — **auto-generated** OpenAPI client; never edit manually, regenerate via `generate-client.sh`

@@ -11,7 +11,7 @@ Inside a module, routes -> services -> repositories.
 
 Composition roots wire modules together and sit outside every module, so these
 rules don't cover them: `app.main` (the API), `app.worker` (the worker, which
-imports `ingestion` and `transform` to register their tasks), `app.initial_data`,
+imports `ingestion`, `transform` and `stats` to register their tasks), `app.initial_data`,
 `app.backend_pre_start`, `app.tests_pre_start` and `app.alembic`.
 """
 
@@ -115,7 +115,9 @@ def test_routes_do_not_import_repositories(arch: EvaluableArchitecture) -> None:
     ).assert_applies(arch)
 
 
-@pytest.mark.parametrize("module", ["app.api", "app.ingestion", "app.core"])
+@pytest.mark.parametrize(
+    "module", ["app.api", "app.ingestion", "app.transform", "app.core"]
+)
 def test_services_do_not_import_routes(
     arch: EvaluableArchitecture, module: str
 ) -> None:
@@ -129,7 +131,7 @@ def test_services_do_not_import_routes(
     ).assert_applies(arch)
 
 
-@pytest.mark.parametrize("module", ["app.api", "app.ingestion"])
+@pytest.mark.parametrize("module", ["app.api", "app.ingestion", "app.transform"])
 def test_repositories_do_not_import_services(
     arch: EvaluableArchitecture, module: str
 ) -> None:

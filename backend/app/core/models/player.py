@@ -1,6 +1,7 @@
 import uuid
+from datetime import datetime
 
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import DateTime, UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 
@@ -25,6 +26,12 @@ class Player(PlayerBase, table=True):
         default=None, foreign_key="data_source.id", index=True
     )
     external_id: str | None = Field(default=None, max_length=64)
+    # fetched_at of the raw payload these attributes came from (#130): a
+    # transform overwrites them only with a more recently fetched payload's.
+    attrs_fetched_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore
+    )
 
 
 class PlayerPublic(PlayerBase):

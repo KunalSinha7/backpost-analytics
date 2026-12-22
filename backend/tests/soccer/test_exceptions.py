@@ -1,15 +1,5 @@
-from app.ingestion.exceptions.competition import CompetitionNotFoundError
 from app.ingestion.exceptions.event import EventIngestError, StatsBombFetchError
 from app.ingestion.exceptions.match import MatchNotFoundError
-
-
-def test_competition_not_found_error() -> None:
-    err = CompetitionNotFoundError(statsbomb_id=43, season_id=3)
-    assert "43" in str(err)
-    assert "3" in str(err)
-    assert err.statsbomb_id == 43
-    assert err.season_id == 3
-    assert isinstance(err, Exception)
 
 
 def test_match_not_found_error() -> None:

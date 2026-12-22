@@ -4,7 +4,8 @@ Run the worker with
 `python -m app.worker --app=app.worker.app.procrastinate_app worker`."""
 
 import app.ingestion.tasks  # noqa: F401  (registers the ingest tasks)
-import app.transform.tasks  # noqa: F401  (registers the transform task)
+import app.stats.tasks  # noqa: F401  (registers the stats task)
+import app.transform.tasks  # noqa: F401  (registers the transform tasks)
 from app.core.queue import procrastinate_app
 
 __all__ = ["procrastinate_app"]

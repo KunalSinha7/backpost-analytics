@@ -2,7 +2,6 @@ from collections.abc import Iterator
 from typing import Any
 from unittest.mock import patch
 
-import pandas as pd
 import pytest
 import requests  # type: ignore[import-untyped]
 import sqlalchemy.exc
@@ -14,13 +13,13 @@ from sqlmodel import Session, select
 from app.core.models.competition import Competition
 from app.core.queue import procrastinate_app, remove_old_jobs, retry_stalled_jobs
 from app.core.services.job import JobService
-from app.ingestion.exceptions.competition import CompetitionNotFoundError
 from app.ingestion.exceptions.event import StatsBombFetchError
 from app.ingestion.tasks import (
     INGEST_RETRY,
     ingest_competitions,
     ingest_events,
 )
+from tests.utils.statsbomb_raw import match_payload
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -30,53 +29,46 @@ def open_procrastinate() -> Iterator[None]:
         yield
 
 
-def test_ingest_competitions_task(db: Session) -> None:
-    comps_df = pd.DataFrame(
-        [
-            {
-                "competition_id": 9103,
-                "season_id": 9103,
-                "country_name": "Testland",
-                "competition_name": "Worker Test Cup",
-                "competition_gender": "male",
-                "competition_youth": False,
-                "competition_international": False,
-                "season_name": "2099",
-                "match_updated": None,
-                "match_available": None,
-                "match_updated_360": None,
-                "match_available_360": None,
-            }
-        ]
-    )
-    matches_df = pd.DataFrame([], columns=["match_id"])
+def test_ingest_competitions_task_only_writes_raw_rows(db: Session) -> None:
+    catalog = {
+        "x": {
+            "competition_id": 9103,
+            "season_id": 9103,
+            "country_name": "Testland",
+            "competition_name": "Worker Test Cup",
+            "season_name": "2099",
+        }
+    }
     with (
-        patch("statsbombpy.sb.competitions", return_value=comps_df),
+        patch("statsbombpy.sb.competitions", return_value=catalog),
         patch(
             "statsbombpy.sb.matches",
-            side_effect=lambda *_a, fmt="dataframe", **_k: (
-                {} if fmt == "dict" else matches_df
+            side_effect=lambda cid, _sid, fmt: (  # noqa: ARG005
+                {91031: match_payload(91031)} if cid == 9103 else {}
             ),
         ),
     ):
         # Calling a task runs its function in-process, without a worker.
         result = ingest_competitions()
 
-    assert result["imported_matches"] == 0
-    assert db.exec(
+    assert result == {"changed_competitions": 1, "changed_matches": 1}
+    # The clean tables are the transform's to write.
+    assert not db.exec(
         select(Competition).where(Competition.name == "Worker Test Cup")
     ).first()
+    locks = db.execute(
+        text("SELECT queueing_lock FROM procrastinate_jobs WHERE status = 'todo'")
+    ).scalars()
+    assert {
+        "transform:competition_season:statsbomb:9103:9103",
+        "transform:match:statsbomb:91031",
+    } <= set(locks)
 
 
 def test_ingest_events_task_without_matches() -> None:
     with patch("statsbombpy.sb.matches", return_value={}):
         result = ingest_events(competition_statsbomb_id=9104, season_id=9104)
-    assert result == {
-        "changed_matches": 0,
-        "events": 0,
-        "lineups": 0,
-        "frames": 0,
-    }
+    assert result == {"changed_matches": 0}
 
 
 def test_defer_joins_the_callers_transaction(db: Session) -> None:
@@ -115,7 +107,7 @@ def test_task_retries_only_transient_errors() -> None:
     assert issubclass(StatsBombFetchError, retried)
     assert issubclass(requests.ConnectionError, retried)
     assert issubclass(sqlalchemy.exc.OperationalError, retried)
-    assert not issubclass(CompetitionNotFoundError, retried)
+    assert not issubclass(ValueError, retried)
 
 
 def test_retention_and_recovery_are_scheduled() -> None:

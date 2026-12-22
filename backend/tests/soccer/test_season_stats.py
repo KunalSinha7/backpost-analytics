@@ -1,22 +1,25 @@
 """Minutes played and per-90 season stats for a single player."""
 
 import uuid
+from collections.abc import Iterator
 
 import pytest
 from sqlmodel import Session, col, select
 
 from app.api.services.player import PlayerService
 from app.core.models.competition import Competition, CompetitionSeason, Season
-from app.core.models.lineup import Lineup
 from app.core.models.lineup_position import LineupPosition
 from app.core.models.player import Player
-from app.ingestion.services.lineup_position import LineupPositionService, parse_clock
-from tests.utils.soccer import (
-    create_competition,
-    create_event,
-    create_lineup,
-    create_match,
-    create_player,
+from app.core.queue import procrastinate_app
+from app.transform.statsbomb import parse_clock
+from tests.utils.statsbomb_raw import (
+    event_payload,
+    events_payload,
+    lineup_player,
+    lineups_payload,
+    match_payload,
+    store_and_transform,
+    transform_match,
 )
 
 # The match's last event, so an open-ended stint has a real final whistle to
@@ -24,6 +27,13 @@ from tests.utils.soccer import (
 FINAL_MINUTE = 92
 FINAL_SECOND = 30
 MATCH_END_SECONDS = FINAL_MINUTE * 60 + FINAL_SECOND
+
+
+@pytest.fixture(scope="module", autouse=True)
+def open_procrastinate() -> Iterator[None]:
+    # The transform that builds the fixtures enqueues a stats job.
+    with procrastinate_app.open():
+        yield
 
 
 # ── parse_clock ─────────────────────────────────────────────────────────────
@@ -61,59 +71,35 @@ def _season_fixture(
     pass_events: int,
 ) -> tuple[uuid.UUID, uuid.UUID]:
     """One player, one match, a known number of passes. Returns (player, season)."""
-    # Created explicitly: the player table is normally populated by the lineup
-    # ingest, which these fixtures bypass by inserting lineups directly.
-    player_name = f"Stat Player {base}"
-    create_player(db, player_name, statsbomb_id=base)
-    comp = create_competition(db, statsbomb_id=base, season_id=base)
-    match = create_match(
-        db,
-        comp.id,
-        statsbomb_id=base,
-        home_team="Stat FC",
-        away_team="Rival FC",
-        raw={"home_team_id": base, "away_team_id": base + 1},
-    )
-    for index in range(pass_events):
-        create_event(
-            db,
-            match.id,
-            statsbomb_id=str(uuid.uuid4()),
-            index=index + 1,
-            type_name="Pass",
-            team="Stat FC",
-            player=player_name,
-            raw_event={
-                "team_id": base,
-                "player_id": base,
-                "position": "Center Forward",
-            },
-        )
+    team = (base, "Stat FC")
+    player_ref = (base, f"Stat Player {base}")
+    events = [
+        event_payload(index + 1, team=team, player=player_ref)
+        for index in range(pass_events)
+    ]
     # The final whistle an open-ended stint resolves to.
-    create_event(
-        db,
-        match.id,
-        statsbomb_id=str(uuid.uuid4()),
-        index=pass_events + 1,
-        type_name="Half End",
-        team="Stat FC",
-        minute=FINAL_MINUTE,
-        second=FINAL_SECOND,
-        raw_event={"team_id": base},
+    events.append(
+        event_payload(
+            pass_events + 1,
+            type_name="Half End",
+            team=team,
+            minute=FINAL_MINUTE,
+            second=FINAL_SECOND,
+        )
     )
-    create_lineup(
+    store_and_transform(
         db,
-        match.id,
-        team_name="Stat FC",
-        statsbomb_player_id=base,
-        player_name=player_name,
-        raw={"positions": stints},
+        base,
+        matches=match_payload(
+            base,
+            competition_id=base,
+            season_id=base,
+            home=team,
+            away=(base + 1, "Rival FC"),
+        ),
+        events=events_payload(*events),
+        lineups=lineups_payload((team, [lineup_player(*player_ref, positions=stints)])),
     )
-    db.commit()
-
-    # The fixtures insert lineups directly, bypassing `LineupService`, so the
-    # stint flattening that lineup ingest ends with is run here by hand.
-    LineupPositionService(db).populate_for_matches([match.id])
 
     player = db.exec(select(Player).where(Player.statsbomb_id == base)).one()
     edition = db.exec(
@@ -199,9 +185,7 @@ def test_stint_flattening_is_idempotent(db: Session) -> None:
     _season_fixture(db, base=93003, stints=_FULL_MATCH_STINT, pass_events=1)
     before = len(db.exec(select(LineupPosition)).all())
 
-    match_ids = list(set(db.exec(select(Lineup.match_id)).all()))
-    second = LineupPositionService(db).populate_for_matches(match_ids)
-    assert second.stints_created == 0
+    transform_match(db, 93003)
     assert len(db.exec(select(LineupPosition)).all()) == before
 
 

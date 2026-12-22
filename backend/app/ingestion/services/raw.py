@@ -1,9 +1,10 @@
 """StatsBomb → raw_payload (#129). Writes a payload only when its content hash
 changed, and enqueues the transform for what changed in the same transaction,
-so a crash leaves both or neither.
+so a crash leaves both or neither. Each match or competition season is its own
+transaction, holding that entity's lock (app.core.locks), so a transaction
+never waits for a second lock.
 
-Until P3 the clean tables are still filled by the parsing services alongside
-this (dual write), and the transform jobs go to a no-op.
+The clean tables are built from these rows by the transform jobs (#130).
 
 Fetches bypass statsbombpy's 10-minute requests_cache, so a change is seen as
 soon as StatsBomb publishes it. `requests_cache.disabled()` swaps the patched
@@ -23,6 +24,7 @@ import requests_cache
 from sqlmodel import Session, select
 
 from app.core.db import STATSBOMB_SOURCE_KEY
+from app.core.locks import lock_entity
 from app.core.models.data_source import DataSource
 from app.core.models.raw_payload import RawKind
 from app.core.services.job import JobService
@@ -68,22 +70,30 @@ class RawIngestService:
 
         with _uncached():
             competitions = sb.competitions(fmt="dict").values()
-        changed = 0
-        for competition in competitions:
-            external_id = f"{competition['competition_id']}:{competition['season_id']}"
-            if self.raw.upsert(RawKind.COMPETITIONS, external_id, competition):
-                self.jobs.enqueue_transform(
-                    STATSBOMB_SOURCE_KEY, "competition_season", external_id
-                )
-                changed += 1
-        self.session.commit()
+        changed = sum(
+            self._store(
+                "competition_season",
+                f"{competition['competition_id']}:{competition['season_id']}",
+                [(RawKind.COMPETITIONS, competition, None)],
+            )
+            for competition in competitions
+        )
         logger.info("Catalog sync: %d competition seasons changed", changed)
         return changed
 
+    def catalog(self) -> list[tuple[int, int]]:
+        """(competition id, season id) of every synced competition season."""
+        return sorted(
+            (int(cid), int(sid))
+            for cid, sid in (
+                external_id.split(":")
+                for external_id in self.raw.external_ids(RawKind.COMPETITIONS)
+            )
+        )
+
     def ingest_matches(self, competition_id: int, season_id: int) -> int:
-        """Store a competition season's `matches` rows only, in one
-        transaction. Returns the number of changed matches. A missing file
-        skips the season, as in MatchService."""
+        """Store a competition season's `matches` rows only. Returns the number
+        of changed matches. A missing file skips the season."""
         try:
             matches = self._fetch_matches(competition_id, season_id)
         except requests.HTTPError:
@@ -91,12 +101,10 @@ class RawIngestService:
                 "Could not fetch matches for %s/%s", competition_id, season_id
             )
             return 0
-        changed = sum(
-            self._store(str(match_id), [(RawKind.MATCHES, match, None)])
+        return sum(
+            self._store("match", str(match_id), [(RawKind.MATCHES, match, None)])
             for match_id, match in matches.items()
         )
-        self.session.commit()
-        return changed
 
     def ingest_season(self, competition_id: int, season_id: int) -> int:
         """Store a competition season's matches, and refetch each match's
@@ -122,8 +130,7 @@ class RawIngestService:
                 (RawKind.MATCHES, match, None),
                 *self._fetch_stale(match, versions),
             ]
-            changed += self._store(external_id, payloads)
-            self.session.commit()
+            changed += self._store("match", external_id, payloads)
 
         logger.info(
             "Raw ingest %s/%s: %d of %d matches changed",
@@ -153,7 +160,7 @@ class RawIngestService:
         payloads: list[_Payload] = []
         with _uncached():
             if _is_stale(versions[RawKind.EVENTS], external_id, last_updated):
-                # As in EventService: no events fails the job (and retries it).
+                # No events fails the job (and retries it).
                 try:
                     events = sb.events(match_id, fmt="dict")
                 except Exception as exc:
@@ -178,22 +185,25 @@ class RawIngestService:
     def _fetch_optional(
         self, kind: RawKind, match_id: int, fetch: Any, **kwargs: Any
     ) -> Any:
-        """Lineups and frames: a missing file skips that kind for the match, as
-        in LineupService and Frame360Service. With no row stored, the next run
-        tries again."""
+        """Lineups and frames: a missing file skips that kind for the match.
+        With no row stored, the next run tries again."""
         try:
             return fetch(match_id, **kwargs)
         except requests.HTTPError:
             logger.warning("Could not fetch %s for match %s", kind, match_id)
             return None
 
-    def _store(self, external_id: str, payloads: list[_Payload]) -> bool:
-        """Write a match's changed rows and, if any changed, enqueue its
-        transform in the same transaction. Returns whether any changed."""
+    def _store(self, entity: str, external_id: str, payloads: list[_Payload]) -> bool:
+        """Write an entity's changed rows and, if any changed, enqueue its
+        transform, then commit both. Returns whether any changed."""
+        # Before the upsert: a waiting transform that the enqueue collapses
+        # into then can't read the raw rows until this commits.
+        lock_entity(self.session, STATSBOMB_SOURCE_KEY, entity, external_id)
         written = [
             self.raw.upsert(kind, external_id, payload, source_version=version)
             for kind, payload, version in payloads
         ]
         if any(written):
-            self.jobs.enqueue_transform(STATSBOMB_SOURCE_KEY, "match", external_id)
+            self.jobs.enqueue_transform(STATSBOMB_SOURCE_KEY, entity, external_id)
+        self.session.commit()
         return any(written)

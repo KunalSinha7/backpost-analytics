@@ -1,1 +1,1 @@
-"""Raw -> clean (canonical) tables. Empty until P3 (#130); imports only app.core."""
+"""Raw -> clean (canonical) tables: per-match transforms behind a source adapter (#130). Imports only app.core."""

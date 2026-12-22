@@ -15,11 +15,13 @@ class MatchFormation(SQLModel, table=True):
 
     __tablename__ = "match_formation"  # type: ignore[assignment]
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    match_id: uuid.UUID = Field(foreign_key="soccer_match.id", index=True)
+    match_id: uuid.UUID = Field(
+        foreign_key="soccer_match.id", index=True, ondelete="CASCADE"
+    )
     team_id: uuid.UUID = Field(foreign_key="team.id", index=True)
     # Unique: a Starting XI / Tactical Shift event sets exactly one formation
     # snapshot, so this is a 1:1 relationship with the event that set it.
-    event_id: uuid.UUID = Field(foreign_key="event.id", unique=True)
+    event_id: uuid.UUID = Field(foreign_key="event.id", unique=True, ondelete="CASCADE")
     formation: str = Field(max_length=20)
     from_period: int
     from_time: str | None = Field(default=None, max_length=20)
@@ -38,7 +40,9 @@ class MatchFormationSlot(SQLModel, table=True):
 
     __tablename__ = "match_formation_slot"  # type: ignore[assignment]
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    match_formation_id: uuid.UUID = Field(foreign_key="match_formation.id", index=True)
+    match_formation_id: uuid.UUID = Field(
+        foreign_key="match_formation.id", index=True, ondelete="CASCADE"
+    )
     player_id: uuid.UUID | None = Field(
         default=None, foreign_key="player.id", index=True
     )

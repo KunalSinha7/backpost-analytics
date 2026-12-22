@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Column
+from sqlalchemy import Column, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, Relationship, SQLModel
 
@@ -41,6 +41,8 @@ class SoccerMatchBase(SQLModel):
 # `SoccerMatchBase` deliberately, see the comment on `SoccerMatch` below.
 _TABLE_ONLY_FIELDS = {
     "raw",
+    "source_id",
+    "external_id",
     "referee_id",
     "stadium_id",
     "home_manager_id",
@@ -51,7 +53,14 @@ _TABLE_ONLY_FIELDS = {
 
 class SoccerMatch(SoccerMatchBase, table=True):
     __tablename__ = "soccer_match"  # type: ignore[assignment]
+    __table_args__ = (
+        UniqueConstraint("source_id", "external_id", name="uq_soccer_match_source_ext"),
+    )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    # The provider's identity of the match (#130): a transform upserts on it,
+    # so the row and its id survive reprocessing. Table-only, like `raw`.
+    source_id: uuid.UUID = Field(foreign_key="data_source.id")
+    external_id: str = Field(max_length=64)
     competition_season: CompetitionSeason | None = Relationship(
         back_populates="matches"
     )
