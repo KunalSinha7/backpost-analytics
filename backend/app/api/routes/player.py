@@ -4,8 +4,19 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 
 from app.api.deps import SessionDep
+from app.api.exceptions.player import (
+    MatchNotFoundError,
+    MatchStatsNotBuiltError,
+    NotInLineupError,
+    PlayerNotFoundError,
+)
 from app.api.services.player import PlayerService
-from app.core.models.player import PlayerPublic, PlayerSeasonStats, PlayersPublic
+from app.core.models.player import PlayerPublic, PlayersPublic
+from app.core.models.player_stats import (
+    PlayerMatchesPublic,
+    PlayerMatchPublic,
+    PlayerStatsPublic,
+)
 
 router = APIRouter(prefix="/players", tags=["soccer"])
 
@@ -33,20 +44,65 @@ def read_players(
 
 @router.get(
     "/{player_id}/stats",
-    response_model=PlayerSeasonStats,
+    response_model=PlayerStatsPublic,
     operation_id="readPlayerSeasonStats",
 )
-def read_player_season_stats(
-    session: SessionDep,
-    player_id: uuid.UUID,
-    season_id: uuid.UUID | None = None,
-) -> Any:
-    """Season stats for one player, with per-90 rates.
-
-    `season_id` is the `season` table's uuid, not StatsBomb's integer season
-    id. Omit it for career totals across everything ingested.
-    """
-    stats = PlayerService(session).get_season_stats(player_id, season_id)
+def read_player_season_stats(session: SessionDep, player_id: uuid.UUID) -> Any:
+    """A player's stats per competition season, newest first, and over their
+    career: appearances, minutes, and each event type's total, per-90 and
+    per-match. Read from the rows the stats jobs keep current; `career` is
+    null until they've run for the player."""
+    stats = PlayerService(session).get_stats(player_id)
     if stats is None:
         raise HTTPException(status_code=404, detail="Player not found")
     return stats
+
+
+@router.get(
+    "/{player_id}/matches",
+    response_model=PlayerMatchesPublic,
+    operation_id="readPlayerMatches",
+)
+def read_player_matches(
+    session: SessionDep,
+    player_id: uuid.UUID,
+    competition_season_id: uuid.UUID | None = None,
+    skip: int = 0,
+    limit: int = 100,
+) -> Any:
+    """The matches a player is in the lineup for, newest first. Use
+    `/players/{player_id}/matches/{match_id}` for what they did in one."""
+    matches = PlayerService(session).list_matches(
+        player_id, competition_season_id, skip=skip, limit=limit
+    )
+    if matches is None:
+        raise HTTPException(status_code=404, detail="Player not found")
+    return matches
+
+
+@router.get(
+    "/{player_id}/matches/{match_id}",
+    response_model=PlayerMatchPublic,
+    operation_id="readPlayerMatch",
+)
+def read_player_match(
+    session: SessionDep, player_id: uuid.UUID, match_id: uuid.UUID
+) -> Any:
+    """Everything one player did in one match: match context, stints,
+    minutes, their events in order, and event counts with per-90. An unused
+    substitute has 0 minutes and no stints. 404 until the match's stats job
+    has run."""
+    try:
+        return PlayerService(session).get_match(player_id, match_id)
+    except PlayerNotFoundError:
+        raise HTTPException(status_code=404, detail="Player not found")
+    except MatchNotFoundError:
+        raise HTTPException(status_code=404, detail="Match not found")
+    except NotInLineupError:
+        raise HTTPException(
+            status_code=404, detail="Player is not in this match's lineup"
+        )
+    except MatchStatsNotBuiltError:
+        raise HTTPException(
+            status_code=404, detail="Stats for this match are not built yet"
+        )

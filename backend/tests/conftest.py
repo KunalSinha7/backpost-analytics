@@ -21,6 +21,11 @@ from app.core.models.manager import Manager
 from app.core.models.match import SoccerMatch
 from app.core.models.match_formation import MatchFormation, MatchFormationSlot
 from app.core.models.player import Player
+from app.core.models.player_stats import (
+    PlayerCareerStats,
+    PlayerCompetitionSeasonStats,
+    PlayerMatchStats,
+)
 from app.core.models.position import Position
 from app.core.models.raw_payload import RawPayload
 from app.core.models.referee import Referee
@@ -64,6 +69,13 @@ def _wipe_soccer_data(session: Session) -> None:
     session.execute(text("DELETE FROM procrastinate_periodic_defers"))
     session.execute(text("DELETE FROM procrastinate_jobs"))
     session.execute(delete(RawPayload))
+    # The calculated layer's foreign keys are RESTRICT; event counts cascade.
+    for table in (
+        PlayerCareerStats,
+        PlayerCompetitionSeasonStats,
+        PlayerMatchStats,
+    ):
+        session.execute(delete(table))
     # match_formation_slot/shot_freeze_frame reference event (directly or via
     # match_formation) and must go first; match_formation itself references
     # event too, so it also precedes the Event delete below.

@@ -116,7 +116,7 @@ def test_routes_do_not_import_repositories(arch: EvaluableArchitecture) -> None:
 
 
 @pytest.mark.parametrize(
-    "module", ["app.api", "app.ingestion", "app.transform", "app.core"]
+    "module", ["app.api", "app.ingestion", "app.transform", "app.stats", "app.core"]
 )
 def test_services_do_not_import_routes(
     arch: EvaluableArchitecture, module: str
@@ -131,7 +131,9 @@ def test_services_do_not_import_routes(
     ).assert_applies(arch)
 
 
-@pytest.mark.parametrize("module", ["app.api", "app.ingestion", "app.transform"])
+@pytest.mark.parametrize(
+    "module", ["app.api", "app.ingestion", "app.transform", "app.stats"]
+)
 def test_repositories_do_not_import_services(
     arch: EvaluableArchitecture, module: str
 ) -> None:

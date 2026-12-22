@@ -29,7 +29,7 @@ from app.core.services.job import JobService
 from app.transform.canonical import EntityRef, MatchData, SourceAdapter
 from app.transform.ids import stable_id
 from app.transform.repositories.entity import EntityRepository, SourcedRef
-from app.transform.repositories.match import MatchRepository, MatchRows
+from app.transform.repositories.match import SHOOTOUT, MatchRepository, MatchRows
 from app.transform.repositories.raw_payload import RawPayloadRepository
 
 logger = logging.getLogger(__name__)
@@ -314,12 +314,22 @@ class TransformService:
                 }
             )
 
-        # An open-ended stint ends at the match's last event. If the match has
-        # no events at all, stints wait for the transform that has them.
+        # An open-ended stint ends at the match's last event, leaving out a
+        # penalty shootout (period 5): its clock runs on from extra time, but
+        # nobody is on the pitch for it. If the match has no events at all,
+        # stints wait for the transform that has them.
+        # (seconds, period) of that event.
         match_end = (
-            self.matches.last_event_seconds(match_id)
+            self.matches.last_event(match_id)
             if data.events is None
-            else max((e.clock_seconds for e in events), default=None)
+            else max(
+                (
+                    (e.clock_seconds, int(e.columns["period"]))
+                    for e in events
+                    if e.columns["period"] != SHOOTOUT
+                ),
+                default=None,
+            )
         )
         lineup_rows: list[dict[str, Any]] = []
         seen_players: set[str] = set()
@@ -346,7 +356,15 @@ class TransformService:
                 from_seconds = stint.from_seconds
                 if stint.position is None or from_seconds is None:
                     continue
-                to_seconds = match_end if stint.to_seconds is None else stint.to_seconds
+                end_seconds, end_period = match_end
+                to_seconds = (
+                    end_seconds if stint.to_seconds is None else stint.to_seconds
+                )
+                to_period = (
+                    max(end_period, stint.from_period)
+                    if stint.to_period is None
+                    else stint.to_period
+                )
                 rows.lineup_positions.append(
                     {
                         "id": stable_id(
@@ -355,7 +373,7 @@ class TransformService:
                         "lineup_id": lineup_id,
                         "position_id": positions[stint.position.external_id],
                         "from_period": stint.from_period,
-                        "to_period": stint.to_period,
+                        "to_period": to_period,
                         "from_seconds": from_seconds,
                         "to_seconds": max(to_seconds, from_seconds),
                         "start_reason": stint.start_reason,

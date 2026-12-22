@@ -1,0 +1,454 @@
+"""Player endpoints on the calculated layer: one match (#125), the match index,
+and season and career stats (#126).
+
+Match, player, team and competition ids 92001-92999 are reserved for this file.
+"""
+
+import uuid
+from collections import Counter
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+from sqlmodel import Session, select
+
+from app.core.config import settings
+from app.core.models.match import SoccerMatch
+from app.core.models.player import Player
+from app.core.queue import procrastinate_app
+from tests.utils.stats import run_stats_jobs
+from tests.utils.statsbomb_raw import (
+    event_payload,
+    events_payload,
+    lineup_player,
+    lineups_payload,
+    match_payload,
+    stint,
+    store_and_transform,
+)
+
+BASE = f"{settings.API_V1_STR}/soccer/players"
+
+HOME = (92900, "Endpoint FC")
+AWAY = (92901, "Away FC")
+STARTER = (92001, "Full Match")
+SUB = (92002, "Substitute")
+UNUSED = (92003, "Bench")
+OVERLAP = (92004, "Overlap")
+AWAY_PLAYER = (92005, "Away Starter")
+NOT_PLAYING = (92006, "Elsewhere")
+
+
+@pytest.fixture(scope="module")
+def seeded(db: Session) -> dict[str, Any]:
+    """Two matches of one competition season and one of another, stats jobs
+    run. The first match has every kind of participation."""
+    events = [
+        event_payload(1, type_name="Pass", team=HOME, player=STARTER, minute=1),
+        event_payload(2, type_name="Pass", team=HOME, player=SUB, minute=61),
+        event_payload(3, type_name="Shot", team=HOME, player=STARTER, minute=70),
+        event_payload(4, type_name="Pass", team=AWAY, player=AWAY_PLAYER, minute=71),
+        event_payload(
+            5, type_name="Bad Behaviour", team=HOME, player=UNUSED, minute=80
+        ),
+        event_payload(6, type_name="Pass", team=HOME, player=STARTER, minute=85),
+        event_payload(7, type_name="Half End", team=HOME, minute=92, second=30),
+    ]
+    lineups = lineups_payload(
+        (
+            HOME,
+            [
+                lineup_player(*STARTER, jersey_number=9),
+                lineup_player(
+                    *SUB,
+                    jersey_number=14,
+                    positions=[stint(start="60:00", start_reason="Substitution - On")],
+                ),
+                lineup_player(*UNUSED, jersey_number=30, positions=[]),
+                lineup_player(
+                    *OVERLAP,
+                    jersey_number=5,
+                    positions=[
+                        stint(),
+                        # Inside the stint above: no extra minutes.
+                        stint(start="10:00", end="70:00"),
+                    ],
+                ),
+            ],
+        ),
+        (AWAY, [lineup_player(*AWAY_PLAYER, jersey_number=7)]),
+    )
+    with procrastinate_app.open():
+        db.execute(text("UPDATE procrastinate_jobs SET status = 'succeeded'"))
+        db.commit()
+        first = store_and_transform(
+            db,
+            92001,
+            matches=match_payload(
+                92001,
+                competition_id=92001,
+                season_id=92001,
+                home=HOME,
+                away=AWAY,
+                match_date="2099-05-01",
+                home_score=3,
+                away_score=1,
+            ),
+            events=events_payload(*events),
+            lineups=lineups,
+        )
+        second = store_and_transform(
+            db,
+            92002,
+            matches=match_payload(
+                92002,
+                competition_id=92001,
+                season_id=92001,
+                home=AWAY,
+                away=HOME,
+                match_date="2099-05-08",
+            ),
+            events=events_payload(
+                event_payload(1, team=HOME, player=STARTER, minute=5),
+                event_payload(2, type_name="Half End", team=HOME, minute=90),
+            ),
+            lineups=lineups_payload((HOME, [lineup_player(*STARTER)])),
+        )
+        # Another competition, same season label.
+        cup = store_and_transform(
+            db,
+            92003,
+            matches=match_payload(
+                92003,
+                competition_id=92002,
+                season_id=92001,
+                home=HOME,
+                away=AWAY,
+                match_date="2099-04-01",
+            ),
+            events=events_payload(
+                event_payload(1, team=HOME, player=STARTER, minute=5),
+                event_payload(2, type_name="Half End", team=HOME, minute=90),
+            ),
+            lineups=lineups_payload((HOME, [lineup_player(*STARTER)])),
+        )
+        run_stats_jobs(db)
+    players = {
+        ref: db.exec(select(Player.id).where(Player.statsbomb_id == ref[0])).one()
+        for ref in (STARTER, SUB, UNUSED, OVERLAP, AWAY_PLAYER)
+    }
+    return {"first": first, "second": second, "cup": cup, "players": players}
+
+
+@pytest.fixture(scope="module")
+def headers(normal_user_token_headers: dict[str, str]) -> dict[str, str]:
+    return normal_user_token_headers
+
+
+def _get(client: TestClient, headers: dict[str, str], path: str, **params: Any) -> Any:
+    response = client.get(f"{BASE}{path}", headers=headers, params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+# ── One match (#125) ────────────────────────────────────────────────────────
+
+
+def test_a_full_match_starter(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    player_id = seeded["players"][STARTER]
+    body = _get(client, headers, f"/{player_id}/matches/{seeded['first']}")
+
+    assert body["player_name"] == "Full Match"
+    assert (body["match_date"], body["team_name"], body["opponent_name"]) == (
+        "2099-05-01",
+        "Endpoint FC",
+        "Away FC",
+    )
+    assert (body["is_home"], body["team_score"], body["opponent_score"]) == (
+        True,
+        3,
+        1,
+    )
+    assert (body["competition_name"], body["season_name"]) == ("Test League", "2099")
+    assert (body["started"], body["appeared"], body["jersey_number"]) == (True, True, 9)
+    # The open-ended stint ends at the match's last event, 92:30.
+    assert body["minutes_played"] == 92.5
+    assert [(s["from_seconds"], s["to_seconds"]) for s in body["stints"]] == [(0, 5550)]
+    assert body["stints"][0]["position"] == "Center Forward"
+
+    # Exactly this player's events in this match, in order.
+    assert [e["index"] for e in body["events"]] == [1, 3, 6]
+    assert {e["player"] for e in body["events"]} == {"Full Match"}
+    counts = Counter(e["type_name"] for e in body["events"])
+    assert {s["type_name"]: s["count"] for s in body["stats"]} == counts
+    passes = next(s for s in body["stats"] if s["type_name"] == "Pass")
+    assert passes["per_90"] == round(2 * 90 / 92.5, 2)
+
+
+def test_a_substitute(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    player_id = seeded["players"][SUB]
+    body = _get(client, headers, f"/{player_id}/matches/{seeded['first']}")
+    assert (body["started"], body["appeared"]) == (False, True)
+    assert body["minutes_played"] == 32.5
+    assert body["stints"][0]["start_reason"] == "Substitution - On"
+    assert body["stats"] == [
+        {"type_name": "Pass", "count": 1, "per_90": round(90 / 32.5, 2)}
+    ]
+
+
+def test_an_unused_substitute(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    player_id = seeded["players"][UNUSED]
+    body = _get(client, headers, f"/{player_id}/matches/{seeded['first']}")
+    assert (body["appeared"], body["minutes_played"], body["stints"]) == (
+        False,
+        0.0,
+        [],
+    )
+    # Bench cards are still returned and counted, at 0 per 90.
+    assert [e["type_name"] for e in body["events"]] == ["Bad Behaviour"]
+    assert body["stats"] == [{"type_name": "Bad Behaviour", "count": 1, "per_90": 0.0}]
+
+
+def test_overlapping_stints_count_once(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    player_id = seeded["players"][OVERLAP]
+    body = _get(client, headers, f"/{player_id}/matches/{seeded['first']}")
+    assert len(body["stints"]) == 2
+    assert body["minutes_played"] == 92.5
+
+
+def test_an_away_player_sees_the_match_from_their_side(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    player_id = seeded["players"][AWAY_PLAYER]
+    body = _get(client, headers, f"/{player_id}/matches/{seeded['first']}")
+    assert (body["team_name"], body["opponent_name"], body["is_home"]) == (
+        "Away FC",
+        "Endpoint FC",
+        False,
+    )
+    assert (body["team_score"], body["opponent_score"]) == (1, 3)
+
+
+@pytest.mark.parametrize(
+    ("player", "match", "detail"),
+    [
+        ("unknown", "first", "Player not found"),
+        (STARTER, "unknown", "Match not found"),
+        (SUB, "second", "Player is not in this match's lineup"),
+    ],
+)
+def test_one_match_404s(
+    client: TestClient,
+    headers: dict[str, str],
+    seeded: dict[str, Any],
+    player: Any,
+    match: str,
+    detail: str,
+) -> None:
+    player_id = seeded["players"].get(player, uuid.uuid4())
+    match_id = seeded.get(match, uuid.uuid4())
+    response = client.get(f"{BASE}/{player_id}/matches/{match_id}", headers=headers)
+    assert response.status_code == 404
+    assert response.json()["detail"] == detail
+
+
+# ── Match index ─────────────────────────────────────────────────────────────
+
+
+def test_the_match_index_is_newest_first(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    player_id = seeded["players"][STARTER]
+    body = _get(client, headers, f"/{player_id}/matches")
+    assert body["count"] == 3
+    assert [m["match_id"] for m in body["data"]] == [
+        str(seeded["second"]),
+        str(seeded["first"]),
+        str(seeded["cup"]),
+    ]
+    latest = body["data"][0]
+    assert (latest["is_home"], latest["opponent_name"], latest["started"]) == (
+        False,
+        "Away FC",
+        True,
+    )
+    assert latest["minutes_played"] == 90.0
+
+
+def test_the_match_index_filters_by_competition_season(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    player_id = seeded["players"][STARTER]
+    cup = _get(client, headers, f"/{player_id}/matches")["data"][2]
+    body = _get(
+        client,
+        headers,
+        f"/{player_id}/matches",
+        competition_season_id=cup["competition_season_id"],
+    )
+    assert body["count"] == 1
+    assert body["data"][0]["match_id"] == str(seeded["cup"])
+
+
+def test_the_match_index_of_an_unknown_player_404s(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    response = client.get(f"{BASE}/{uuid.uuid4()}/matches", headers=headers)
+    assert response.status_code == 404
+
+
+# ── Season and career stats (#126) ──────────────────────────────────────────
+
+
+def test_season_and_career_stats(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    player_id = seeded["players"][STARTER]
+    body = _get(client, headers, f"/{player_id}/stats")
+    seasons = {row["competition_season_id"]: row for row in body["seasons"]}
+    # Two competitions sharing the "2099" label: two rows.
+    assert len(seasons) == 2
+    matches = _get(client, headers, f"/{player_id}/matches")["data"]
+    league = seasons[matches[0]["competition_season_id"]]
+    cup = seasons[matches[2]["competition_season_id"]]
+
+    # The season row is the sum of its match rows.
+    league_matches = [
+        _get(client, headers, f"/{player_id}/matches/{m}")
+        for m in (seeded["first"], seeded["second"])
+    ]
+    assert league["appearances"] == 2
+    assert league["minutes_played"] == sum(m["minutes_played"] for m in league_matches)
+    league_counts = Counter[str]()
+    for match in league_matches:
+        league_counts.update({s["type_name"]: s["count"] for s in match["stats"]})
+    assert {s["type_name"]: s["total"] for s in league["stats"]} == league_counts
+    passes = next(s for s in league["stats"] if s["type_name"] == "Pass")
+    assert passes["total"] == 3
+    assert passes["per_90"] == round(3 * 90 / 182.5, 2)
+    assert passes["per_match"] == 1.5
+
+    # The career row is the sum of the season rows.
+    career = body["career"]
+    assert career["appearances"] == league["appearances"] + cup["appearances"]
+    assert career["minutes_played"] == league["minutes_played"] + cup["minutes_played"]
+    career_passes = next(s for s in career["stats"] if s["type_name"] == "Pass")
+    assert career_passes["total"] == 4
+    assert career_passes["per_match"] == round(4 / 3, 2)
+
+
+def test_stats_no_longer_take_a_season_id(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    player_id = seeded["players"][STARTER]
+    everything = _get(client, headers, f"/{player_id}/stats")
+    assert _get(client, headers, f"/{player_id}/stats", season_id=uuid.uuid4()) == (
+        everything
+    )
+
+
+def test_stats_before_the_rollups_have_run(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    """In the lineup, but the stats jobs haven't run: the match is a distinct
+    404, and there's no career row yet (null, not zeros)."""
+    player = (92020, "Not Built Yet")
+    with procrastinate_app.open():
+        match_id = store_and_transform(
+            db,
+            92020,
+            matches=match_payload(
+                92020, competition_id=92020, season_id=92020, home=HOME, away=AWAY
+            ),
+            lineups=lineups_payload((HOME, [lineup_player(*player)])),
+        )
+    db.execute(text("UPDATE procrastinate_jobs SET status = 'succeeded'"))
+    db.commit()
+    player_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92020)).one()
+
+    response = client.get(f"{BASE}/{player_id}/matches/{match_id}", headers=headers)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Stats for this match are not built yet"
+    body = _get(client, headers, f"/{player_id}/stats")
+    assert (body["seasons"], body["career"]) == ([], None)
+
+
+def test_seasons_are_ordered_by_year_newest_first(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    """Season names aren't ordered as text: "2016" (a single-year
+    tournament) is newer than "2015/2016" and older than "2016/2017"."""
+    player = (92030, "Many Seasons")
+    # As text, "Spring Cup" would sort first and "2016" after "2016/2017"'s
+    # year peers only by accident: a text sort fails this.
+    names = ["2015/2016", "Spring Cup", "2016", "2014/2015", "2016/2017"]
+    with procrastinate_app.open():
+        for n, name in enumerate(names):
+            match_id = 92030 + n
+            store_and_transform(
+                db,
+                match_id,
+                matches=match_payload(
+                    match_id,
+                    competition_id=match_id,
+                    season_id=match_id,
+                    home=HOME,
+                    away=AWAY,
+                    season={"season_id": match_id, "season_name": name},
+                ),
+                lineups=lineups_payload((HOME, [lineup_player(*player)])),
+            )
+        run_stats_jobs(db)
+    player_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92030)).one()
+    body = _get(client, headers, f"/{player_id}/stats")
+    assert [row["season_name"] for row in body["seasons"]] == [
+        "2016/2017",
+        "2016",
+        "2015/2016",
+        "2014/2015",
+        "Spring Cup",
+    ]
+
+
+def test_same_day_matches_are_ordered_by_kick_off_unknown_last(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    player = (92040, "Same Day")
+    kick_offs = {92040: None, 92041: "15:00:00.000", 92042: "20:00:00.000"}
+    with procrastinate_app.open():
+        for match_id, kick_off in kick_offs.items():
+            store_and_transform(
+                db,
+                match_id,
+                matches=match_payload(
+                    match_id,
+                    competition_id=92040,
+                    season_id=92040,
+                    home=HOME,
+                    away=AWAY,
+                    match_date="2099-07-01",
+                    kick_off=kick_off,
+                ),
+                lineups=lineups_payload((HOME, [lineup_player(*player)])),
+            )
+        run_stats_jobs(db)
+    player_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92040)).one()
+    data = _get(client, headers, f"/{player_id}/matches")["data"]
+    ids = {
+        m: db.exec(select(SoccerMatch.id).where(SoccerMatch.statsbomb_id == m)).one()
+        for m in kick_offs
+    }
+    assert [d["match_id"] for d in data] == [
+        str(ids[92042]),
+        str(ids[92041]),
+        str(ids[92040]),
+    ]

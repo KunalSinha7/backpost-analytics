@@ -32,6 +32,7 @@ from app.core.models.lineup import Lineup  # noqa
 from app.core.models.lineup_position import LineupPosition  # noqa
 from app.core.models.frame360 import Frame360  # noqa
 from app.core.models.player import Player  # noqa
+from app.core.models.player_stats import PlayerMatchStats  # noqa
 from app.core.models.position import Position  # noqa
 from app.core.models.referee import Referee  # noqa
 from app.core.models.stadium import Stadium  # noqa

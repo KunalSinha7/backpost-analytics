@@ -41,7 +41,7 @@ import type {
   LineupsPublic,
   Message,
   NewPassword,
-  PlayerSeasonStats,
+  PlayerStatsPublic,
   PlayersPublic,
   PrivateUserCreate,
   SoccerMatchesPublic,
@@ -421,20 +421,11 @@ export class SoccerService {
   public static async readPlayerSeasonStats(options: {
     playerId?: string
     player_id?: string
-    seasonId?: string | null
-    season_id?: string | null
     path?: { player_id: string }
-    query?: { season_id?: string | null }
-  }): Promise<PlayerSeasonStats> {
+  }): Promise<PlayerStatsPublic> {
     const player_id =
       options.path?.player_id || options.player_id || options.playerId!
-    const rawQuery = options.query
-    const season_id =
-      rawQuery?.season_id ?? options.season_id ?? options.seasonId
-    const res = await readPlayerSeasonStats({
-      path: { player_id },
-      query: season_id ? { season_id } : undefined,
-    })
+    const res = await readPlayerSeasonStats({ path: { player_id } })
     return res.data
   }
 }

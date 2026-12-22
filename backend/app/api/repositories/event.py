@@ -76,6 +76,19 @@ class EventRepository:
         )
         return events, count, self._name_map(events)
 
+    def list_by_player_in_match(
+        self, player_id: uuid.UUID, match_id: uuid.UUID
+    ) -> tuple[list[Event], dict[uuid.UUID, str]]:
+        """Every event of one player in one match, in match order."""
+        events = list(
+            self.session.exec(
+                select(Event)
+                .where(Event.match_id == match_id, Event.player_id == player_id)
+                .order_by(col(Event.index))
+            ).all()
+        )
+        return events, self._name_map(events)
+
     def _name_map(self, events: list[Event]) -> dict[uuid.UUID, str]:
         """One id -> name lookup covering every entity the page references.
 

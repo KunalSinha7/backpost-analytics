@@ -10,6 +10,8 @@ from app.core.models.job import JobError, JobPublic, JobStats
 from app.core.queue import (
     INGEST_COMPETITIONS_TASK,
     INGEST_EVENTS_TASK,
+    ROLLUP_CAREER_TASK,
+    ROLLUP_TASK,
     STATS_TASK,
     SYNC_CATALOG_TASK,
     TRANSFORM_TASK,
@@ -20,7 +22,7 @@ from app.core.queue import (
 class JobService:
     """Defer jobs by name and read them, for the API and for pipeline jobs
     that enqueue the next step (ingestion enqueues transform, transform
-    enqueues stats).
+    enqueues stats, stats enqueues rollup, rollup enqueues rollup_career).
 
     Defers join the caller's transaction and don't commit, so a job and the
     rows written with it commit (or roll back) together.
@@ -68,6 +70,28 @@ class JobService:
             STATS_TASK, f"stats:match:{match_id}", match_id=str(match_id)
         )
 
+    def enqueue_rollup(
+        self, entity: str, entity_id: uuid.UUID, competition_season_id: uuid.UUID
+    ) -> JobPublic:
+        """One rollup per (entity, competition season), e.g. a player's
+        season row. The key is also the rollup's advisory lock."""
+        return self._defer(
+            ROLLUP_TASK,
+            rollup_key(entity, entity_id, competition_season_id),
+            entity=entity,
+            entity_id=str(entity_id),
+            competition_season_id=str(competition_season_id),
+        )
+
+    def enqueue_rollup_career(self, entity: str, entity_id: uuid.UUID) -> JobPublic:
+        """One career rollup per entity, whatever the competition season."""
+        return self._defer(
+            ROLLUP_CAREER_TASK,
+            rollup_career_key(entity, entity_id),
+            entity=entity,
+            entity_id=str(entity_id),
+        )
+
     def _defer(self, task_name: str, key: str, **kwargs: Any) -> JobPublic:
         new_job = procrastinate_app.configure_task(
             task_name, lock=key, queueing_lock=key
@@ -104,12 +128,35 @@ class JobService:
         skip: int = 0,
         limit: int = 100,
     ) -> tuple[list[JobPublic], int]:
-        jobs = self.manager.list_jobs(
-            status=status.value if status else None, task=task_name
+        """Newest first. Paged in SQL: procrastinate 3.12's list_jobs has no
+        paging and returns every matching job. Rows become procrastinate's own
+        Job, from the columns its list_jobs query selects."""
+        params = {
+            "status": status.value if status else None,
+            "task_name": task_name,
+            "skip": skip,
+            "limit": limit,
+        }
+        where = (
+            " WHERE (CAST(:status AS procrastinate_job_status) IS NULL"
+            " OR status = CAST(:status AS procrastinate_job_status))"
+            " AND (CAST(:task_name AS varchar) IS NULL OR task_name = :task_name)"
         )
-        # No paging in procrastinate's list_jobs; remove_old_jobs keeps this small.
-        jobs.sort(key=_job_id, reverse=True)
-        return self._public(jobs[skip : skip + limit]), len(jobs)
+        rows = self.session.execute(
+            text(
+                "SELECT id, queue_name, task_name, priority, lock, lock_mode,"
+                " queueing_lock, args, status, scheduled_at, attempts,"
+                " abort_requested, worker_id FROM procrastinate_jobs"
+                + where
+                + " ORDER BY id DESC LIMIT :limit OFFSET :skip"
+            ),
+            params,
+        ).mappings()
+        jobs = [Job.from_row(dict(row)) for row in rows]
+        count = self.session.execute(
+            text("SELECT count(*) FROM procrastinate_jobs" + where), params
+        ).scalar_one()
+        return self._public(jobs), count
 
     def stats(self) -> JobStats:
         queues = list(self.manager.list_queues())
@@ -154,6 +201,16 @@ class JobService:
             )
             for job in jobs
         ]
+
+
+def rollup_key(
+    entity: str, entity_id: uuid.UUID, competition_season_id: uuid.UUID
+) -> str:
+    return f"{ROLLUP_TASK}:{entity}:{entity_id}:{competition_season_id}"
+
+
+def rollup_career_key(entity: str, entity_id: uuid.UUID) -> str:
+    return f"{ROLLUP_CAREER_TASK}:{entity}:{entity_id}"
 
 
 def _job_id(job: Job) -> int:
