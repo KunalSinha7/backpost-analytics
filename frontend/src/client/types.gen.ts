@@ -448,6 +448,18 @@ export type PlayerCompetitionSeasonStatsPublic = {
      */
     minutes_played: number;
     /**
+     * Xg
+     */
+    xg: number;
+    /**
+     * Xg Per 90
+     */
+    xg_per_90: number;
+    /**
+     * Xg Per Match
+     */
+    xg_per_match: number;
+    /**
      * Stats
      */
     stats: Array<PlayerStatTotal>;
@@ -527,6 +539,10 @@ export type PlayerMatchPublic = {
      * Minutes Played
      */
     minutes_played: number;
+    /**
+     * Xg
+     */
+    xg: number;
     /**
      * Player Id
      */
@@ -619,6 +635,10 @@ export type PlayerMatchSummary = {
      * Minutes Played
      */
     minutes_played: number;
+    /**
+     * Xg
+     */
+    xg: number;
 };
 
 /**
@@ -742,6 +762,18 @@ export type PlayerStatsTotals = {
      * Minutes Played
      */
     minutes_played: number;
+    /**
+     * Xg
+     */
+    xg: number;
+    /**
+     * Xg Per 90
+     */
+    xg_per_90: number;
+    /**
+     * Xg Per Match
+     */
+    xg_per_match: number;
     /**
      * Stats
      */
@@ -1022,6 +1054,14 @@ export type TeamCompetitionSeasonStatsPublic = {
      */
     goals_against: number;
     /**
+     * Xg For
+     */
+    xg_for: number;
+    /**
+     * Xg Against
+     */
+    xg_against: number;
+    /**
      * Goals For Per Match
      */
     goals_for_per_match: number;
@@ -1029,6 +1069,14 @@ export type TeamCompetitionSeasonStatsPublic = {
      * Goals Against Per Match
      */
     goals_against_per_match: number;
+    /**
+     * Xg For Per Match
+     */
+    xg_for_per_match: number;
+    /**
+     * Xg Against Per Match
+     */
+    xg_against_per_match: number;
     /**
      * Stats
      */
@@ -1106,6 +1154,14 @@ export type TeamMatchPublic = {
      */
     result: string | null;
     /**
+     * Xg For
+     */
+    xg_for: number;
+    /**
+     * Xg Against
+     */
+    xg_against: number;
+    /**
      * Stats
      */
     stats: Array<TeamStatLine>;
@@ -1169,6 +1225,14 @@ export type TeamMatchSummary = {
      * Result
      */
     result: string | null;
+    /**
+     * Xg For
+     */
+    xg_for: number;
+    /**
+     * Xg Against
+     */
+    xg_against: number;
 };
 
 /**
@@ -1271,6 +1335,14 @@ export type TeamStatsTotals = {
      */
     goals_against: number;
     /**
+     * Xg For
+     */
+    xg_for: number;
+    /**
+     * Xg Against
+     */
+    xg_against: number;
+    /**
      * Goals For Per Match
      */
     goals_for_per_match: number;
@@ -1278,6 +1350,14 @@ export type TeamStatsTotals = {
      * Goals Against Per Match
      */
     goals_against_per_match: number;
+    /**
+     * Xg For Per Match
+     */
+    xg_for_per_match: number;
+    /**
+     * Xg Against Per Match
+     */
+    xg_against_per_match: number;
     /**
      * Stats
      */

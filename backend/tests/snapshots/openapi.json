@@ -782,11 +782,26 @@
             },
             "title": "Stats",
             "type": "array"
+          },
+          "xg": {
+            "title": "Xg",
+            "type": "number"
+          },
+          "xg_per_90": {
+            "title": "Xg Per 90",
+            "type": "number"
+          },
+          "xg_per_match": {
+            "title": "Xg Per Match",
+            "type": "number"
           }
         },
         "required": [
           "appearances",
           "minutes_played",
+          "xg",
+          "xg_per_90",
+          "xg_per_match",
           "stats",
           "competition_season_id",
           "competition_name",
@@ -909,6 +924,10 @@
               }
             ],
             "title": "Team Score"
+          },
+          "xg": {
+            "title": "Xg",
+            "type": "number"
           }
         },
         "required": [
@@ -926,6 +945,7 @@
           "opponent_score",
           "started",
           "minutes_played",
+          "xg",
           "player_id",
           "player_name",
           "jersey_number",
@@ -1013,6 +1033,10 @@
               }
             ],
             "title": "Team Score"
+          },
+          "xg": {
+            "title": "Xg",
+            "type": "number"
           }
         },
         "required": [
@@ -1029,7 +1053,8 @@
           "team_score",
           "opponent_score",
           "started",
-          "minutes_played"
+          "minutes_played",
+          "xg"
         ],
         "title": "PlayerMatchSummary",
         "type": "object"
@@ -1217,11 +1242,26 @@
             },
             "title": "Stats",
             "type": "array"
+          },
+          "xg": {
+            "title": "Xg",
+            "type": "number"
+          },
+          "xg_per_90": {
+            "title": "Xg Per 90",
+            "type": "number"
+          },
+          "xg_per_match": {
+            "title": "Xg Per Match",
+            "type": "number"
           }
         },
         "required": [
           "appearances",
           "minutes_played",
+          "xg",
+          "xg_per_90",
+          "xg_per_match",
           "stats"
         ],
         "title": "PlayerStatsTotals",
@@ -1734,6 +1774,22 @@
           "wins": {
             "title": "Wins",
             "type": "integer"
+          },
+          "xg_against": {
+            "title": "Xg Against",
+            "type": "number"
+          },
+          "xg_against_per_match": {
+            "title": "Xg Against Per Match",
+            "type": "number"
+          },
+          "xg_for": {
+            "title": "Xg For",
+            "type": "number"
+          },
+          "xg_for_per_match": {
+            "title": "Xg For Per Match",
+            "type": "number"
           }
         },
         "required": [
@@ -1743,8 +1799,12 @@
           "losses",
           "goals_for",
           "goals_against",
+          "xg_for",
+          "xg_against",
           "goals_for_per_match",
           "goals_against_per_match",
+          "xg_for_per_match",
+          "xg_against_per_match",
           "stats",
           "competition_season_id",
           "competition_name",
@@ -1839,6 +1899,14 @@
           "team_name": {
             "title": "Team Name",
             "type": "string"
+          },
+          "xg_against": {
+            "title": "Xg Against",
+            "type": "number"
+          },
+          "xg_for": {
+            "title": "Xg For",
+            "type": "number"
           }
         },
         "required": [
@@ -1855,6 +1923,8 @@
           "goals_for",
           "goals_against",
           "result",
+          "xg_for",
+          "xg_against",
           "stats"
         ],
         "title": "TeamMatchPublic",
@@ -1939,6 +2009,14 @@
           "team_name": {
             "title": "Team Name",
             "type": "string"
+          },
+          "xg_against": {
+            "title": "Xg Against",
+            "type": "number"
+          },
+          "xg_for": {
+            "title": "Xg For",
+            "type": "number"
           }
         },
         "required": [
@@ -1954,7 +2032,9 @@
           "is_home",
           "goals_for",
           "goals_against",
-          "result"
+          "result",
+          "xg_for",
+          "xg_against"
         ],
         "title": "TeamMatchSummary",
         "type": "object"
@@ -2102,6 +2182,22 @@
           "wins": {
             "title": "Wins",
             "type": "integer"
+          },
+          "xg_against": {
+            "title": "Xg Against",
+            "type": "number"
+          },
+          "xg_against_per_match": {
+            "title": "Xg Against Per Match",
+            "type": "number"
+          },
+          "xg_for": {
+            "title": "Xg For",
+            "type": "number"
+          },
+          "xg_for_per_match": {
+            "title": "Xg For Per Match",
+            "type": "number"
           }
         },
         "required": [
@@ -2111,8 +2207,12 @@
           "losses",
           "goals_for",
           "goals_against",
+          "xg_for",
+          "xg_against",
           "goals_for_per_match",
           "goals_against_per_match",
+          "xg_for_per_match",
+          "xg_against_per_match",
           "stats"
         ],
         "title": "TeamStatsTotals",

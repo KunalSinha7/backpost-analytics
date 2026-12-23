@@ -50,16 +50,24 @@ merged AS (
 ),
 played AS (
     SELECT lineup_id, sum(b - a) AS seconds FROM merged GROUP BY lineup_id
+),
+-- Only shots have an xG. Penalty shootout kicks (period 5) don't count.
+shots AS (
+    SELECT player_id, sum(shot_statsbomb_xg) AS xg FROM event
+    WHERE match_id = :match_id AND period <> 5
+    GROUP BY player_id
 )
 INSERT INTO player_match_stats (
     player_id, match_id, competition_season_id, team_id, started,
-    jersey_number, appeared, minutes_played
+    jersey_number, appeared, minutes_played, xg
 )
 SELECT l.player_id, l.match_id, m.competition_season_id, l.team_id, l.started,
-       l.jersey_number, p.lineup_id IS NOT NULL, coalesce(p.seconds, 0) / 60.0
+       l.jersey_number, p.lineup_id IS NOT NULL, coalesce(p.seconds, 0) / 60.0,
+       coalesce(x.xg, 0)
 FROM lineup l
 JOIN soccer_match m ON m.id = l.match_id
 LEFT JOIN played p ON p.lineup_id = l.id
+LEFT JOIN shots x ON x.player_id = l.player_id
 WHERE l.match_id = :match_id
 """
 
@@ -77,10 +85,10 @@ GROUP BY e.player_id, e.match_id, e.type_name
 
 _SEASON_ROW = """
 INSERT INTO player_competition_season_stats (
-    player_id, competition_season_id, appearances, minutes_played
+    player_id, competition_season_id, appearances, minutes_played, xg
 )
 SELECT player_id, competition_season_id, count(*) FILTER (WHERE appeared),
-       sum(minutes_played)
+       sum(minutes_played), sum(xg)
 FROM player_match_stats
 WHERE player_id = :entity_id AND competition_season_id = :competition_season_id
 GROUP BY player_id, competition_season_id
@@ -99,8 +107,8 @@ GROUP BY s.player_id, s.competition_season_id, c.type_name
 """
 
 _CAREER_ROW = """
-INSERT INTO player_career_stats (player_id, appearances, minutes_played)
-SELECT player_id, sum(appearances), sum(minutes_played)
+INSERT INTO player_career_stats (player_id, appearances, minutes_played, xg)
+SELECT player_id, sum(appearances), sum(minutes_played), sum(xg)
 FROM player_competition_season_stats
 WHERE player_id = :entity_id
 GROUP BY player_id

@@ -190,4 +190,6 @@ def _summary(row: Any) -> TeamMatchSummary:
         goals_for=stats.goals_for,
         goals_against=stats.goals_against,
         result=stats.result,
+        xg_for=round(stats.xg_for, 2),
+        xg_against=round(stats.xg_against, 2),
     )

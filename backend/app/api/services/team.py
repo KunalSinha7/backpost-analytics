@@ -21,16 +21,22 @@ from app.core.models.team_stats import (
 )
 
 
-def _per_match(total: int, matches: int) -> float:
+def _per_match(total: float, matches: int) -> float:
     return round(total / matches, 2) if matches else 0.0
 
 
 def _totals(row: TeamTotalsBase, counts: list[tuple[str, int]]) -> TeamStatsTotals:
     played = row.matches_played
     return TeamStatsTotals(
-        **TeamTotalsBase.model_validate(row, from_attributes=True).model_dump(),
+        **TeamTotalsBase.model_validate(row, from_attributes=True).model_dump(
+            exclude={"xg_for", "xg_against"}
+        ),
+        xg_for=round(row.xg_for, 2),
+        xg_against=round(row.xg_against, 2),
         goals_for_per_match=_per_match(row.goals_for, played),
         goals_against_per_match=_per_match(row.goals_against, played),
+        xg_for_per_match=_per_match(row.xg_for, played),
+        xg_against_per_match=_per_match(row.xg_against, played),
         stats=[
             TeamStatTotal(
                 type_name=name, total=total, per_match=_per_match(total, played)

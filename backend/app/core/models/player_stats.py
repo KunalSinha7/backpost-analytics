@@ -46,6 +46,8 @@ class PlayerMatchStats(SQLModel, table=True):
     appeared: bool
     # The union of the stints, unrounded.
     minutes_played: float
+    # StatsBomb xG of the player's shots, penalty shootout kicks excluded.
+    xg: float = Field(sa_column_kwargs={"server_default": "0"})
 
 
 class PlayerMatchEventCount(SQLModel, table=True):
@@ -73,6 +75,7 @@ class PlayerCompetitionSeasonStats(SQLModel, table=True):
     )
     appearances: int
     minutes_played: float
+    xg: float = Field(sa_column_kwargs={"server_default": "0"})
 
 
 class PlayerCompetitionSeasonEventCount(SQLModel, table=True):
@@ -100,6 +103,7 @@ class PlayerCareerStats(SQLModel, table=True):
     player_id: uuid.UUID = Field(foreign_key="player.id", primary_key=True)
     appearances: int
     minutes_played: float
+    xg: float = Field(sa_column_kwargs={"server_default": "0"})
 
 
 class PlayerCareerEventCount(SQLModel, table=True):
@@ -130,6 +134,11 @@ class PlayerStatTotal(SQLModel):
 class PlayerStatsTotals(SQLModel):
     appearances: int
     minutes_played: float
+    xg: float
+    # xg × 90 / minutes, 0 when minutes are 0.
+    xg_per_90: float
+    # xg ÷ appearances, 0 when appearances are 0.
+    xg_per_match: float
     stats: list[PlayerStatTotal]
 
 
@@ -175,6 +184,7 @@ class PlayerMatchSummary(SQLModel):
     opponent_score: int | None
     started: bool
     minutes_played: float
+    xg: float
 
 
 class PlayerMatchesPublic(SQLModel):

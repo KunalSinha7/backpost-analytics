@@ -169,6 +169,7 @@ def _match_counts(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, dict]:
 
 
 _TEAM_TOTALS = "matches_played, wins, draws, losses, goals_for, goals_against"
+_TEAM_XG = "round(xg_for::numeric, 6), round(xg_against::numeric, 6)"
 
 
 def _assert_sums(db: Session) -> None:
@@ -177,10 +178,11 @@ def _assert_sums(db: Session) -> None:
     checks = {
         "season rows": (
             "SELECT player_id, competition_season_id, appearances,"
-            " round(minutes_played::numeric, 6) FROM player_competition_season_stats",
+            " round(minutes_played::numeric, 6), round(xg::numeric, 6)"
+            " FROM player_competition_season_stats",
             "SELECT player_id, competition_season_id,"
-            " count(*) FILTER (WHERE appeared), round(sum(minutes_played)::numeric, 6)"
-            " FROM player_match_stats GROUP BY 1, 2",
+            " count(*) FILTER (WHERE appeared), round(sum(minutes_played)::numeric, 6),"
+            " round(sum(xg)::numeric, 6) FROM player_match_stats GROUP BY 1, 2",
         ),
         "season counts": (
             "SELECT player_id, competition_season_id, type_name, count"
@@ -190,10 +192,11 @@ def _assert_sums(db: Session) -> None:
             " USING (player_id, match_id) GROUP BY 1, 2, 3",
         ),
         "career rows": (
-            "SELECT player_id, appearances, round(minutes_played::numeric, 6)"
-            " FROM player_career_stats",
-            "SELECT player_id, sum(appearances), round(sum(minutes_played)::numeric, 6)"
-            " FROM player_competition_season_stats GROUP BY 1",
+            "SELECT player_id, appearances, round(minutes_played::numeric, 6),"
+            " round(xg::numeric, 6) FROM player_career_stats",
+            "SELECT player_id, sum(appearances), round(sum(minutes_played)::numeric, 6),"
+            " round(sum(xg)::numeric, 6) FROM player_competition_season_stats"
+            " GROUP BY 1",
         ),
         "career counts": (
             "SELECT player_id, type_name, count FROM player_career_event_count",
@@ -201,13 +204,14 @@ def _assert_sums(db: Session) -> None:
             " FROM player_competition_season_event_count GROUP BY 1, 2",
         ),
         "team season rows": (
-            f"SELECT team_id, competition_season_id, {_TEAM_TOTALS}"
+            f"SELECT team_id, competition_season_id, {_TEAM_TOTALS}, {_TEAM_XG}"
             " FROM team_competition_season_stats",
             "SELECT team_id, competition_season_id, count(*),"
             " count(*) FILTER (WHERE result = 'W'),"
             " count(*) FILTER (WHERE result = 'D'),"
             " count(*) FILTER (WHERE result = 'L'),"
-            " coalesce(sum(goals_for), 0), coalesce(sum(goals_against), 0)"
+            " coalesce(sum(goals_for), 0), coalesce(sum(goals_against), 0),"
+            " round(sum(xg_for)::numeric, 6), round(sum(xg_against)::numeric, 6)"
             " FROM team_match_stats GROUP BY 1, 2",
         ),
         "team season counts": (
@@ -218,9 +222,10 @@ def _assert_sums(db: Session) -> None:
             " USING (team_id, match_id) GROUP BY 1, 2, 3",
         ),
         "team career rows": (
-            f"SELECT team_id, {_TEAM_TOTALS} FROM team_career_stats",
+            f"SELECT team_id, {_TEAM_TOTALS}, {_TEAM_XG} FROM team_career_stats",
             "SELECT team_id, sum(matches_played), sum(wins), sum(draws),"
-            " sum(losses), sum(goals_for), sum(goals_against)"
+            " sum(losses), sum(goals_for), sum(goals_against),"
+            " round(sum(xg_for)::numeric, 6), round(sum(xg_against)::numeric, 6)"
             " FROM team_competition_season_stats GROUP BY 1",
         ),
         "team career counts": (
@@ -774,14 +779,15 @@ def test_a_match_without_a_score_has_no_result(db: Session) -> None:
 def test_a_match_with_one_team_on_both_sides_gets_one_row(db: Session) -> None:
     """Bad source data must not fail the stats job on the primary key."""
     team = _team(108)
-    match_id = _store_match(
-        db, 94108, [], [{"type_name": "Shot"}], home=team, away=team
-    )
+    match_id = _store_match(db, 94108, [], [_shot(None, 0.3)], home=team, away=team)
     ran = run_stats_jobs(db)
     assert ran.count("rollup_career") == 1
     team_id = _team_id(db, team)
     assert _team_rows(db, match_id) == {team_id: (team_id, True, 2, 1, "W")}
     assert _team_counts(db, match_id) == {team_id: {"Shot": 1, "Half End": 1}}
+    row = db.get(TeamMatchStats, (team_id, match_id))
+    assert row is not None
+    assert (row.xg_for, row.xg_against) == (0.3, 0.3)
     _assert_sums(db)
 
 
@@ -926,6 +932,141 @@ def test_a_corrected_team_moves_the_match_to_the_new_team(db: Session) -> None:
     _assert_sums(db)
 
 
+# ── xG (#133) ───────────────────────────────────────────────────────────────
+
+
+def _shot(player: tuple[int, str] | None, xg: float, **fields: Any) -> dict[str, Any]:
+    shot = {"type_name": "Shot", "shot": {"statsbomb_xg": xg}, **fields}
+    return shot if player is None else {**shot, "player": player}
+
+
+def _xg(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, float]:
+    rows = db.execute(
+        text("SELECT player_id, xg FROM player_match_stats WHERE match_id = :m"),
+        {"m": match_id},
+    ).tuples()
+    return dict(rows.all())
+
+
+def _team_xg(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, tuple]:
+    rows = db.execute(
+        text(
+            "SELECT team_id, xg_for, xg_against FROM team_match_stats"
+            " WHERE match_id = :m"
+        ),
+        {"m": match_id},
+    ).all()
+    return {team_id: (xg_for, xg_against) for team_id, xg_for, xg_against in rows}
+
+
+def test_match_xg_for_players_and_teams(db: Session) -> None:
+    """A player's xG is the sum over their shots; a team's over its shots,
+    players outside the lineups included. Shootout kicks (period 5) count for
+    no one."""
+    home, away = _team(130), _team(131)
+    shooter, quiet = _player(130), _player(131)
+    no_lineup = (94198, "No Lineup Shooter")
+    match_id = _store_match(
+        db,
+        94130,
+        [lineup_player(*shooter), lineup_player(*quiet)],
+        [
+            _shot(shooter, 0.1),
+            {"player": shooter},
+            _shot(shooter, 0.25, period=2),
+            _shot(shooter, 0.7, period=5),
+            {"player": quiet},
+            _shot(no_lineup, 0.05),
+            _shot(None, 0.3, team=away),
+            _shot(None, 0.8, team=away, period=5),
+        ],
+        competition_id=94130,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    assert _xg(db, match_id) == {
+        _player_id(db, shooter): pytest.approx(0.35),
+        _player_id(db, quiet): 0.0,
+    }
+    home_id, away_id = _team_id(db, home), _team_id(db, away)
+    assert _team_xg(db, match_id) == {
+        home_id: (pytest.approx(0.4), pytest.approx(0.3)),
+        away_id: (pytest.approx(0.3), pytest.approx(0.4)),
+    }
+    _assert_sums(db)
+
+
+def test_a_match_without_shots_has_no_xg(db: Session) -> None:
+    home, away = _team(132), _team(133)
+    player = _player(132)
+    match_id = _store_match(
+        db,
+        94131,
+        [lineup_player(*player)],
+        # A shot without an xG adds nothing either.
+        [*_passes(player, 2), {"player": player, "type_name": "Shot"}],
+        competition_id=94131,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+    assert _xg(db, match_id) == {_player_id(db, player): 0.0}
+    assert set(_team_xg(db, match_id).values()) == {(0.0, 0.0)}
+
+
+def test_season_and_career_xg_are_sums_of_the_rows_below(db: Session) -> None:
+    home, away = _team(134), _team(135)
+    player = _player(134)
+    for match_id, competition_id, xgs in (
+        (94132, 94132, (0.1, 0.2)),
+        (94133, 94132, (0.4,)),
+        (94134, 94133, (0.05,)),
+    ):
+        _store_match(
+            db,
+            match_id,
+            [lineup_player(*player)],
+            [*(_shot(player, xg) for xg in xgs), _shot(None, 0.5, team=away)],
+            competition_id=competition_id,
+            season_id=94132,
+            home=home,
+            away=away,
+        )
+    run_stats_jobs(db)
+
+    player_id = _player_id(db, player)
+    league, cup = (_competition_season_id(db, c) for c in (94132, 94133))
+    season_xg = {
+        row.competition_season_id: row.xg
+        for row in db.exec(
+            select(PlayerCompetitionSeasonStats).where(
+                PlayerCompetitionSeasonStats.player_id == player_id
+            )
+        ).all()
+    }
+    assert season_xg == {league: pytest.approx(0.7), cup: pytest.approx(0.05)}
+    career = db.get(PlayerCareerStats, player_id)
+    assert career is not None
+    assert career.xg == pytest.approx(0.75)
+
+    home_id = _team_id(db, home)
+    team_season = db.get(TeamCompetitionSeasonStats, (home_id, league))
+    assert team_season is not None
+    assert (team_season.xg_for, team_season.xg_against) == (
+        pytest.approx(0.7),
+        pytest.approx(1.0),
+    )
+    team_career = db.get(TeamCareerStats, home_id)
+    assert team_career is not None
+    assert (team_career.xg_for, team_career.xg_against) == (
+        pytest.approx(0.75),
+        pytest.approx(1.5),
+    )
+    _assert_sums(db)
+
+
 # ── Full rebuild ────────────────────────────────────────────────────────────
 
 
@@ -973,7 +1114,13 @@ def _rebuild_fixture(
         competition_id=94061,
         **teams,
     )
-    _store_match(db, 94062, [lineup_player(*p3)], _passes(p3, 1), **teams)
+    _store_match(
+        db,
+        94062,
+        [lineup_player(*p3)],
+        [*_passes(p3, 1), _shot(p3, 0.2), {**_shot(None, 0.1), "team": away}],
+        **teams,
+    )
     run_stats_jobs(db)
     return (
         {_player_id(db, p) for p in players},

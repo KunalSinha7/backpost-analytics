@@ -274,4 +274,5 @@ def _summary(row: Any) -> PlayerMatchSummary:
         opponent_score=match.away_score if is_home else match.home_score,
         started=stats.started,
         minutes_played=round(stats.minutes_played, 2),
+        xg=round(stats.xg, 2),
     )

@@ -12,21 +12,33 @@ Key = tuple[uuid.UUID, uuid.UUID]
 # Two rows per match, one from each side. Goals are the match score, which
 # excludes penalty shootout goals: a shootout-decided match is a draw. A match
 # whose source gives the same team on both sides gets one row, not a failed job.
+# xG is summed by the shooting team (event.team_id), shots by players outside
+# the lineups included, without penalty shootout kicks (period 5). Like the
+# counts, only the match's two teams are summed; with one team on both sides,
+# its xG for and against are equal.
 _MATCH_ROWS = """
+WITH shots AS (
+    SELECT team_id, sum(shot_statsbomb_xg) AS xg FROM event
+    WHERE match_id = :match_id AND period <> 5
+    GROUP BY team_id
+)
 INSERT INTO team_match_stats (
     team_id, match_id, competition_season_id, opponent_id, is_home,
-    goals_for, goals_against, result
+    goals_for, goals_against, result, xg_for, xg_against
 )
 SELECT side.team_id, m.id, m.competition_season_id, side.opponent_id,
        side.is_home, side.goals_for, side.goals_against,
        CASE WHEN side.goals_for > side.goals_against THEN 'W'
             WHEN side.goals_for < side.goals_against THEN 'L'
-            WHEN side.goals_for = side.goals_against THEN 'D' END
+            WHEN side.goals_for = side.goals_against THEN 'D' END,
+       coalesce(f.xg, 0), coalesce(a.xg, 0)
 FROM soccer_match m
 CROSS JOIN LATERAL (VALUES
     (m.home_team_id, m.away_team_id, true, m.home_score, m.away_score),
     (m.away_team_id, m.home_team_id, false, m.away_score, m.home_score)
 ) AS side(team_id, opponent_id, is_home, goals_for, goals_against)
+LEFT JOIN shots f ON f.team_id = side.team_id
+LEFT JOIN shots a ON a.team_id = side.opponent_id
 WHERE m.id = :match_id
 ON CONFLICT DO NOTHING
 """
@@ -48,10 +60,14 @@ count(*) FILTER (WHERE result = 'W'),
 count(*) FILTER (WHERE result = 'D'),
 count(*) FILTER (WHERE result = 'L'),
 coalesce(sum(goals_for), 0),
-coalesce(sum(goals_against), 0)
+coalesce(sum(goals_against), 0),
+sum(xg_for),
+sum(xg_against)
 """
 
-_COLUMNS = "matches_played, wins, draws, losses, goals_for, goals_against"
+_COLUMNS = (
+    "matches_played, wins, draws, losses, goals_for, goals_against, xg_for, xg_against"
+)
 
 _SEASON_ROW = f"""
 INSERT INTO team_competition_season_stats (
@@ -77,7 +93,7 @@ GROUP BY s.team_id, s.competition_season_id, c.type_name
 _CAREER_ROW = f"""
 INSERT INTO team_career_stats (team_id, {_COLUMNS})
 SELECT team_id, sum(matches_played), sum(wins), sum(draws), sum(losses),
-       sum(goals_for), sum(goals_against)
+       sum(goals_for), sum(goals_against), sum(xg_for), sum(xg_against)
 FROM team_competition_season_stats
 WHERE team_id = :entity_id
 GROUP BY team_id
