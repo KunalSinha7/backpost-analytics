@@ -26,6 +26,9 @@ SYNC_CATALOG_TASK = "sync_catalog"
 TRANSFORM_TASK = "transform"
 TRANSFORM_ALL_TASK = "transform_all"
 STATS_TASK = "stats"
+STATS_ALL_TASK = "stats_all"
+ROLLUP_TASK = "rollup"
+ROLLUP_CAREER_TASK = "rollup_career"
 
 logger = logging.getLogger(__name__)
 

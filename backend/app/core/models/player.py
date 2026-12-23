@@ -42,22 +42,3 @@ class PlayerPublic(PlayerBase):
 class PlayersPublic(SQLModel):
     data: list[PlayerPublic]
     count: int
-
-
-class PlayerStatLine(SQLModel):
-    """One event type and how often the player produced it."""
-
-    type_name: str
-    count: int
-    per_90: float
-
-
-class PlayerSeasonStats(SQLModel):
-    """Appearances, minutes and per-90 event rates for one player."""
-
-    player_id: uuid.UUID
-    player_name: str
-    season_id: uuid.UUID | None = None
-    appearances: int
-    minutes_played: float
-    stats: list[PlayerStatLine]

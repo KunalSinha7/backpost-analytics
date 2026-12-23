@@ -26,6 +26,7 @@ from app.core.models.match_formation import (  # noqa: F401
     MatchFormationSlot,
 )
 from app.core.models.player import Player  # noqa: F401
+from app.core.models.player_stats import PlayerMatchStats  # noqa: F401
 from app.core.models.position import Position  # noqa: F401
 from app.core.models.raw_payload import RawPayload  # noqa: F401
 from app.core.models.referee import Referee  # noqa: F401

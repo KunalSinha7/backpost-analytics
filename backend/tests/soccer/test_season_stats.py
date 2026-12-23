@@ -1,4 +1,5 @@
-"""Minutes played and per-90 season stats for a single player."""
+"""Minutes played and per-90 season stats for a single player, read from the
+season and career rows the stats jobs build (#126)."""
 
 import uuid
 from collections.abc import Iterator
@@ -7,11 +8,13 @@ import pytest
 from sqlmodel import Session, col, select
 
 from app.api.services.player import PlayerService
-from app.core.models.competition import Competition, CompetitionSeason, Season
+from app.core.models.competition import Competition, CompetitionSeason
 from app.core.models.lineup_position import LineupPosition
 from app.core.models.player import Player
+from app.core.models.player_stats import PlayerCompetitionSeasonStatsPublic
 from app.core.queue import procrastinate_app
 from app.transform.statsbomb import parse_clock
+from tests.utils.stats import run_stats_jobs
 from tests.utils.statsbomb_raw import (
     event_payload,
     events_payload,
@@ -70,7 +73,8 @@ def _season_fixture(
     stints: list[dict],
     pass_events: int,
 ) -> tuple[uuid.UUID, uuid.UUID]:
-    """One player, one match, a known number of passes. Returns (player, season)."""
+    """One player, one match, a known number of passes, with the stats jobs
+    run. Returns (player, competition season)."""
     team = (base, "Stat FC")
     player_ref = (base, f"Stat Player {base}")
     events = [
@@ -101,14 +105,27 @@ def _season_fixture(
         lineups=lineups_payload((team, [lineup_player(*player_ref, positions=stints)])),
     )
 
+    run_stats_jobs(db)
+
     player = db.exec(select(Player).where(Player.statsbomb_id == base)).one()
     edition = db.exec(
         select(CompetitionSeason)
         .join(Competition, col(CompetitionSeason.competition_id) == Competition.id)
         .where(Competition.external_id == str(base))
     ).one()
-    assert edition.season_id is not None
-    return player.id, edition.season_id
+    return player.id, edition.id
+
+
+def _season(
+    db: Session, player_id: uuid.UUID, competition_season_id: uuid.UUID
+) -> PlayerCompetitionSeasonStatsPublic:
+    stats = PlayerService(db).get_stats(player_id)
+    assert stats is not None
+    return next(
+        row
+        for row in stats.seasons
+        if row.competition_season_id == competition_season_id
+    )
 
 
 _FULL_MATCH_STINT = [
@@ -175,8 +192,7 @@ def test_multi_stint_minutes_sum(db: Session) -> None:
     ]
     player_id, season_id = _season_fixture(db, base=93002, stints=stints, pass_events=2)
 
-    stats = PlayerService(db).get_season_stats(player_id, season_id)
-    assert stats is not None
+    stats = _season(db, player_id, season_id)
     assert stats.minutes_played == 60.0
     assert stats.appearances == 1
 
@@ -204,8 +220,7 @@ def test_per_90_matches_a_hand_computed_value(db: Session) -> None:
         db, base=93004, stints=_FULL_MATCH_STINT, pass_events=10
     )
 
-    stats = PlayerService(db).get_season_stats(player_id, season_id)
-    assert stats is not None
+    stats = _season(db, player_id, season_id)
 
     # Played 00:00 to the final whistle at 92:30 => 5550 seconds => 92.5 minutes.
     assert stats.minutes_played == 92.5
@@ -215,7 +230,8 @@ def test_per_90_matches_a_hand_computed_value(db: Session) -> None:
     assert expected_per_90 == 9.73
 
     passes = next(line for line in stats.stats if line.type_name == "Pass")
-    assert passes.count == 10
+    assert passes.total == 10
+    assert passes.per_match == 10.0
     assert passes.per_90 == expected_per_90
 
 
@@ -224,8 +240,7 @@ def test_per_90_is_not_inflated_by_assuming_90_minutes(db: Session) -> None:
     player_id, season_id = _season_fixture(
         db, base=93005, stints=_FULL_MATCH_STINT, pass_events=10
     )
-    stats = PlayerService(db).get_season_stats(player_id, season_id)
-    assert stats is not None
+    stats = _season(db, player_id, season_id)
 
     passes = next(line for line in stats.stats if line.type_name == "Pass")
     naive = round(10 * 90.0 / 90.0, 2)  # 10.0 — what a hardcoded 90 would give
@@ -233,18 +248,49 @@ def test_per_90_is_not_inflated_by_assuming_90_minutes(db: Session) -> None:
     assert passes.per_90 == 9.73
 
 
-def test_season_filter_scopes_the_stats(db: Session) -> None:
-    player_id, season_id = _season_fixture(
-        db, base=93006, stints=_FULL_MATCH_STINT, pass_events=4
-    )
-    other_season = db.exec(select(Season).where(Season.id != season_id)).first()
-    assert other_season is not None
+def test_competitions_sharing_a_season_label_get_separate_rows(db: Session) -> None:
+    """StatsBomb's season label ("2018") is shared by every competition played
+    that year. A player's World Cup and league games from the same label are
+    two competition seasons, not one."""
+    team = (93011, "Label FC")
+    player_ref = (93011, "Label Player")
+    for match_id, competition_id, passes in ((93011, 93011, 3), (93012, 93012, 5)):
+        events = [
+            event_payload(index + 1, team=team, player=player_ref)
+            for index in range(passes)
+        ]
+        store_and_transform(
+            db,
+            match_id,
+            matches=match_payload(
+                match_id,
+                competition_id=competition_id,
+                season_id=93011,
+                home=team,
+                away=(93013, "Rival FC"),
+            ),
+            events=events_payload(*events),
+            lineups=lineups_payload((team, [lineup_player(*player_ref)])),
+        )
+    run_stats_jobs(db)
 
-    scoped = PlayerService(db).get_season_stats(player_id, other_season.id)
-    assert scoped is not None
-    assert scoped.appearances == 0
-    assert scoped.minutes_played == 0.0
-    assert scoped.stats == []
+    player = db.exec(select(Player).where(Player.statsbomb_id == 93011)).one()
+    stats = PlayerService(db).get_stats(player.id)
+    assert stats is not None
+    assert len(stats.seasons) == 2
+    assert len({row.competition_season_id for row in stats.seasons}) == 2
+    assert {row.season_name for row in stats.seasons} == {"2099"}
+    assert sorted(
+        next(line.total for line in row.stats if line.type_name == "Pass")
+        for row in stats.seasons
+    ) == [3, 5]
+    assert stats.career is not None
+    assert stats.career.appearances == 2
+    career_passes = next(
+        line for line in stats.career.stats if line.type_name == "Pass"
+    )
+    assert career_passes.total == 8
+    assert career_passes.per_match == 4.0
 
 
 def test_per_90_is_zero_rather_than_dividing_by_zero(db: Session) -> None:
@@ -252,23 +298,27 @@ def test_per_90_is_zero_rather_than_dividing_by_zero(db: Session) -> None:
     db.add(player)
     db.commit()
 
-    stats = PlayerService(db).get_season_stats(player.id)
+    stats = PlayerService(db).get_stats(player.id)
     assert stats is not None
-    assert stats.minutes_played == 0.0
-    assert stats.appearances == 0
+    assert stats.seasons == []
+    # No career row: null rather than zeros that read as "did nothing".
+    assert stats.career is None
 
 
 def test_unknown_player_returns_none(db: Session) -> None:
-    assert PlayerService(db).get_season_stats(uuid.uuid4()) is None
+    assert PlayerService(db).get_stats(uuid.uuid4()) is None
 
 
 def test_unused_substitute_is_not_an_appearance(db: Session) -> None:
-    """A named substitute who never came on has no stint, so no appearance."""
+    """A named substitute who never came on has no stint, so no appearance.
+    Their events (bench cards) still count, and per-match is 0, not a
+    division by zero."""
     player_id, season_id = _season_fixture(db, base=93008, stints=[], pass_events=1)
-    stats = PlayerService(db).get_season_stats(player_id, season_id)
-    assert stats is not None
+    stats = _season(db, player_id, season_id)
     assert stats.appearances == 0
     assert stats.minutes_played == 0.0
+    passes = next(line for line in stats.stats if line.type_name == "Pass")
+    assert (passes.total, passes.per_90, passes.per_match) == (1, 0.0, 0.0)
 
 
 def test_overlapping_stints_do_not_double_count(db: Session) -> None:
@@ -308,8 +358,7 @@ def test_overlapping_stints_do_not_double_count(db: Session) -> None:
     ]
     player_id, season_id = _season_fixture(db, base=93009, stints=stints, pass_events=2)
 
-    stats = PlayerService(db).get_season_stats(player_id, season_id)
-    assert stats is not None
+    stats = _season(db, player_id, season_id)
     # 92:30 final whistle, not 92.5 + 60 = 152.5.
     assert stats.minutes_played == 92.5
     assert stats.appearances == 1
@@ -352,6 +401,5 @@ def test_minutes_never_exceed_the_match_length(db: Session) -> None:
     ]
     player_id, season_id = _season_fixture(db, base=93010, stints=stints, pass_events=1)
 
-    stats = PlayerService(db).get_season_stats(player_id, season_id)
-    assert stats is not None
+    stats = _season(db, player_id, season_id)
     assert stats.minutes_played <= MATCH_END_SECONDS / 60.0

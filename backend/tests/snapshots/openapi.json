@@ -753,6 +753,308 @@
         "title": "NewPassword",
         "type": "object"
       },
+      "PlayerCompetitionSeasonStatsPublic": {
+        "properties": {
+          "appearances": {
+            "title": "Appearances",
+            "type": "integer"
+          },
+          "competition_name": {
+            "title": "Competition Name",
+            "type": "string"
+          },
+          "competition_season_id": {
+            "format": "uuid",
+            "title": "Competition Season Id",
+            "type": "string"
+          },
+          "minutes_played": {
+            "title": "Minutes Played",
+            "type": "number"
+          },
+          "season_name": {
+            "title": "Season Name",
+            "type": "string"
+          },
+          "stats": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerStatTotal"
+            },
+            "title": "Stats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "appearances",
+          "minutes_played",
+          "stats",
+          "competition_season_id",
+          "competition_name",
+          "season_name"
+        ],
+        "title": "PlayerCompetitionSeasonStatsPublic",
+        "type": "object"
+      },
+      "PlayerMatchPublic": {
+        "description": "Everything one player did in one match.",
+        "properties": {
+          "appeared": {
+            "title": "Appeared",
+            "type": "boolean"
+          },
+          "competition_name": {
+            "title": "Competition Name",
+            "type": "string"
+          },
+          "competition_season_id": {
+            "format": "uuid",
+            "title": "Competition Season Id",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EventPublic"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "is_home": {
+            "title": "Is Home",
+            "type": "boolean"
+          },
+          "jersey_number": {
+            "title": "Jersey Number",
+            "type": "integer"
+          },
+          "match_date": {
+            "title": "Match Date",
+            "type": "string"
+          },
+          "match_id": {
+            "format": "uuid",
+            "title": "Match Id",
+            "type": "string"
+          },
+          "minutes_played": {
+            "title": "Minutes Played",
+            "type": "number"
+          },
+          "opponent_id": {
+            "format": "uuid",
+            "title": "Opponent Id",
+            "type": "string"
+          },
+          "opponent_name": {
+            "title": "Opponent Name",
+            "type": "string"
+          },
+          "opponent_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opponent Score"
+          },
+          "player_id": {
+            "format": "uuid",
+            "title": "Player Id",
+            "type": "string"
+          },
+          "player_name": {
+            "title": "Player Name",
+            "type": "string"
+          },
+          "season_name": {
+            "title": "Season Name",
+            "type": "string"
+          },
+          "started": {
+            "title": "Started",
+            "type": "boolean"
+          },
+          "stats": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerStatLine"
+            },
+            "title": "Stats",
+            "type": "array"
+          },
+          "stints": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerStint"
+            },
+            "title": "Stints",
+            "type": "array"
+          },
+          "team_id": {
+            "format": "uuid",
+            "title": "Team Id",
+            "type": "string"
+          },
+          "team_name": {
+            "title": "Team Name",
+            "type": "string"
+          },
+          "team_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Score"
+          }
+        },
+        "required": [
+          "match_id",
+          "match_date",
+          "competition_season_id",
+          "competition_name",
+          "season_name",
+          "team_id",
+          "team_name",
+          "opponent_id",
+          "opponent_name",
+          "is_home",
+          "team_score",
+          "opponent_score",
+          "started",
+          "minutes_played",
+          "player_id",
+          "player_name",
+          "jersey_number",
+          "appeared",
+          "stints",
+          "events",
+          "stats"
+        ],
+        "title": "PlayerMatchPublic",
+        "type": "object"
+      },
+      "PlayerMatchSummary": {
+        "description": "A match a player is in the lineup for, from their team's side.",
+        "properties": {
+          "competition_name": {
+            "title": "Competition Name",
+            "type": "string"
+          },
+          "competition_season_id": {
+            "format": "uuid",
+            "title": "Competition Season Id",
+            "type": "string"
+          },
+          "is_home": {
+            "title": "Is Home",
+            "type": "boolean"
+          },
+          "match_date": {
+            "title": "Match Date",
+            "type": "string"
+          },
+          "match_id": {
+            "format": "uuid",
+            "title": "Match Id",
+            "type": "string"
+          },
+          "minutes_played": {
+            "title": "Minutes Played",
+            "type": "number"
+          },
+          "opponent_id": {
+            "format": "uuid",
+            "title": "Opponent Id",
+            "type": "string"
+          },
+          "opponent_name": {
+            "title": "Opponent Name",
+            "type": "string"
+          },
+          "opponent_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opponent Score"
+          },
+          "season_name": {
+            "title": "Season Name",
+            "type": "string"
+          },
+          "started": {
+            "title": "Started",
+            "type": "boolean"
+          },
+          "team_id": {
+            "format": "uuid",
+            "title": "Team Id",
+            "type": "string"
+          },
+          "team_name": {
+            "title": "Team Name",
+            "type": "string"
+          },
+          "team_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Score"
+          }
+        },
+        "required": [
+          "match_id",
+          "match_date",
+          "competition_season_id",
+          "competition_name",
+          "season_name",
+          "team_id",
+          "team_name",
+          "opponent_id",
+          "opponent_name",
+          "is_home",
+          "team_score",
+          "opponent_score",
+          "started",
+          "minutes_played"
+        ],
+        "title": "PlayerMatchSummary",
+        "type": "object"
+      },
+      "PlayerMatchesPublic": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerMatchSummary"
+            },
+            "title": "Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "data",
+          "count"
+        ],
+        "title": "PlayerMatchesPublic",
+        "type": "object"
+      },
       "PlayerPublic": {
         "properties": {
           "id": {
@@ -807,58 +1109,8 @@
         "title": "PlayerPublic",
         "type": "object"
       },
-      "PlayerSeasonStats": {
-        "description": "Appearances, minutes and per-90 event rates for one player.",
-        "properties": {
-          "appearances": {
-            "title": "Appearances",
-            "type": "integer"
-          },
-          "minutes_played": {
-            "title": "Minutes Played",
-            "type": "number"
-          },
-          "player_id": {
-            "format": "uuid",
-            "title": "Player Id",
-            "type": "string"
-          },
-          "player_name": {
-            "title": "Player Name",
-            "type": "string"
-          },
-          "season_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Season Id"
-          },
-          "stats": {
-            "items": {
-              "$ref": "#/components/schemas/PlayerStatLine"
-            },
-            "title": "Stats",
-            "type": "array"
-          }
-        },
-        "required": [
-          "player_id",
-          "player_name",
-          "appearances",
-          "minutes_played",
-          "stats"
-        ],
-        "title": "PlayerSeasonStats",
-        "type": "object"
-      },
       "PlayerStatLine": {
-        "description": "One event type and how often the player produced it.",
+        "description": "One event type in one match.",
         "properties": {
           "count": {
             "title": "Count",
@@ -879,6 +1131,143 @@
           "per_90"
         ],
         "title": "PlayerStatLine",
+        "type": "object"
+      },
+      "PlayerStatTotal": {
+        "description": "One event type over a season or a career.",
+        "properties": {
+          "per_90": {
+            "title": "Per 90",
+            "type": "number"
+          },
+          "per_match": {
+            "title": "Per Match",
+            "type": "number"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "type_name": {
+            "title": "Type Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type_name",
+          "total",
+          "per_90",
+          "per_match"
+        ],
+        "title": "PlayerStatTotal",
+        "type": "object"
+      },
+      "PlayerStatsPublic": {
+        "description": "A player's stats per competition season (newest first) and career.",
+        "properties": {
+          "career": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlayerStatsTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "player_id": {
+            "format": "uuid",
+            "title": "Player Id",
+            "type": "string"
+          },
+          "player_name": {
+            "title": "Player Name",
+            "type": "string"
+          },
+          "seasons": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerCompetitionSeasonStatsPublic"
+            },
+            "title": "Seasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "player_id",
+          "player_name",
+          "seasons",
+          "career"
+        ],
+        "title": "PlayerStatsPublic",
+        "type": "object"
+      },
+      "PlayerStatsTotals": {
+        "properties": {
+          "appearances": {
+            "title": "Appearances",
+            "type": "integer"
+          },
+          "minutes_played": {
+            "title": "Minutes Played",
+            "type": "number"
+          },
+          "stats": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerStatTotal"
+            },
+            "title": "Stats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "appearances",
+          "minutes_played",
+          "stats"
+        ],
+        "title": "PlayerStatsTotals",
+        "type": "object"
+      },
+      "PlayerStint": {
+        "properties": {
+          "end_reason": {
+            "title": "End Reason",
+            "type": "string"
+          },
+          "from_period": {
+            "title": "From Period",
+            "type": "integer"
+          },
+          "from_seconds": {
+            "title": "From Seconds",
+            "type": "integer"
+          },
+          "position": {
+            "title": "Position",
+            "type": "string"
+          },
+          "start_reason": {
+            "title": "Start Reason",
+            "type": "string"
+          },
+          "to_period": {
+            "title": "To Period",
+            "type": "integer"
+          },
+          "to_seconds": {
+            "title": "To Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position",
+          "from_period",
+          "to_period",
+          "from_seconds",
+          "to_seconds",
+          "start_reason",
+          "end_reason"
+        ],
+        "title": "PlayerStint",
         "type": "object"
       },
       "PlayersPublic": {
@@ -2810,10 +3199,10 @@
         ]
       }
     },
-    "/api/v1/soccer/players/{player_id}/stats": {
+    "/api/v1/soccer/players/{player_id}/matches": {
       "get": {
-        "description": "Season stats for one player, with per-90 rates.\n\n`season_id` is the `season` table's uuid, not StatsBomb's integer season\nid. Omit it for career totals across everything ingested.",
-        "operationId": "readPlayerSeasonStats",
+        "description": "The matches a player is in the lineup for, newest first. Use\n`/players/{player_id}/matches/{match_id}` for what they did in one.",
+        "operationId": "readPlayerMatches",
         "parameters": [
           {
             "in": "path",
@@ -2827,7 +3216,7 @@
           },
           {
             "in": "query",
-            "name": "season_id",
+            "name": "competition_season_id",
             "required": false,
             "schema": {
               "anyOf": [
@@ -2839,7 +3228,27 @@
                   "type": "null"
                 }
               ],
-              "title": "Season Id"
+              "title": "Competition Season Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "skip",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Skip",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "title": "Limit",
+              "type": "integer"
             }
           }
         ],
@@ -2848,7 +3257,115 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlayerSeasonStats"
+                  "$ref": "#/components/schemas/PlayerMatchesPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Player Matches",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/players/{player_id}/matches/{match_id}": {
+      "get": {
+        "description": "Everything one player did in one match: match context, stints,\nminutes, their events in order, and event counts with per-90. An unused\nsubstitute has 0 minutes and no stints. 404 until the match's stats job\nhas run.",
+        "operationId": "readPlayerMatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "player_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Player Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Match Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerMatchPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Player Match",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/players/{player_id}/stats": {
+      "get": {
+        "description": "A player's stats per competition season, newest first, and over their\ncareer: appearances, minutes, and each event type's total, per-90 and\nper-match. Read from the rows the stats jobs keep current; `career` is\nnull until they've run for the player.",
+        "operationId": "readPlayerSeasonStats",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "player_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Player Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlayerStatsPublic"
                 }
               }
             },

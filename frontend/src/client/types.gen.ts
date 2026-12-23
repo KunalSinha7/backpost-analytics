@@ -436,6 +436,206 @@ export type NewPassword = {
 };
 
 /**
+ * PlayerCompetitionSeasonStatsPublic
+ */
+export type PlayerCompetitionSeasonStatsPublic = {
+    /**
+     * Appearances
+     */
+    appearances: number;
+    /**
+     * Minutes Played
+     */
+    minutes_played: number;
+    /**
+     * Stats
+     */
+    stats: Array<PlayerStatTotal>;
+    /**
+     * Competition Season Id
+     */
+    competition_season_id: string;
+    /**
+     * Competition Name
+     */
+    competition_name: string;
+    /**
+     * Season Name
+     */
+    season_name: string;
+};
+
+/**
+ * PlayerMatchPublic
+ *
+ * Everything one player did in one match.
+ */
+export type PlayerMatchPublic = {
+    /**
+     * Match Id
+     */
+    match_id: string;
+    /**
+     * Match Date
+     */
+    match_date: string;
+    /**
+     * Competition Season Id
+     */
+    competition_season_id: string;
+    /**
+     * Competition Name
+     */
+    competition_name: string;
+    /**
+     * Season Name
+     */
+    season_name: string;
+    /**
+     * Team Id
+     */
+    team_id: string;
+    /**
+     * Team Name
+     */
+    team_name: string;
+    /**
+     * Opponent Id
+     */
+    opponent_id: string;
+    /**
+     * Opponent Name
+     */
+    opponent_name: string;
+    /**
+     * Is Home
+     */
+    is_home: boolean;
+    /**
+     * Team Score
+     */
+    team_score: number | null;
+    /**
+     * Opponent Score
+     */
+    opponent_score: number | null;
+    /**
+     * Started
+     */
+    started: boolean;
+    /**
+     * Minutes Played
+     */
+    minutes_played: number;
+    /**
+     * Player Id
+     */
+    player_id: string;
+    /**
+     * Player Name
+     */
+    player_name: string;
+    /**
+     * Jersey Number
+     */
+    jersey_number: number;
+    /**
+     * Appeared
+     */
+    appeared: boolean;
+    /**
+     * Stints
+     */
+    stints: Array<PlayerStint>;
+    /**
+     * Events
+     */
+    events: Array<EventPublic>;
+    /**
+     * Stats
+     */
+    stats: Array<PlayerStatLine>;
+};
+
+/**
+ * PlayerMatchSummary
+ *
+ * A match a player is in the lineup for, from their team's side.
+ */
+export type PlayerMatchSummary = {
+    /**
+     * Match Id
+     */
+    match_id: string;
+    /**
+     * Match Date
+     */
+    match_date: string;
+    /**
+     * Competition Season Id
+     */
+    competition_season_id: string;
+    /**
+     * Competition Name
+     */
+    competition_name: string;
+    /**
+     * Season Name
+     */
+    season_name: string;
+    /**
+     * Team Id
+     */
+    team_id: string;
+    /**
+     * Team Name
+     */
+    team_name: string;
+    /**
+     * Opponent Id
+     */
+    opponent_id: string;
+    /**
+     * Opponent Name
+     */
+    opponent_name: string;
+    /**
+     * Is Home
+     */
+    is_home: boolean;
+    /**
+     * Team Score
+     */
+    team_score: number | null;
+    /**
+     * Opponent Score
+     */
+    opponent_score: number | null;
+    /**
+     * Started
+     */
+    started: boolean;
+    /**
+     * Minutes Played
+     */
+    minutes_played: number;
+};
+
+/**
+ * PlayerMatchesPublic
+ */
+export type PlayerMatchesPublic = {
+    /**
+     * Data
+     */
+    data: Array<PlayerMatchSummary>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
  * PlayerPublic
  */
 export type PlayerPublic = {
@@ -466,41 +666,9 @@ export type PlayerPublic = {
 };
 
 /**
- * PlayerSeasonStats
- *
- * Appearances, minutes and per-90 event rates for one player.
- */
-export type PlayerSeasonStats = {
-    /**
-     * Player Id
-     */
-    player_id: string;
-    /**
-     * Player Name
-     */
-    player_name: string;
-    /**
-     * Season Id
-     */
-    season_id?: string | null;
-    /**
-     * Appearances
-     */
-    appearances: number;
-    /**
-     * Minutes Played
-     */
-    minutes_played: number;
-    /**
-     * Stats
-     */
-    stats: Array<PlayerStatLine>;
-};
-
-/**
  * PlayerStatLine
  *
- * One event type and how often the player produced it.
+ * One event type in one match.
  */
 export type PlayerStatLine = {
     /**
@@ -515,6 +683,103 @@ export type PlayerStatLine = {
      * Per 90
      */
     per_90: number;
+};
+
+/**
+ * PlayerStatTotal
+ *
+ * One event type over a season or a career.
+ */
+export type PlayerStatTotal = {
+    /**
+     * Type Name
+     */
+    type_name: string;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Per 90
+     */
+    per_90: number;
+    /**
+     * Per Match
+     */
+    per_match: number;
+};
+
+/**
+ * PlayerStatsPublic
+ *
+ * A player's stats per competition season (newest first) and career.
+ */
+export type PlayerStatsPublic = {
+    /**
+     * Player Id
+     */
+    player_id: string;
+    /**
+     * Player Name
+     */
+    player_name: string;
+    /**
+     * Seasons
+     */
+    seasons: Array<PlayerCompetitionSeasonStatsPublic>;
+    career: PlayerStatsTotals | null;
+};
+
+/**
+ * PlayerStatsTotals
+ */
+export type PlayerStatsTotals = {
+    /**
+     * Appearances
+     */
+    appearances: number;
+    /**
+     * Minutes Played
+     */
+    minutes_played: number;
+    /**
+     * Stats
+     */
+    stats: Array<PlayerStatTotal>;
+};
+
+/**
+ * PlayerStint
+ */
+export type PlayerStint = {
+    /**
+     * Position
+     */
+    position: string;
+    /**
+     * From Period
+     */
+    from_period: number;
+    /**
+     * To Period
+     */
+    to_period: number;
+    /**
+     * From Seconds
+     */
+    from_seconds: number;
+    /**
+     * To Seconds
+     */
+    to_seconds: number;
+    /**
+     * Start Reason
+     */
+    start_reason: string;
+    /**
+     * End Reason
+     */
+    end_reason: string;
 };
 
 /**
@@ -1728,12 +1993,7 @@ export type ReadPlayerSeasonStatsData = {
          */
         player_id: string;
     };
-    query?: {
-        /**
-         * Season Id
-         */
-        season_id?: string | null;
-    };
+    query?: never;
     url: '/api/v1/soccer/players/{player_id}/stats';
 };
 
@@ -1750,10 +2010,87 @@ export type ReadPlayerSeasonStatsResponses = {
     /**
      * Successful Response
      */
-    200: PlayerSeasonStats;
+    200: PlayerStatsPublic;
 };
 
 export type ReadPlayerSeasonStatsResponse = ReadPlayerSeasonStatsResponses[keyof ReadPlayerSeasonStatsResponses];
+
+export type ReadPlayerMatchesData = {
+    body?: never;
+    path: {
+        /**
+         * Player Id
+         */
+        player_id: string;
+    };
+    query?: {
+        /**
+         * Competition Season Id
+         */
+        competition_season_id?: string | null;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/soccer/players/{player_id}/matches';
+};
+
+export type ReadPlayerMatchesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadPlayerMatchesError = ReadPlayerMatchesErrors[keyof ReadPlayerMatchesErrors];
+
+export type ReadPlayerMatchesResponses = {
+    /**
+     * Successful Response
+     */
+    200: PlayerMatchesPublic;
+};
+
+export type ReadPlayerMatchesResponse = ReadPlayerMatchesResponses[keyof ReadPlayerMatchesResponses];
+
+export type ReadPlayerMatchData = {
+    body?: never;
+    path: {
+        /**
+         * Player Id
+         */
+        player_id: string;
+        /**
+         * Match Id
+         */
+        match_id: string;
+    };
+    query?: never;
+    url: '/api/v1/soccer/players/{player_id}/matches/{match_id}';
+};
+
+export type ReadPlayerMatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadPlayerMatchError = ReadPlayerMatchErrors[keyof ReadPlayerMatchErrors];
+
+export type ReadPlayerMatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: PlayerMatchPublic;
+};
+
+export type ReadPlayerMatchResponse = ReadPlayerMatchResponses[keyof ReadPlayerMatchResponses];
 
 export type ReadJobsData = {
     body?: never;

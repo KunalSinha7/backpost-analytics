@@ -90,13 +90,15 @@ class EventData:
 @dataclass
 class StintData:
     """One stint in a position, in seconds of match time. A None `to_seconds`
-    means the player was still on at the final whistle."""
+    means the player was still on at the final whistle, and a None
+    `to_period` that the payload didn't say: both resolve to the match's last
+    event."""
 
     position: EntityRef | None
     from_seconds: int | None
     to_seconds: int | None
     from_period: int
-    to_period: int
+    to_period: int | None
     start_reason: str
     end_reason: str
 

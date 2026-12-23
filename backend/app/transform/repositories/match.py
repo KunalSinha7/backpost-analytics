@@ -5,7 +5,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import bindparam, delete, func, select, update
+from sqlalchemy import bindparam, delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Session, SQLModel
 
@@ -39,6 +39,11 @@ class MatchRows:
     frames: list[dict[str, Any]] | None = None
     lineups: list[dict[str, Any]] | None = None
     lineup_positions: list[dict[str, Any]] = field(default_factory=list)
+
+
+# A penalty shootout's events carry match-clock minutes past extra time
+# (120-128), but they aren't playing time, so they never end a stint.
+SHOOTOUT = 5
 
 
 class MatchRepository:
@@ -97,15 +102,18 @@ class MatchRepository:
         if rows.events is not None or rows.frames is not None:
             self._link_frames(match_id)
 
-    def last_event_seconds(self, match_id: uuid.UUID) -> int | None:
-        """Match time of the match's last clean event, None without events."""
+    def last_event(self, match_id: uuid.UUID) -> tuple[int, int] | None:
+        """Match time and period of the match's last clean event outside a
+        shootout, None without events."""
         event = sql_table(Event)
-        seconds: int | None = self.session.execute(
-            select(func.max(event.c.minute * 60 + event.c.second)).where(
-                event.c.match_id == match_id
-            )
-        ).scalar_one()
-        return seconds
+        seconds = event.c.minute * 60 + event.c.second
+        row = self.session.execute(
+            select(seconds, event.c.period)
+            .where(event.c.match_id == match_id, event.c.period != SHOOTOUT)
+            .order_by(seconds.desc(), event.c.period.desc())
+            .limit(1)
+        ).first()
+        return None if row is None else (int(row[0]), int(row[1]))
 
     def _link_frames(self, match_id: uuid.UUID) -> None:
         """Point the match's unlinked frames at their events. Either side may

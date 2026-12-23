@@ -354,6 +354,44 @@ def test_read_jobs(client: TestClient, superuser_token_headers: dict) -> None:
     assert one.json()["task_kwargs"] == {"competition_statsbomb_id": 1, "season_id": 2}
 
 
+def test_read_jobs_pages_newest_first(
+    client: TestClient, superuser_token_headers: dict
+) -> None:
+    ids = [
+        client.post(
+            f"{BASE}/events/ingest",
+            params={"competition_statsbomb_id": 7, "season_id": season},
+            headers=superuser_token_headers,
+        ).json()["id"]
+        for season in (101, 102, 103)
+    ]
+    params = {"status": "todo", "task_name": "ingest_events"}
+    every = client.get(
+        f"{BASE}/jobs/", params=params, headers=superuser_token_headers
+    ).json()
+    expected = sorted(
+        (
+            job.id
+            for job in procrastinate_app.job_manager.list_jobs(
+                status="todo", task="ingest_events"
+            )
+        ),
+        reverse=True,
+    )
+    assert [j["id"] for j in every["data"]] == expected
+    assert every["count"] == len(expected)
+    assert expected[:3] == ids[::-1]
+
+    page = client.get(
+        f"{BASE}/jobs/",
+        params={**params, "skip": 1, "limit": 1},
+        headers=superuser_token_headers,
+    ).json()
+    assert [j["id"] for j in page["data"]] == [ids[1]]
+    assert page["count"] == every["count"]
+    assert page["data"][0] == next(j for j in every["data"] if j["id"] == ids[1])
+
+
 def test_read_job_not_found(client: TestClient, superuser_token_headers: dict) -> None:
     response = client.get(f"{BASE}/jobs/{2**62}", headers=superuser_token_headers)
     assert response.status_code == 404
@@ -472,7 +510,9 @@ def _soccer_routes() -> list[tuple[str, str]]:
         # placeholder only keeps the request URL well-formed.
         (
             method.upper(),
-            path.replace("{player_id}", str(uuid.UUID(int=0))).replace("{job_id}", "1"),
+            path.replace("{player_id}", str(uuid.UUID(int=0)))
+            .replace("{match_id}", str(uuid.UUID(int=0)))
+            .replace("{job_id}", "1"),
         )
         for path, operations in app.openapi()["paths"].items()
         if path.startswith(BASE)

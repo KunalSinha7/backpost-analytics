@@ -1,13 +1,29 @@
 import uuid
+from typing import Any, cast
 
-from sqlalchemy import func, text
+from sqlalchemy import Integer, case, func
+from sqlalchemy import cast as cast_sql
+from sqlalchemy import select as sa_select
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, select
 
-from app.core.models.competition import CompetitionSeason
-from app.core.models.event import Event
+from app.core.models.competition import Competition, CompetitionSeason, Season
 from app.core.models.lineup import Lineup
+from app.core.models.lineup_position import LineupPosition
 from app.core.models.match import SoccerMatch
 from app.core.models.player import Player
+from app.core.models.player_stats import (
+    PlayerCareerEventCount,
+    PlayerCareerStats,
+    PlayerCompetitionSeasonEventCount,
+    PlayerCompetitionSeasonStats,
+    PlayerMatchEventCount,
+    PlayerMatchStats,
+    PlayerMatchSummary,
+    PlayerStint,
+)
+from app.core.models.position import Position
+from app.core.models.team import Team
 
 
 class PlayerRepository:
@@ -47,90 +63,231 @@ class PlayerRepository:
     def get_by_id(self, player_id: uuid.UUID) -> Player | None:
         return self.session.get(Player, player_id)
 
-    def season_minutes_and_appearances(
-        self,
-        player_id: uuid.UUID,
-        season_id: uuid.UUID | None = None,
-    ) -> tuple[int, float]:
-        """Matches played and minutes on the pitch, optionally scoped to a season.
+    def get_match(self, match_id: uuid.UUID) -> SoccerMatch | None:
+        return self.session.get(SoccerMatch, match_id)
 
-        Appearances counts matches where the player actually took the field — a
-        named substitute who never came on has no stint, so they do not count.
+    # ── Calculated layer: read only, nothing aggregated per request ──────────
 
-        Minutes are the union of on-pitch intervals, not the sum of stint
-        durations. The two are not equivalent: some stints overlap, because the
-        source occasionally restarts the clock mid-match, and summing those
-        credits a player with more minutes than the match lasted.
-        """
-        sql = """
-            WITH match_end AS (
-                SELECT match_id, max(minute * 60 + second) AS end_s
-                FROM event GROUP BY match_id
-            ),
-            stints AS (
-                SELECT l.id AS lineup_id, l.match_id,
-                       greatest(lp.from_seconds, 0) AS a,
-                       least(lp.to_seconds, coalesce(me.end_s, lp.to_seconds)) AS b
-                FROM lineup l
-                JOIN lineup_position lp ON lp.lineup_id = l.id
-                JOIN soccer_match m ON m.id = l.match_id
-                JOIN competition_season cs ON cs.id = m.competition_season_id
-                LEFT JOIN match_end me ON me.match_id = l.match_id
-                WHERE l.player_id = :player_id
-                  -- CAST(), not ::uuid — a `::` immediately after a bind
-                  -- parameter stops SQLAlchemy recognising it as one.
-                  AND (CAST(:season_id AS uuid) IS NULL
-                       OR cs.season_id = CAST(:season_id AS uuid))
-            ),
-            bounded AS (
-                SELECT lineup_id, match_id, a, greatest(b, a) AS b FROM stints
-            ),
-            marked AS (
-                SELECT *,
-                       CASE WHEN a > coalesce(
-                                max(b) OVER (PARTITION BY lineup_id ORDER BY a, b
-                                             ROWS BETWEEN UNBOUNDED PRECEDING
-                                                      AND 1 PRECEDING), -1)
-                            THEN 1 ELSE 0 END AS is_new
-                FROM bounded
-            ),
-            grouped AS (
-                SELECT *, sum(is_new) OVER (PARTITION BY lineup_id ORDER BY a, b
-                                            ROWS BETWEEN UNBOUNDED PRECEDING
-                                                     AND CURRENT ROW) AS grp
-                FROM marked
-            ),
-            merged AS (
-                SELECT lineup_id, match_id, min(a) AS a, max(b) AS b
-                FROM grouped GROUP BY lineup_id, match_id, grp
-            )
-            SELECT count(DISTINCT match_id) AS appearances,
-                   coalesce(sum(b - a), 0) AS seconds
-            FROM merged
-        """
-        appearances, seconds = self.session.execute(
-            text(sql), {"player_id": player_id, "season_id": season_id}
-        ).one()
-        return int(appearances or 0), round(float(seconds or 0) / 60.0, 2)
-
-    def season_event_counts(
-        self,
-        player_id: uuid.UUID,
-        season_id: uuid.UUID | None = None,
-    ) -> list[tuple[str, int]]:
-        """Event counts by type. Uses ix_event_player_match (player_id, match_id)."""
-        stmt = (
-            select(col(Event.type_name), func.count())
-            .select_from(Event)
-            .join(SoccerMatch, col(SoccerMatch.id) == col(Event.match_id))
+    def season_stats(
+        self, player_id: uuid.UUID
+    ) -> list[tuple[PlayerCompetitionSeasonStats, str, str]]:
+        """Season rows with competition and season names, newest first."""
+        rows = self.session.exec(
+            select(PlayerCompetitionSeasonStats, Competition.name, Season.name)
             .join(
                 CompetitionSeason,
-                col(CompetitionSeason.id) == col(SoccerMatch.competition_season_id),
+                col(CompetitionSeason.id)
+                == col(PlayerCompetitionSeasonStats.competition_season_id),
             )
-            .where(col(Event.player_id) == player_id)
-            .group_by(col(Event.type_name))
-            .order_by(func.count().desc())
+            .join(
+                Competition,
+                col(Competition.id) == col(CompetitionSeason.competition_id),
+            )
+            .join(Season, col(Season.id) == col(CompetitionSeason.season_id))
+            .where(col(PlayerCompetitionSeasonStats.player_id) == player_id)
+            .order_by(*_newest_season_first(col(Season.name)), col(Competition.name))
+        ).all()
+        return [(row, competition, season) for row, competition, season in rows]
+
+    def season_counts(
+        self, player_id: uuid.UUID
+    ) -> dict[uuid.UUID, list[tuple[str, int]]]:
+        """Event counts by competition season, most frequent first."""
+        counts: dict[uuid.UUID, list[tuple[str, int]]] = {}
+        for row in self.session.exec(
+            select(PlayerCompetitionSeasonEventCount)
+            .where(col(PlayerCompetitionSeasonEventCount.player_id) == player_id)
+            .order_by(
+                col(PlayerCompetitionSeasonEventCount.count).desc(),
+                col(PlayerCompetitionSeasonEventCount.type_name),
+            )
+        ).all():
+            counts.setdefault(row.competition_season_id, []).append(
+                (row.type_name, row.count)
+            )
+        return counts
+
+    def career_stats(self, player_id: uuid.UUID) -> PlayerCareerStats | None:
+        return self.session.get(PlayerCareerStats, player_id)
+
+    def career_counts(self, player_id: uuid.UUID) -> list[tuple[str, int]]:
+        rows = self.session.exec(
+            select(PlayerCareerEventCount)
+            .where(col(PlayerCareerEventCount.player_id) == player_id)
+            .order_by(
+                col(PlayerCareerEventCount.count).desc(),
+                col(PlayerCareerEventCount.type_name),
+            )
+        ).all()
+        return [(row.type_name, row.count) for row in rows]
+
+    def list_matches(
+        self,
+        player_id: uuid.UUID,
+        competition_season_id: uuid.UUID | None = None,
+        skip: int = 0,
+        limit: int = 100,
+    ) -> tuple[list[PlayerMatchSummary], int]:
+        """The matches the player has a stats row for, newest first."""
+        stmt = self._matches().where(col(PlayerMatchStats.player_id) == player_id)
+        count_stmt = (
+            select(func.count())
+            .select_from(PlayerMatchStats)
+            .where(col(PlayerMatchStats.player_id) == player_id)
         )
-        if season_id is not None:
-            stmt = stmt.where(col(CompetitionSeason.season_id) == season_id)
-        return [(name, int(count)) for name, count in self.session.exec(stmt).all()]
+        if competition_season_id is not None:
+            stmt = stmt.where(
+                col(PlayerMatchStats.competition_season_id) == competition_season_id
+            )
+            count_stmt = count_stmt.where(
+                col(PlayerMatchStats.competition_season_id) == competition_season_id
+            )
+        rows = self.session.execute(
+            stmt.order_by(
+                col(SoccerMatch.match_date).desc(),
+                col(SoccerMatch.kick_off).desc().nulls_last(),
+                col(SoccerMatch.id),
+            )
+            .offset(skip)
+            .limit(limit)
+        ).all()
+        return [_summary(row) for row in rows], self.session.exec(count_stmt).one()
+
+    def match_summary(
+        self, player_id: uuid.UUID, match_id: uuid.UUID
+    ) -> tuple[PlayerMatchStats, PlayerMatchSummary] | None:
+        row = self.session.execute(
+            self._matches().where(
+                col(PlayerMatchStats.player_id) == player_id,
+                col(PlayerMatchStats.match_id) == match_id,
+            )
+        ).first()
+        return None if row is None else (row[0], _summary(row))
+
+    def match_counts(
+        self, player_id: uuid.UUID, match_id: uuid.UUID
+    ) -> list[tuple[str, int]]:
+        rows = self.session.exec(
+            select(PlayerMatchEventCount)
+            .where(
+                col(PlayerMatchEventCount.player_id) == player_id,
+                col(PlayerMatchEventCount.match_id) == match_id,
+            )
+            .order_by(
+                col(PlayerMatchEventCount.count).desc(),
+                col(PlayerMatchEventCount.type_name),
+            )
+        ).all()
+        return [(row.type_name, row.count) for row in rows]
+
+    # ── Clean layer ──────────────────────────────────────────────────────────
+
+    def lineup(self, player_id: uuid.UUID, match_id: uuid.UUID) -> Lineup | None:
+        return self.session.exec(
+            select(Lineup).where(
+                col(Lineup.player_id) == player_id, col(Lineup.match_id) == match_id
+            )
+        ).first()
+
+    def stints(self, lineup_id: uuid.UUID) -> list[PlayerStint]:
+        rows = self.session.exec(
+            select(LineupPosition, Position.name)
+            .join(Position, col(Position.id) == col(LineupPosition.position_id))
+            .where(col(LineupPosition.lineup_id) == lineup_id)
+            .order_by(
+                col(LineupPosition.from_period),
+                col(LineupPosition.from_seconds),
+                col(LineupPosition.to_seconds),
+            )
+        ).all()
+        return [
+            PlayerStint(
+                position=position,
+                **stint.model_dump(
+                    include={
+                        "from_period",
+                        "to_period",
+                        "from_seconds",
+                        "to_seconds",
+                        "start_reason",
+                        "end_reason",
+                    }
+                ),
+            )
+            for stint, position in rows
+        ]
+
+    def _matches(self) -> Any:
+        """Stats rows joined to their match, competition, season and teams."""
+        team = cast(Any, aliased(Team))
+        opponent = cast(Any, aliased(Team))
+        is_home = col(PlayerMatchStats.team_id) == col(SoccerMatch.home_team_id)
+        # SQLAlchemy's select: sqlmodel's is typed for at most four columns.
+        return (
+            sa_select(
+                PlayerMatchStats,
+                SoccerMatch,
+                col(Competition.name),
+                col(Season.name),
+                team.name,
+                opponent.id,
+                opponent.name,
+            )
+            .join(SoccerMatch, col(SoccerMatch.id) == col(PlayerMatchStats.match_id))
+            .join(
+                CompetitionSeason,
+                col(CompetitionSeason.id)
+                == col(PlayerMatchStats.competition_season_id),
+            )
+            .join(
+                Competition,
+                col(Competition.id) == col(CompetitionSeason.competition_id),
+            )
+            .join(Season, col(Season.id) == col(CompetitionSeason.season_id))
+            .join(team, team.id == col(PlayerMatchStats.team_id))
+            .join(
+                opponent,
+                opponent.id
+                == case(
+                    (is_home, col(SoccerMatch.away_team_id)),
+                    else_=col(SoccerMatch.home_team_id),
+                ),
+            )
+        )
+
+
+def _newest_season_first(name: Any) -> list[Any]:
+    """Season names have no date column: "2015/2016", or "2016" for a
+    single-year tournament. Order by start year, then end year, newest first,
+    so "2016" comes before "2015/2016" and after "2016/2017". Names without a
+    year go last."""
+
+    def year(pattern: str) -> Any:
+        return cast_sql(func.substring(name, pattern), Integer)
+
+    return [
+        year(r"^\d{4}").desc().nulls_last(),
+        year(r"\d{4}$").desc().nulls_last(),
+        name,
+    ]
+
+
+def _summary(row: Any) -> PlayerMatchSummary:
+    stats, match, competition, season, team, opponent_id, opponent = row
+    is_home = stats.team_id == match.home_team_id
+    return PlayerMatchSummary(
+        match_id=match.id,
+        match_date=match.match_date,
+        competition_season_id=stats.competition_season_id,
+        competition_name=competition,
+        season_name=season,
+        team_id=stats.team_id,
+        team_name=team,
+        opponent_id=opponent_id,
+        opponent_name=opponent,
+        is_home=is_home,
+        team_score=match.home_score if is_home else match.away_score,
+        opponent_score=match.away_score if is_home else match.home_score,
+        started=stats.started,
+        minutes_played=round(stats.minutes_played, 2),
+    )

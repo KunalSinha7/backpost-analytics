@@ -199,6 +199,18 @@ class StatsBombLineupPlayerRow(_StatsBombRow):
         )
 
 
+def _to_period(stint: dict[str, Any]) -> int | None:
+    """The payload's `to_period`. StatsBomb leaves it out, with `to`, for a
+    player still on at the final whistle: None then, so the transform takes
+    the period of the match's last event. A stint with an end time but no
+    period ends in the period it started."""
+    if stint.get("to_period"):
+        return int(stint["to_period"])
+    if stint.get("to") is None:
+        return None
+    return int(stint.get("from_period") or 1)
+
+
 def parse_clock(value: str | None) -> int | None:
     """Parse a "MM:SS" match clock into seconds from kick-off.
 
@@ -495,11 +507,7 @@ class StatsBombAdapter:
                                 from_seconds=parse_clock(stint.get("from")),
                                 to_seconds=parse_clock(stint.get("to")),
                                 from_period=int(stint.get("from_period") or 1),
-                                to_period=int(
-                                    stint.get("to_period")
-                                    or stint.get("from_period")
-                                    or 1
-                                ),
+                                to_period=_to_period(stint),
                                 start_reason=str(stint.get("start_reason") or "")[:100],
                                 end_reason=str(stint.get("end_reason") or "")[:100],
                             )

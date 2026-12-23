@@ -531,6 +531,47 @@ def test_lineups_and_stints(db: Session) -> None:
     ]
 
 
+def test_an_open_stint_ends_in_the_period_of_the_last_event(db: Session) -> None:
+    """StatsBomb leaves `to` and `to_period` out for a player still on at the
+    final whistle: both come from the last event before any shootout. A
+    `to_period` in the payload is kept."""
+    match_id = store_and_transform(
+        db,
+        97030,
+        matches=match_payload(97030),
+        events=events_payload(
+            event_payload(1, minute=100, period=3),
+            event_payload(2, type_name="Half End", minute=120, period=4),
+            event_payload(3, type_name="Shot", minute=125, period=5),
+        ),
+        lineups=lineups_payload(
+            (
+                HOME,
+                [
+                    lineup_player(*ALICE, positions=[stint()]),
+                    lineup_player(
+                        *BOB,
+                        positions=[stint(end="30:00", to_period=1)],
+                    ),
+                ],
+            )
+        ),
+    )
+    stints = dict(
+        db.execute(
+            text(
+                "SELECT l.statsbomb_player_id, (lp.from_period, lp.to_period,"
+                " lp.to_seconds)::text FROM lineup_position lp"
+                " JOIN lineup l ON l.id = lp.lineup_id WHERE l.match_id = :m"
+            ),
+            {"m": match_id},
+        )
+        .tuples()
+        .all()
+    )
+    assert stints == {ALICE[0]: "(1,4,7200)", BOB[0]: "(1,1,1800)"}
+
+
 def test_stints_wait_for_the_events(db: Session) -> None:
     """Without events the final whistle is unknown, so stints are written by
     the transform that runs once the events arrive."""

@@ -1,0 +1,198 @@
+"""Player stats writes: per-match rows from the clean layer, and their sums per
+competition season and per career. Each method rewrites only the rows of the
+key it's given."""
+
+import uuid
+
+from sqlalchemy import text
+from sqlmodel import Session
+
+Key = tuple[uuid.UUID, uuid.UUID]
+
+# Minutes are the union of the stints, not the sum of their durations: the
+# source sometimes restarts the clock mid-match, so stints can overlap, and
+# summing them credits more minutes than the match lasted. A stint is also cut
+# at the match's last event outside a penalty shootout (period 5), whose clock
+# runs on past extra time.
+_MATCH_ROWS = """
+WITH match_end AS (
+    SELECT max(minute * 60 + second) AS end_s FROM event
+    WHERE match_id = :match_id AND period <> 5
+),
+stints AS (
+    SELECT l.id AS lineup_id,
+           greatest(lp.from_seconds, 0) AS a,
+           least(lp.to_seconds, coalesce(me.end_s, lp.to_seconds)) AS b
+    FROM lineup l
+    JOIN lineup_position lp ON lp.lineup_id = l.id
+    CROSS JOIN match_end me
+    WHERE l.match_id = :match_id
+),
+bounded AS (
+    SELECT lineup_id, a, greatest(b, a) AS b FROM stints
+),
+marked AS (
+    SELECT *,
+           CASE WHEN a > coalesce(
+                    max(b) OVER (PARTITION BY lineup_id ORDER BY a, b
+                                 ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),
+                    -1)
+                THEN 1 ELSE 0 END AS is_new
+    FROM bounded
+),
+grouped AS (
+    SELECT *, sum(is_new) OVER (PARTITION BY lineup_id ORDER BY a, b
+                                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS grp
+    FROM marked
+),
+merged AS (
+    SELECT lineup_id, min(a) AS a, max(b) AS b FROM grouped GROUP BY lineup_id, grp
+),
+played AS (
+    SELECT lineup_id, sum(b - a) AS seconds FROM merged GROUP BY lineup_id
+)
+INSERT INTO player_match_stats (
+    player_id, match_id, competition_season_id, team_id, started,
+    jersey_number, appeared, minutes_played
+)
+SELECT l.player_id, l.match_id, m.competition_season_id, l.team_id, l.started,
+       l.jersey_number, p.lineup_id IS NOT NULL, coalesce(p.seconds, 0) / 60.0
+FROM lineup l
+JOIN soccer_match m ON m.id = l.match_id
+LEFT JOIN played p ON p.lineup_id = l.id
+WHERE l.match_id = :match_id
+"""
+
+# Only events of players in the lineup: they're the ones with a match row.
+_MATCH_COUNTS = """
+INSERT INTO player_match_event_count (player_id, match_id, type_name, count)
+SELECT e.player_id, e.match_id, e.type_name, count(*)
+FROM event e
+JOIN player_match_stats s ON s.player_id = e.player_id AND s.match_id = e.match_id
+WHERE e.match_id = :match_id
+GROUP BY e.player_id, e.match_id, e.type_name
+"""
+
+_SEASON_ROW = """
+INSERT INTO player_competition_season_stats (
+    player_id, competition_season_id, appearances, minutes_played
+)
+SELECT player_id, competition_season_id, count(*) FILTER (WHERE appeared),
+       sum(minutes_played)
+FROM player_match_stats
+WHERE player_id = :entity_id AND competition_season_id = :competition_season_id
+GROUP BY player_id, competition_season_id
+"""
+
+_SEASON_COUNTS = """
+INSERT INTO player_competition_season_event_count (
+    player_id, competition_season_id, type_name, count
+)
+SELECT s.player_id, s.competition_season_id, c.type_name, sum(c.count)
+FROM player_match_stats s
+JOIN player_match_event_count c
+  ON c.player_id = s.player_id AND c.match_id = s.match_id
+WHERE s.player_id = :entity_id AND s.competition_season_id = :competition_season_id
+GROUP BY s.player_id, s.competition_season_id, c.type_name
+"""
+
+_CAREER_ROW = """
+INSERT INTO player_career_stats (player_id, appearances, minutes_played)
+SELECT player_id, sum(appearances), sum(minutes_played)
+FROM player_competition_season_stats
+WHERE player_id = :entity_id
+GROUP BY player_id
+"""
+
+_CAREER_COUNTS = """
+INSERT INTO player_career_event_count (player_id, type_name, count)
+SELECT player_id, type_name, sum(count)
+FROM player_competition_season_event_count
+WHERE player_id = :entity_id
+GROUP BY player_id, type_name
+"""
+
+
+class PlayerStatsRepository:
+    """The player tables of the calculated layer (core.models.player_stats)."""
+
+    entity = "player"
+
+    def __init__(self, session: Session) -> None:
+        self.session = session
+
+    def stored_keys(self, match_id: uuid.UUID) -> set[Key]:
+        """(player, competition season) of the match's current stats rows."""
+        return self._keys(
+            "SELECT player_id, competition_season_id FROM player_match_stats"
+            " WHERE match_id = :match_id",
+            match_id,
+        )
+
+    def clean_keys(self, match_id: uuid.UUID) -> set[Key]:
+        """(player, competition season) of the match's clean lineup."""
+        return self._keys(
+            "SELECT l.player_id, m.competition_season_id FROM lineup l"
+            " JOIN soccer_match m ON m.id = l.match_id WHERE l.match_id = :match_id",
+            match_id,
+        )
+
+    def replace_match(self, match_id: uuid.UUID) -> None:
+        """Rebuild the match's rows from its clean lineup and events. Players
+        no longer in it lose theirs (counts cascade)."""
+        params = {"match_id": match_id}
+        self.session.execute(
+            text("DELETE FROM player_match_stats WHERE match_id = :match_id"), params
+        )
+        self.session.execute(text(_MATCH_ROWS), params)
+        self.session.execute(text(_MATCH_COUNTS), params)
+
+    def rollup(self, entity_id: uuid.UUID, competition_season_id: uuid.UUID) -> None:
+        """Re-sum the player's season row from their match rows. No match
+        rows left: no season row."""
+        params = {
+            "entity_id": entity_id,
+            "competition_season_id": competition_season_id,
+        }
+        self.session.execute(
+            text(
+                "DELETE FROM player_competition_season_stats WHERE player_id ="
+                " :entity_id AND competition_season_id = :competition_season_id"
+            ),
+            params,
+        )
+        self.session.execute(text(_SEASON_ROW), params)
+        self.session.execute(text(_SEASON_COUNTS), params)
+
+    def rollup_career(self, entity_id: uuid.UUID) -> None:
+        """Re-sum the player's career row from their season rows. No season
+        rows left: no career row."""
+        params = {"entity_id": entity_id}
+        self.session.execute(
+            text("DELETE FROM player_career_stats WHERE player_id = :entity_id"),
+            params,
+        )
+        self.session.execute(text(_CAREER_ROW), params)
+        self.session.execute(text(_CAREER_COUNTS), params)
+
+    def season_keys(self) -> set[Key]:
+        """(player, competition season) of every season row."""
+        rows = self.session.execute(
+            text(
+                "SELECT player_id, competition_season_id"
+                " FROM player_competition_season_stats"
+            )
+        ).tuples()
+        return set(rows)
+
+    def career_keys(self) -> set[uuid.UUID]:
+        """The player of every career row."""
+        return set(
+            self.session.execute(
+                text("SELECT player_id FROM player_career_stats")
+            ).scalars()
+        )
+
+    def _keys(self, sql: str, match_id: uuid.UUID) -> set[Key]:
+        rows = self.session.execute(text(sql), {"match_id": match_id}).tuples()
+        return {(entity_id, season_id) for entity_id, season_id in rows}
