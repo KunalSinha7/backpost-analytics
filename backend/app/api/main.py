@@ -11,6 +11,7 @@ from app.api.routes import (
     match,
     player,
     private,
+    team,
     users,
     utils,
 )
@@ -30,6 +31,7 @@ soccer_router.include_router(event.router)
 soccer_router.include_router(lineup.router)
 soccer_router.include_router(frame360.router)
 soccer_router.include_router(player.router)
+soccer_router.include_router(team.router)
 soccer_router.include_router(job.router)
 api_router.include_router(soccer_router)
 

@@ -37,6 +37,7 @@ from app.core.models.position import Position  # noqa
 from app.core.models.referee import Referee  # noqa
 from app.core.models.stadium import Stadium  # noqa
 from app.core.models.team import Team, TeamAlias  # noqa
+from app.core.models.team_stats import TeamMatchStats  # noqa
 from app.core.models.match_formation import MatchFormation, MatchFormationSlot  # noqa
 from app.core.models.shot_freeze_frame import ShotFreezeFrame  # noqa
 from app.core.models.job import JobError  # noqa

@@ -64,12 +64,14 @@ WHERE l.match_id = :match_id
 """
 
 # Only events of players in the lineup: they're the ones with a match row.
+# Penalty shootout events (period 5) aren't counted, as they aren't in goals or
+# minutes either.
 _MATCH_COUNTS = """
 INSERT INTO player_match_event_count (player_id, match_id, type_name, count)
 SELECT e.player_id, e.match_id, e.type_name, count(*)
 FROM event e
 JOIN player_match_stats s ON s.player_id = e.player_id AND s.match_id = e.match_id
-WHERE e.match_id = :match_id
+WHERE e.match_id = :match_id AND e.period <> 5
 GROUP BY e.player_id, e.match_id, e.type_name
 """
 

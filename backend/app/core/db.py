@@ -33,6 +33,7 @@ from app.core.models.referee import Referee  # noqa: F401
 from app.core.models.shot_freeze_frame import ShotFreezeFrame  # noqa: F401
 from app.core.models.stadium import Stadium  # noqa: F401
 from app.core.models.team import Team, TeamAlias  # noqa: F401
+from app.core.models.team_stats import TeamMatchStats  # noqa: F401
 from app.core.users import create_user
 
 engine = create_engine(str(settings.DATABASE_URL or settings.SQLALCHEMY_DATABASE_URI))

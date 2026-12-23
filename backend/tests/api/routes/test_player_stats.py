@@ -452,3 +452,49 @@ def test_same_day_matches_are_ordered_by_kick_off_unknown_last(
         str(ids[92041]),
         str(ids[92040]),
     ]
+
+
+@pytest.mark.parametrize("params", [{"skip": -1}, {"limit": 0}, {"limit": 201}])
+def test_the_match_index_rejects_bad_paging(
+    client: TestClient,
+    headers: dict[str, str],
+    seeded: dict[str, Any],
+    params: dict[str, int],
+) -> None:
+    player_id = seeded["players"][STARTER]
+    response = client.get(f"{BASE}/{player_id}/matches", headers=headers, params=params)
+    assert response.status_code == 422
+
+
+def test_shootout_kicks_are_listed_but_not_counted(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    """The match's event list keeps period 5 events; the counts leave them
+    out."""
+    player = (92050, "Penalty Taker")
+    with procrastinate_app.open():
+        match_id = store_and_transform(
+            db,
+            92050,
+            matches=match_payload(
+                92050, competition_id=92050, season_id=92050, home=HOME, away=AWAY
+            ),
+            events=events_payload(
+                event_payload(
+                    1, type_name="Shot", team=HOME, player=player, minute=100, period=3
+                ),
+                event_payload(2, type_name="Half End", team=HOME, minute=120, period=4),
+                event_payload(
+                    3, type_name="Shot", team=HOME, player=player, minute=121, period=5
+                ),
+            ),
+            lineups=lineups_payload((HOME, [lineup_player(*player)])),
+        )
+        run_stats_jobs(db)
+    player_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92050)).one()
+    body = _get(client, headers, f"/{player_id}/matches/{match_id}")
+    assert [(e["type_name"], e["period"]) for e in body["events"]] == [
+        ("Shot", 3),
+        ("Shot", 5),
+    ]
+    assert body["stats"] == [{"type_name": "Shot", "count": 1, "per_90": 0.75}]
