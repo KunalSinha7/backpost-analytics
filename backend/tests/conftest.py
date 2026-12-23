@@ -32,6 +32,11 @@ from app.core.models.referee import Referee
 from app.core.models.shot_freeze_frame import ShotFreezeFrame
 from app.core.models.stadium import Stadium
 from app.core.models.team import Team, TeamAlias
+from app.core.models.team_stats import (
+    TeamCareerStats,
+    TeamCompetitionSeasonStats,
+    TeamMatchStats,
+)
 from app.core.security import get_password_hash, verify_password
 from app.main import app
 from tests.utils.user import authentication_token_from_email
@@ -74,6 +79,9 @@ def _wipe_soccer_data(session: Session) -> None:
         PlayerCareerStats,
         PlayerCompetitionSeasonStats,
         PlayerMatchStats,
+        TeamCareerStats,
+        TeamCompetitionSeasonStats,
+        TeamMatchStats,
     ):
         session.execute(delete(table))
     # match_formation_slot/shot_freeze_frame reference event (directly or via

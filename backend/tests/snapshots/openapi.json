@@ -1681,6 +1681,443 @@
         "title": "Status",
         "type": "string"
       },
+      "TeamCompetitionSeasonStatsPublic": {
+        "properties": {
+          "competition_name": {
+            "title": "Competition Name",
+            "type": "string"
+          },
+          "competition_season_id": {
+            "format": "uuid",
+            "title": "Competition Season Id",
+            "type": "string"
+          },
+          "draws": {
+            "title": "Draws",
+            "type": "integer"
+          },
+          "goals_against": {
+            "title": "Goals Against",
+            "type": "integer"
+          },
+          "goals_against_per_match": {
+            "title": "Goals Against Per Match",
+            "type": "number"
+          },
+          "goals_for": {
+            "title": "Goals For",
+            "type": "integer"
+          },
+          "goals_for_per_match": {
+            "title": "Goals For Per Match",
+            "type": "number"
+          },
+          "losses": {
+            "title": "Losses",
+            "type": "integer"
+          },
+          "matches_played": {
+            "title": "Matches Played",
+            "type": "integer"
+          },
+          "season_name": {
+            "title": "Season Name",
+            "type": "string"
+          },
+          "stats": {
+            "items": {
+              "$ref": "#/components/schemas/TeamStatTotal"
+            },
+            "title": "Stats",
+            "type": "array"
+          },
+          "wins": {
+            "title": "Wins",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "matches_played",
+          "wins",
+          "draws",
+          "losses",
+          "goals_for",
+          "goals_against",
+          "goals_for_per_match",
+          "goals_against_per_match",
+          "stats",
+          "competition_season_id",
+          "competition_name",
+          "season_name"
+        ],
+        "title": "TeamCompetitionSeasonStatsPublic",
+        "type": "object"
+      },
+      "TeamMatchPublic": {
+        "description": "One team's event counts in one match, most frequent first.",
+        "properties": {
+          "competition_name": {
+            "title": "Competition Name",
+            "type": "string"
+          },
+          "competition_season_id": {
+            "format": "uuid",
+            "title": "Competition Season Id",
+            "type": "string"
+          },
+          "goals_against": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goals Against"
+          },
+          "goals_for": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goals For"
+          },
+          "is_home": {
+            "title": "Is Home",
+            "type": "boolean"
+          },
+          "match_date": {
+            "title": "Match Date",
+            "type": "string"
+          },
+          "match_id": {
+            "format": "uuid",
+            "title": "Match Id",
+            "type": "string"
+          },
+          "opponent_id": {
+            "format": "uuid",
+            "title": "Opponent Id",
+            "type": "string"
+          },
+          "opponent_name": {
+            "title": "Opponent Name",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "season_name": {
+            "title": "Season Name",
+            "type": "string"
+          },
+          "stats": {
+            "items": {
+              "$ref": "#/components/schemas/TeamStatLine"
+            },
+            "title": "Stats",
+            "type": "array"
+          },
+          "team_id": {
+            "format": "uuid",
+            "title": "Team Id",
+            "type": "string"
+          },
+          "team_name": {
+            "title": "Team Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "match_id",
+          "match_date",
+          "competition_season_id",
+          "competition_name",
+          "season_name",
+          "team_id",
+          "team_name",
+          "opponent_id",
+          "opponent_name",
+          "is_home",
+          "goals_for",
+          "goals_against",
+          "result",
+          "stats"
+        ],
+        "title": "TeamMatchPublic",
+        "type": "object"
+      },
+      "TeamMatchSummary": {
+        "description": "A match from one team's side.",
+        "properties": {
+          "competition_name": {
+            "title": "Competition Name",
+            "type": "string"
+          },
+          "competition_season_id": {
+            "format": "uuid",
+            "title": "Competition Season Id",
+            "type": "string"
+          },
+          "goals_against": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goals Against"
+          },
+          "goals_for": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goals For"
+          },
+          "is_home": {
+            "title": "Is Home",
+            "type": "boolean"
+          },
+          "match_date": {
+            "title": "Match Date",
+            "type": "string"
+          },
+          "match_id": {
+            "format": "uuid",
+            "title": "Match Id",
+            "type": "string"
+          },
+          "opponent_id": {
+            "format": "uuid",
+            "title": "Opponent Id",
+            "type": "string"
+          },
+          "opponent_name": {
+            "title": "Opponent Name",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "season_name": {
+            "title": "Season Name",
+            "type": "string"
+          },
+          "team_id": {
+            "format": "uuid",
+            "title": "Team Id",
+            "type": "string"
+          },
+          "team_name": {
+            "title": "Team Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "match_id",
+          "match_date",
+          "competition_season_id",
+          "competition_name",
+          "season_name",
+          "team_id",
+          "team_name",
+          "opponent_id",
+          "opponent_name",
+          "is_home",
+          "goals_for",
+          "goals_against",
+          "result"
+        ],
+        "title": "TeamMatchSummary",
+        "type": "object"
+      },
+      "TeamMatchesPublic": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/TeamMatchSummary"
+            },
+            "title": "Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "data",
+          "count"
+        ],
+        "title": "TeamMatchesPublic",
+        "type": "object"
+      },
+      "TeamStatLine": {
+        "description": "One event type in one match.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "type_name": {
+            "title": "Type Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type_name",
+          "count"
+        ],
+        "title": "TeamStatLine",
+        "type": "object"
+      },
+      "TeamStatTotal": {
+        "description": "One event type over a season or a career.",
+        "properties": {
+          "per_match": {
+            "title": "Per Match",
+            "type": "number"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "type_name": {
+            "title": "Type Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type_name",
+          "total",
+          "per_match"
+        ],
+        "title": "TeamStatTotal",
+        "type": "object"
+      },
+      "TeamStatsPublic": {
+        "description": "A team's stats per competition season (newest first) and career.",
+        "properties": {
+          "career": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeamStatsTotals"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seasons": {
+            "items": {
+              "$ref": "#/components/schemas/TeamCompetitionSeasonStatsPublic"
+            },
+            "title": "Seasons",
+            "type": "array"
+          },
+          "team_id": {
+            "format": "uuid",
+            "title": "Team Id",
+            "type": "string"
+          },
+          "team_name": {
+            "title": "Team Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "team_id",
+          "team_name",
+          "seasons",
+          "career"
+        ],
+        "title": "TeamStatsPublic",
+        "type": "object"
+      },
+      "TeamStatsTotals": {
+        "properties": {
+          "draws": {
+            "title": "Draws",
+            "type": "integer"
+          },
+          "goals_against": {
+            "title": "Goals Against",
+            "type": "integer"
+          },
+          "goals_against_per_match": {
+            "title": "Goals Against Per Match",
+            "type": "number"
+          },
+          "goals_for": {
+            "title": "Goals For",
+            "type": "integer"
+          },
+          "goals_for_per_match": {
+            "title": "Goals For Per Match",
+            "type": "number"
+          },
+          "losses": {
+            "title": "Losses",
+            "type": "integer"
+          },
+          "matches_played": {
+            "title": "Matches Played",
+            "type": "integer"
+          },
+          "stats": {
+            "items": {
+              "$ref": "#/components/schemas/TeamStatTotal"
+            },
+            "title": "Stats",
+            "type": "array"
+          },
+          "wins": {
+            "title": "Wins",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "matches_played",
+          "wins",
+          "draws",
+          "losses",
+          "goals_for",
+          "goals_against",
+          "goals_for_per_match",
+          "goals_against_per_match",
+          "stats"
+        ],
+        "title": "TeamStatsTotals",
+        "type": "object"
+      },
       "Token": {
         "properties": {
           "access_token": {
@@ -3237,6 +3674,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "minimum": 0,
               "title": "Skip",
               "type": "integer"
             }
@@ -3247,6 +3685,8 @@
             "required": false,
             "schema": {
               "default": 100,
+              "maximum": 200,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }
@@ -3388,6 +3828,203 @@
           }
         ],
         "summary": "Read Player Season Stats",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/teams/{team_id}/matches": {
+      "get": {
+        "description": "The matches a team played, newest first. Use\n`/teams/{team_id}/matches/{match_id}` for its event counts in one.",
+        "operationId": "readTeamMatches",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "competition_season_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Competition Season Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "skip",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Skip",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMatchesPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Team Matches",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/teams/{team_id}/matches/{match_id}": {
+      "get": {
+        "description": "One team in one match: match context, goals, result, and its event\ncounts by type. 404 until the match's stats job has run.",
+        "operationId": "readTeamMatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Team Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Match Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMatchPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Team Match",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/teams/{team_id}/stats": {
+      "get": {
+        "description": "A team's stats per competition season, newest first, and over all its\nmatches: matches played, wins, draws, losses, goals for and against\n(penalty shootouts excluded), and each event type's total and per-match.\nRead from the rows the stats jobs keep current; `career` is null until\nthey've run for the team.",
+        "operationId": "readTeamSeasonStats",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Team Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamStatsPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Team Season Stats",
         "tags": [
           "soccer"
         ]

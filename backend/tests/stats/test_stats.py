@@ -1,5 +1,5 @@
-"""The calculated layer (#131): per-match player rows, and the season and
-career rollups that propagate a match's changes.
+"""The calculated layer (#131, #132): per-match player and team rows, and the
+season and career rollups that propagate a match's changes.
 
 Match, player, team and competition ids 94001-94999 are reserved for this file.
 """
@@ -23,11 +23,18 @@ from app.core.models.player_stats import (
     PlayerCompetitionSeasonStats,
     PlayerMatchStats,
 )
+from app.core.models.team import Team
+from app.core.models.team_stats import (
+    TeamCareerStats,
+    TeamCompetitionSeasonStats,
+    TeamMatchStats,
+)
 from app.core.queue import procrastinate_app
 from app.core.services.job import JobService
 from app.stats.services.stats import StatsService
 from app.stats.tasks import rollup, rollup_career, stats, stats_all
 from app.transform.tasks import transform, transform_all
+from tests.utils.soccer import create_team
 from tests.utils.stats import run_stats_jobs
 from tests.utils.statsbomb_raw import (
     event_payload,
@@ -47,7 +54,7 @@ FINAL = {"minute": 92, "second": 30}
 
 SUB_ON = {"start_reason": "Substitution - On"}
 
-STATS_TABLES = [
+PLAYER_TABLES = [
     "player_match_stats",
     "player_match_event_count",
     "player_competition_season_stats",
@@ -55,6 +62,8 @@ STATS_TABLES = [
     "player_career_stats",
     "player_career_event_count",
 ]
+TEAM_TABLES = [table.replace("player", "team") for table in PLAYER_TABLES]
+STATS_TABLES = PLAYER_TABLES + TEAM_TABLES
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -89,17 +98,21 @@ def _store_match(
     competition_id: int = 94001,
     season_id: int = 94001,
     final: bool = True,
+    home: tuple[int, str] = HOME,
+    away: tuple[int, str] = AWAY,
     **match_fields: Any,
 ) -> uuid.UUID:
     """Store a match's raw rows and transform it, which enqueues its stats
-    job. `events` get indexes in order; a final whistle at 92:30 is added
-    unless `final` is False."""
+    job. `events` get indexes in order, and are the home team's unless they
+    say otherwise; a final whistle at 92:30 is added unless `final` is
+    False."""
     indexed = [
-        event_payload(i + 1, team=HOME, **event) for i, event in enumerate(events)
+        event_payload(i + 1, **{"team": home, **event})
+        for i, event in enumerate(events)
     ]
     if final:
         indexed.append(
-            event_payload(len(events) + 1, type_name="Half End", team=HOME, **FINAL)
+            event_payload(len(events) + 1, type_name="Half End", team=home, **FINAL)
         )
     return store_and_transform(
         db,
@@ -108,12 +121,12 @@ def _store_match(
             match_id,
             competition_id=competition_id,
             season_id=season_id,
-            home=HOME,
-            away=AWAY,
+            home=home,
+            away=away,
             **match_fields,
         ),
         events=events_payload(*indexed),
-        lineups=lineups_payload((HOME, lineup)),
+        lineups=lineups_payload((home, lineup)),
     )
 
 
@@ -123,6 +136,14 @@ def _passes(player: tuple[int, str], n: int) -> list[dict[str, Any]]:
 
 def _player_id(db: Session, player: tuple[int, str]) -> uuid.UUID:
     return db.exec(select(Player.id).where(Player.statsbomb_id == player[0])).one()
+
+
+def _team(n: int) -> tuple[int, str]:
+    return (94900 + n, f"Stats Team {n}")
+
+
+def _team_id(db: Session, team: tuple[int, str]) -> uuid.UUID:
+    return db.exec(select(Team.id).where(Team.external_id == str(team[0]))).one()
 
 
 def _competition_season_id(db: Session, competition_id: int) -> uuid.UUID:
@@ -145,6 +166,9 @@ def _match_counts(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, dict]:
     for player_id, type_name, count in rows:
         counts.setdefault(player_id, {})[type_name] = count
     return counts
+
+
+_TEAM_TOTALS = "matches_played, wins, draws, losses, goals_for, goals_against"
 
 
 def _assert_sums(db: Session) -> None:
@@ -176,6 +200,34 @@ def _assert_sums(db: Session) -> None:
             "SELECT player_id, type_name, sum(count)"
             " FROM player_competition_season_event_count GROUP BY 1, 2",
         ),
+        "team season rows": (
+            f"SELECT team_id, competition_season_id, {_TEAM_TOTALS}"
+            " FROM team_competition_season_stats",
+            "SELECT team_id, competition_season_id, count(*),"
+            " count(*) FILTER (WHERE result = 'W'),"
+            " count(*) FILTER (WHERE result = 'D'),"
+            " count(*) FILTER (WHERE result = 'L'),"
+            " coalesce(sum(goals_for), 0), coalesce(sum(goals_against), 0)"
+            " FROM team_match_stats GROUP BY 1, 2",
+        ),
+        "team season counts": (
+            "SELECT team_id, competition_season_id, type_name, count"
+            " FROM team_competition_season_event_count",
+            "SELECT s.team_id, s.competition_season_id, c.type_name, sum(c.count)"
+            " FROM team_match_stats s JOIN team_match_event_count c"
+            " USING (team_id, match_id) GROUP BY 1, 2, 3",
+        ),
+        "team career rows": (
+            f"SELECT team_id, {_TEAM_TOTALS} FROM team_career_stats",
+            "SELECT team_id, sum(matches_played), sum(wins), sum(draws),"
+            " sum(losses), sum(goals_for), sum(goals_against)"
+            " FROM team_competition_season_stats GROUP BY 1",
+        ),
+        "team career counts": (
+            "SELECT team_id, type_name, count FROM team_career_event_count",
+            "SELECT team_id, type_name, sum(count)"
+            " FROM team_competition_season_event_count GROUP BY 1, 2",
+        ),
     }
     for name, (stored, expected) in checks.items():
         assert set(db.execute(text(stored)).tuples()) == set(
@@ -191,13 +243,18 @@ def _snapshot(db: Session) -> dict[str, set[tuple[Any, ...]]]:
     }
 
 
-def _rows(db: Session, player_ids: set[uuid.UUID]) -> dict[str, set[tuple[Any, ...]]]:
-    """Stats rows of these players, without xmin, floats rounded."""
+def _rows(
+    db: Session, player_ids: set[uuid.UUID], team_ids: set[uuid.UUID]
+) -> dict[str, set[tuple[Any, ...]]]:
+    """Stats rows of these players and teams, without xmin, floats rounded."""
     result = {}
     for table in STATS_TABLES:
+        key, ids = (
+            ("player_id", player_ids) if "player" in table else ("team_id", team_ids)
+        )
         rows = db.execute(
-            text(f"SELECT * FROM {table} WHERE player_id = ANY(:ids)"),
-            {"ids": list(player_ids)},
+            text(f"SELECT * FROM {table} WHERE {key} = ANY(:ids)"),
+            {"ids": list(ids)},
         ).tuples()
         result[table] = {
             tuple(round(v, 6) if isinstance(v, float) else v for v in row)
@@ -315,8 +372,42 @@ def test_a_penalty_shootout_is_not_playing_time(db: Session) -> None:
         {"m": match_id},
     ).scalars()
     assert list(stints) == [7200]
-    # Shootout kicks still count as events.
-    assert _match_counts(db, match_id)[_player_id(db, player)]["Shot"] == 3
+
+
+def test_shootout_events_are_not_counted_for_players(db: Session) -> None:
+    """Penalty shootout kicks (period 5) are left out of the counts, at every
+    level, as they are out of minutes and goals."""
+    player = _player(8)
+    match_id = _store_match(
+        db,
+        94008,
+        [lineup_player(*player)],
+        [
+            {"player": player, "type_name": "Shot", "minute": 100, "period": 3},
+            {"type_name": "Half End", "minute": 120, "period": 4},
+            *(
+                {"player": player, "type_name": "Shot", "minute": m, "period": 5}
+                for m in (121, 125)
+            ),
+        ],
+        competition_id=94008,
+        final=False,
+    )
+    run_stats_jobs(db)
+    player_id = _player_id(db, player)
+    assert _match_counts(db, match_id)[player_id] == {"Shot": 1}
+    for table in (
+        "player_competition_season_event_count",
+        "player_career_event_count",
+    ):
+        shots = db.execute(
+            text(
+                f"SELECT count FROM {table} WHERE player_id = :p AND type_name = 'Shot'"
+            ),
+            {"p": player_id},
+        ).scalar_one()
+        assert shots == 1, table
+    _assert_sums(db)
 
 
 def test_a_stint_ending_inside_the_shootout_is_cut_at_extra_time(
@@ -391,9 +482,10 @@ def test_a_new_match_rewrites_only_the_rows_it_affects(db: Session) -> None:
         db, 94023, [lineup_player(*a), lineup_player(*new_player)], _passes(a, 4)
     )
     ran = run_stats_jobs(db)
+    # Two players and the match's two teams.
     assert ran.count("stats") == 1
-    assert ran.count("rollup") == 2
-    assert ran.count("rollup_career") == 2
+    assert ran.count("rollup") == 4
+    assert ran.count("rollup_career") == 4
     after = _snapshot(db)
 
     ids = {p: _player_id(db, p) for p in (a, b, c, new_player)}
@@ -422,8 +514,14 @@ def test_a_new_match_rewrites_only_the_rows_it_affects(db: Session) -> None:
         ids[a],
         ids[new_player],
     }
+    # Team rows: the match's two teams in this competition season only.
+    teams = {_team_id(db, HOME), _team_id(db, AWAY)}
+    assert {row[:2] for row in changed("team_competition_season_stats")} == {
+        (team, season_1) for team in teams
+    }
+    assert {row[0] for row in changed("team_career_stats")} == teams
     # b and c have no rows that were written or removed, in any table.
-    for table in STATS_TABLES:
+    for table in PLAYER_TABLES:
         assert {row[1] for row in after[table] ^ before[table]}.isdisjoint(
             {ids[b], ids[c]}
         ), table
@@ -481,7 +579,7 @@ def test_rollups_with_nothing_left_delete_their_rows(db: Session) -> None:
         )
     ).all()
     assert db.get(PlayerCareerStats, sub_id) is None
-    for table in STATS_TABLES:
+    for table in PLAYER_TABLES:
         assert not db.execute(
             text(f"SELECT 1 FROM {table} WHERE player_id = :p"), {"p": sub_id}
         ).first(), table
@@ -492,7 +590,7 @@ def test_a_match_moved_to_another_competition_season_rolls_up_both(
     db: Session,
 ) -> None:
     player = _player(50)
-    _store_match(db, 94050, [lineup_player(*player)], _passes(player, 3))
+    match_id = _store_match(db, 94050, [lineup_player(*player)], _passes(player, 3))
     run_stats_jobs(db)
     player_id = _player_id(db, player)
     old_season = _competition_season_id(db, 94001)
@@ -501,7 +599,8 @@ def test_a_match_moved_to_another_competition_season_rolls_up_both(
         db, 94050, [lineup_player(*player)], _passes(player, 3), competition_id=94050
     )
     ran = run_stats_jobs(db)
-    assert ran.count("rollup") == 2
+    # The player and both teams, in the season left and the one joined.
+    assert ran.count("rollup") == 6
     new_season = _competition_season_id(db, 94050)
     db.expire_all()
     seasons = db.exec(
@@ -511,6 +610,12 @@ def test_a_match_moved_to_another_competition_season_rolls_up_both(
     ).all()
     assert old_season not in seasons
     assert new_season in seasons
+    team_rows = db.exec(
+        select(TeamMatchStats.competition_season_id).where(
+            TeamMatchStats.match_id == match_id
+        )
+    ).all()
+    assert team_rows == [new_season, new_season]
     _assert_sums(db)
 
 
@@ -525,72 +630,397 @@ def test_an_unknown_entity_is_rejected() -> None:
         rollup_career("referee", str(uuid.uuid4()))
 
 
+# ── Teams (#132) ──────────────────────────────────────────────────────────
+
+
+def _team_counts(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, dict]:
+    rows = db.execute(
+        text(
+            "SELECT team_id, type_name, count FROM team_match_event_count"
+            " WHERE match_id = :m"
+        ),
+        {"m": match_id},
+    ).all()
+    counts: dict[uuid.UUID, dict] = {}
+    for team_id, type_name, count in rows:
+        counts.setdefault(team_id, {})[type_name] = count
+    return counts
+
+
+def _team_rows(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, tuple]:
+    return {
+        row.team_id: (
+            row.opponent_id,
+            row.is_home,
+            row.goals_for,
+            row.goals_against,
+            row.result,
+        )
+        for row in db.exec(
+            select(TeamMatchStats).where(TeamMatchStats.match_id == match_id)
+        ).all()
+    }
+
+
+def test_team_match_rows_from_both_sides(db: Session) -> None:
+    """Goals from the score, events by team: the away side's too, and those
+    of players who aren't in a lineup."""
+    home, away = _team(100), _team(101)
+    player = _player(100)
+    match_id = _store_match(
+        db,
+        94100,
+        [lineup_player(*player)],
+        [
+            *_passes(player, 2),
+            {"type_name": "Pass", "team": home, "player": (94199, "No Lineup")},
+            {"type_name": "Shot", "team": away},
+            {"type_name": "Clearance", "team": away},
+            {"type_name": "Clearance", "team": away},
+        ],
+        home=home,
+        away=away,
+        home_score=1,
+        away_score=3,
+    )
+    run_stats_jobs(db)
+    home_id, away_id = _team_id(db, home), _team_id(db, away)
+    assert _team_rows(db, match_id) == {
+        home_id: (away_id, True, 1, 3, "L"),
+        away_id: (home_id, False, 3, 1, "W"),
+    }
+    assert _team_counts(db, match_id) == {
+        # The final whistle is the home team's.
+        home_id: {"Pass": 3, "Half End": 1},
+        away_id: {"Shot": 1, "Clearance": 2},
+    }
+    row = db.get(TeamMatchStats, (home_id, match_id))
+    assert row is not None
+    assert row.competition_season_id == _competition_season_id(db, 94001)
+    _assert_sums(db)
+
+
+def test_a_shootout_does_not_add_goals(db: Session) -> None:
+    """StatsBomb's score leaves out shootout goals: a 1-1 decided on
+    penalties is a draw, whatever the period 5 shots. Shootout kicks aren't
+    counted as events either, at any level."""
+    home, away = _team(102), _team(103)
+    match_id = _store_match(
+        db,
+        94102,
+        [],
+        [
+            {"type_name": "Shot", "minute": 100, "period": 3},
+            {"type_name": "Half End", "minute": 120, "period": 4},
+            *(
+                {"type_name": "Shot", "minute": m, "period": 5, "team": t}
+                for m, t in ((121, home), (122, away), (123, home))
+            ),
+        ],
+        final=False,
+        home=home,
+        away=away,
+        home_score=1,
+        away_score=1,
+    )
+    run_stats_jobs(db)
+    home_id = _team_id(db, home)
+    assert _team_rows(db, match_id)[home_id][2:] == (1, 1, "D")
+    counts = _team_counts(db, match_id)
+    assert counts[home_id] == {"Shot": 1, "Half End": 1}
+    assert _team_id(db, away) not in counts
+    for table in ("team_competition_season_event_count", "team_career_event_count"):
+        shots = db.execute(
+            text(
+                f"SELECT count FROM {table} WHERE team_id = :t AND type_name = 'Shot'"
+            ),
+            {"t": home_id},
+        ).scalar_one()
+        assert shots == 1, table
+
+
+def test_a_match_without_a_score_has_no_result(db: Session) -> None:
+    """It counts as played, with no goals and no result."""
+    home, away = _team(104), _team(107)
+    match_id = _store_match(
+        db,
+        94104,
+        [],
+        [],
+        competition_id=94104,
+        home=home,
+        away=away,
+        home_score=None,
+        away_score=None,
+    )
+    run_stats_jobs(db)
+    home_id = _team_id(db, home)
+    assert _team_rows(db, match_id)[home_id][2:] == (None, None, None)
+    season = db.get(
+        TeamCompetitionSeasonStats, (home_id, _competition_season_id(db, 94104))
+    )
+    assert season is not None
+    assert (
+        season.matches_played,
+        season.wins,
+        season.draws,
+        season.losses,
+        season.goals_for,
+        season.goals_against,
+    ) == (1, 0, 0, 0, 0, 0)
+    _assert_sums(db)
+
+
+def test_a_match_with_one_team_on_both_sides_gets_one_row(db: Session) -> None:
+    """Bad source data must not fail the stats job on the primary key."""
+    team = _team(108)
+    match_id = _store_match(
+        db, 94108, [], [{"type_name": "Shot"}], home=team, away=team
+    )
+    ran = run_stats_jobs(db)
+    assert ran.count("rollup_career") == 1
+    team_id = _team_id(db, team)
+    assert _team_rows(db, match_id) == {team_id: (team_id, True, 2, 1, "W")}
+    assert _team_counts(db, match_id) == {team_id: {"Shot": 1, "Half End": 1}}
+    _assert_sums(db)
+
+
+def test_team_season_and_career_rows_are_sums_of_the_rows_below(
+    db: Session,
+) -> None:
+    team, rival = _team(105), _team(106)
+    for match_id, competition_id, scores, as_home in (
+        (94105, 94105, (2, 0), True),
+        (94106, 94105, (1, 1), False),
+        (94107, 94106, (3, 1), False),
+    ):
+        _store_match(
+            db,
+            match_id,
+            [],
+            [{"type_name": "Shot", "team": team}] * (match_id - 94104),
+            competition_id=competition_id,
+            home=team if as_home else rival,
+            away=rival if as_home else team,
+            home_score=scores[0],
+            away_score=scores[1],
+        )
+    run_stats_jobs(db)
+    team_id = _team_id(db, team)
+    seasons = {
+        row.competition_season_id: (
+            row.matches_played,
+            row.wins,
+            row.draws,
+            row.losses,
+            row.goals_for,
+            row.goals_against,
+        )
+        for row in db.exec(
+            select(TeamCompetitionSeasonStats).where(
+                TeamCompetitionSeasonStats.team_id == team_id
+            )
+        ).all()
+    }
+    league, cup = (_competition_season_id(db, c) for c in (94105, 94106))
+    # Away in 94107: the 3-1 home win is a loss.
+    assert seasons == {league: (2, 1, 1, 0, 3, 1), cup: (1, 0, 0, 1, 1, 3)}
+    career = db.get(TeamCareerStats, team_id)
+    assert career is not None
+    assert (
+        career.matches_played,
+        career.wins,
+        career.draws,
+        career.losses,
+        career.goals_for,
+        career.goals_against,
+    ) == (3, 1, 1, 1, 4, 4)
+    career_shots = db.execute(
+        text(
+            "SELECT count FROM team_career_event_count"
+            " WHERE team_id = :t AND type_name = 'Shot'"
+        ),
+        {"t": team_id},
+    ).scalar_one()
+    assert career_shots == 1 + 2 + 3
+    _assert_sums(db)
+
+
+def test_a_new_match_rewrites_only_its_two_teams_rows(db: Session) -> None:
+    a, b, c, d, e = (_team(n) for n in range(110, 115))
+    _store_match(db, 94110, [], [], home=a, away=b)
+    _store_match(db, 94111, [], [], home=c, away=d)
+    # a and e in another competition season.
+    _store_match(db, 94112, [], [], home=a, away=e, competition_id=94111)
+    run_stats_jobs(db)
+    before = _snapshot(db)
+
+    new_match = _store_match(
+        db, 94113, [], [{"type_name": "Shot", "team": e}], home=e, away=a
+    )
+    ran = run_stats_jobs(db)
+    assert ran.count("stats") == 1
+    assert ran.count("rollup") == 2
+    assert ran.count("rollup_career") == 2
+    after = _snapshot(db)
+
+    ids = {t: _team_id(db, t) for t in (a, b, c, d, e)}
+    season_1 = _competition_season_id(db, 94001)
+
+    def changed(table: str) -> set[tuple[Any, ...]]:
+        return {row[1:] for row in after[table] - before[table]}
+
+    assert {row[1] for row in changed("team_match_stats")} == {new_match}
+    assert {row[1] for row in changed("team_match_event_count")} == {new_match}
+    assert before["team_match_stats"] <= after["team_match_stats"]
+    assert {row[:2] for row in changed("team_competition_season_stats")} == {
+        (ids[a], season_1),
+        (ids[e], season_1),
+    }
+    assert {row[0] for row in changed("team_career_stats")} == {ids[a], ids[e]}
+    # b, c and d have no rows that were written or removed, in any table;
+    # nor does a's other competition season.
+    for table in TEAM_TABLES:
+        assert {row[1] for row in after[table] ^ before[table]}.isdisjoint(
+            {ids[b], ids[c], ids[d]}
+        ), table
+    other_season = _competition_season_id(db, 94111)
+    assert not {
+        row
+        for row in after["team_competition_season_stats"]
+        ^ before["team_competition_season_stats"]
+        if row[2] == other_season
+    }
+    _assert_sums(db)
+
+
+def test_a_corrected_team_moves_the_match_to_the_new_team(db: Session) -> None:
+    """The source fixes a match's away team. The wrong team loses its match
+    row, and with nothing left below them its season and career rows; the
+    right team gets them."""
+    home, wrong, right = _team(120), _team(121), _team(122)
+    events: list[dict[str, Any]] = [{"type_name": "Shot", "team": wrong}]
+    match_id = _store_match(db, 94120, [], events, home=home, away=wrong)
+    run_stats_jobs(db)
+    wrong_id = _team_id(db, wrong)
+    assert db.get(TeamCareerStats, wrong_id) is not None
+
+    _store_match(
+        db, 94120, [], [{"type_name": "Shot", "team": right}], home=home, away=right
+    )
+    ran = run_stats_jobs(db)
+    # home, wrong and right in the match's competition season.
+    assert ran.count("rollup") == 3
+    db.expire_all()
+    right_id, home_id = _team_id(db, right), _team_id(db, home)
+    assert set(_team_rows(db, match_id)) == {home_id, right_id}
+    assert _team_rows(db, match_id)[home_id][0] == right_id
+    assert _team_counts(db, match_id)[right_id] == {"Shot": 1}
+    for table in TEAM_TABLES:
+        assert not db.execute(
+            text(f"SELECT 1 FROM {table} WHERE team_id = :t"), {"t": wrong_id}
+        ).first(), table
+    career = db.get(TeamCareerStats, right_id)
+    assert career is not None
+    assert career.matches_played == 1
+    _assert_sums(db)
+
+
 # ── Full rebuild ────────────────────────────────────────────────────────────
 
 
-def _rebuild_fixture(db: Session) -> tuple[set[uuid.UUID], list[int]]:
-    """Matches built incrementally, with corrections: a player removed, a
-    match moved. Returns the players and the match ids."""
+def _rebuild_fixture(
+    db: Session,
+) -> tuple[set[uuid.UUID], set[uuid.UUID], list[int]]:
+    """Matches of their own teams, built incrementally, with corrections: a
+    player removed, a match moved, a team replaced. Returns the players, the
+    teams and the match ids."""
     players = [_player(n) for n in range(60, 64)]
     p0, p1, p2, p3 = players
-    _store_match(db, 94060, [lineup_player(*p) for p in players], _passes(p0, 3))
+    home, away, corrected_away = _team(60), _team(61), _team(62)
+    teams = {"home": home, "away": away}
+    _store_match(
+        db, 94060, [lineup_player(*p) for p in players], _passes(p0, 3), **teams
+    )
     _store_match(
         db,
         94061,
         [lineup_player(*p0), lineup_player(*p1, positions=[])],
-        [*_passes(p0, 2), {"player": p1, "type_name": "Bad Behaviour"}],
+        [
+            *_passes(p0, 2),
+            {"player": p1, "type_name": "Bad Behaviour"},
+            {"team": away, "type_name": "Clearance"},
+        ],
         competition_id=94060,
+        **teams,
     )
     run_stats_jobs(db)
-    _store_match(db, 94060, [lineup_player(*p) for p in (p0, p1, p2)], _passes(p2, 1))
+    _store_match(
+        db,
+        94060,
+        [lineup_player(*p) for p in (p0, p1, p2)],
+        [*_passes(p2, 1), {"team": corrected_away, "type_name": "Clearance"}],
+        home=home,
+        away=corrected_away,
+        home_score=0,
+        away_score=0,
+    )
     _store_match(
         db,
         94061,
         [lineup_player(*p0), lineup_player(*p1, positions=[])],
         _passes(p0, 2),
         competition_id=94061,
+        **teams,
     )
-    _store_match(db, 94062, [lineup_player(*p3)], _passes(p3, 1))
+    _store_match(db, 94062, [lineup_player(*p3)], _passes(p3, 1), **teams)
     run_stats_jobs(db)
-    return {_player_id(db, p) for p in players}, [94060, 94061, 94062]
+    return (
+        {_player_id(db, p) for p in players},
+        {_team_id(db, t) for t in (home, away, corrected_away)},
+        [94060, 94061, 94062],
+    )
 
 
-def _delete_rows(db: Session, player_ids: set[uuid.UUID]) -> None:
-    """These players' stats rows only; event counts cascade."""
-    for table in (
-        "player_career_stats",
-        "player_competition_season_stats",
-        "player_match_stats",
-    ):
-        db.execute(
-            text(f"DELETE FROM {table} WHERE player_id = ANY(:ids)"),
-            {"ids": list(player_ids)},
-        )
+def _delete_rows(
+    db: Session, player_ids: set[uuid.UUID], team_ids: set[uuid.UUID]
+) -> None:
+    """These players' and teams' stats rows only; event counts cascade."""
+    for entity, ids in (("player", player_ids), ("team", team_ids)):
+        for level in ("career", "competition_season", "match"):
+            db.execute(
+                text(
+                    f"DELETE FROM {entity}_{level}_stats WHERE {entity}_id = ANY(:ids)"
+                ),
+                {"ids": list(ids)},
+            )
     db.commit()
 
 
 def test_a_full_rebuild_produces_the_same_tables_as_the_incremental_path(
     db: Session,
 ) -> None:
-    player_ids, _ = _rebuild_fixture(db)
-    incremental = _rows(db, player_ids)
+    player_ids, team_ids, _ = _rebuild_fixture(db)
+    incremental = _rows(db, player_ids, team_ids)
     assert incremental["player_match_stats"]
+    assert incremental["team_match_stats"]
+    assert incremental["team_career_event_count"]
 
-    _delete_rows(db, player_ids)
+    _delete_rows(db, player_ids, team_ids)
     match_count = db.execute(text("SELECT count(*) FROM soccer_match")).scalar_one()
     assert stats_all()["stats"] == match_count
     run_stats_jobs(db)
 
-    assert _rows(db, player_ids) == incremental
+    assert _rows(db, player_ids, team_ids) == incremental
     _assert_sums(db)
 
 
 def test_transform_all_then_stats_produces_the_same_tables(db: Session) -> None:
     """The whole chain again from the raw layer: transform_all, the
     transforms, then the stats jobs they enqueue."""
-    player_ids, match_ids = _rebuild_fixture(db)
-    incremental = _rows(db, player_ids)
-    _delete_rows(db, player_ids)
+    player_ids, team_ids, match_ids = _rebuild_fixture(db)
+    incremental = _rows(db, player_ids, team_ids)
+    _delete_rows(db, player_ids, team_ids)
 
     transform_all()
     ours = {f"transform:match:statsbomb:{m}" for m in match_ids}
@@ -608,7 +1038,7 @@ def test_transform_all_then_stats_produces_the_same_tables(db: Session) -> None:
             transform(**job.args)
     run_stats_jobs(db)
 
-    assert _rows(db, player_ids) == incremental
+    assert _rows(db, player_ids, team_ids) == incremental
     _assert_sums(db)
 
 
@@ -645,15 +1075,46 @@ def test_stats_all_deletes_orphaned_season_and_career_rows(db: Session) -> None:
         params,
     )
     db.execute(text("INSERT INTO player_career_stats VALUES (:p, 3, 270)"), params)
+    team = create_team(db, "Orphan Team", 94975)
+    team_params = {"t": team.id, "cs": season_id}
+    db.execute(
+        text(
+            f"INSERT INTO team_competition_season_stats (team_id,"
+            f" competition_season_id, {_TEAM_TOTALS}) VALUES (:t, :cs, 3, 1, 1, 1, 4, 4)"
+        ),
+        team_params,
+    )
+    db.execute(
+        text(
+            "INSERT INTO team_competition_season_event_count"
+            " VALUES (:t, :cs, 'Pass', 900)"
+        ),
+        team_params,
+    )
+    db.execute(
+        text(
+            f"INSERT INTO team_career_stats (team_id, {_TEAM_TOTALS})"
+            " VALUES (:t, 3, 1, 1, 1, 4, 4)"
+        ),
+        team_params,
+    )
+    db.execute(
+        text("INSERT INTO team_career_event_count VALUES (:t, 'Pass', 900)"),
+        team_params,
+    )
     db.commit()
 
     counts = stats_all()
-    assert counts["rollup"] >= 1
-    assert counts["rollup_career"] >= 1
+    assert counts["rollup"] >= 2
+    assert counts["rollup_career"] >= 2
     run_stats_jobs(db)
-    for table in STATS_TABLES:
+    for table in PLAYER_TABLES:
         assert not db.execute(
             text(f"SELECT 1 FROM {table} WHERE player_id = :p"), params
+        ).first(), table
+    for table in TEAM_TABLES:
+        assert not db.execute(
+            text(f"SELECT 1 FROM {table} WHERE team_id = :t"), team_params
         ).first(), table
     _assert_sums(db)
 
@@ -701,18 +1162,28 @@ def _wait_until_blocked_on_an_advisory_lock(db: Session) -> None:
 
 
 def test_two_stats_jobs_for_one_team_at_once(db: Session) -> None:
-    """Both matches' players overlap. A rollup for their shared season key
-    starts while the first stats job is uncommitted: it must wait for it, and
-    neither job's rows may be lost from the season sums."""
+    """Both matches' players and teams overlap. Rollups for their shared
+    season keys, a player's and a team's, start while the first stats job is
+    uncommitted: they must wait for it, and neither job's rows may be lost
+    from the season sums."""
     players = [_player(80), _player(81)]
+    home, away = _team(80), _team(81)
     match_ids = [
         _store_match(
-            db, n, [lineup_player(*p) for p in players], _passes(players[0], k)
+            db,
+            n,
+            [lineup_player(*p) for p in players],
+            _passes(players[0], k),
+            home=home,
+            away=away,
+            home_score=k,
+            away_score=0,
         )
         for n, k in ((94080, 1), (94081, 2))
     ]
     _finish_jobs(db)
     player_id = _player_id(db, players[0])
+    team_id = _team_id(db, home)
     season_id = _competition_season_id(db, 94001)
 
     first_rebuilt = threading.Event()
@@ -730,12 +1201,17 @@ def test_two_stats_jobs_for_one_team_at_once(db: Session) -> None:
         first_rebuilt.wait(timeout=10)
         stats(str(match_ids[1]))
 
-    def shared_key_rollup() -> None:
+    def shared_key_rollup(entity: str, entity_id: uuid.UUID) -> None:
         first_rebuilt.wait(timeout=10)
-        rollup("player", str(player_id), str(season_id))
-        assert first_committed.is_set(), "the rollup ran before the stats job"
+        rollup(entity, str(entity_id), str(season_id))
+        assert first_committed.is_set(), f"the {entity} rollup ran before the stats job"
 
-    threads = [_in_thread(first), _in_thread(second), _in_thread(shared_key_rollup)]
+    threads = [
+        _in_thread(first),
+        _in_thread(second),
+        _in_thread(shared_key_rollup, "player", player_id),
+        _in_thread(shared_key_rollup, "team", team_id),
+    ]
     first_rebuilt.wait(timeout=10)
     _wait_until_blocked_on_an_advisory_lock(db)
     _join(threads)
@@ -744,23 +1220,34 @@ def test_two_stats_jobs_for_one_team_at_once(db: Session) -> None:
     season = db.get(PlayerCompetitionSeasonStats, (player_id, season_id))
     assert season is not None
     assert (season.appearances, season.minutes_played) == (2, 185.0)
+    team_season = db.get(TeamCompetitionSeasonStats, (team_id, season_id))
+    assert team_season is not None
+    assert (team_season.matches_played, team_season.wins, team_season.goals_for) == (
+        2,
+        2,
+        3,
+    )
     _assert_sums(db)
 
 
+@pytest.mark.parametrize("entity", ["player", "team"])
 def test_a_waiting_rollup_waits_for_the_stats_job_that_enqueued_it(
-    db: Session,
+    db: Session, entity: str
 ) -> None:
     """A stats job's enqueue can collapse into a rollup that's already
     waiting. If that rollup starts before the stats job commits, it must wait
     for the commit rather than sum without the new match row."""
-    player = _player(85)
-    _store_match(db, 94085, [lineup_player(*player)], _passes(player, 1))
+    n = 85 if entity == "player" else 87
+    player, home = _player(n), _team(n)
+    _store_match(db, 94000 + n, [lineup_player(*player)], _passes(player, 1), home=home)
     run_stats_jobs(db)
-    player_id = _player_id(db, player)
+    entity_id = _player_id(db, player) if entity == "player" else _team_id(db, home)
     season_id = _competition_season_id(db, 94001)
-    new_match = _store_match(db, 94086, [lineup_player(*player)], _passes(player, 2))
+    new_match = _store_match(
+        db, 94001 + n, [lineup_player(*player)], _passes(player, 2), home=home
+    )
     _finish_jobs(db)
-    waiting = JobService(db).enqueue_rollup("player", player_id, season_id)
+    waiting = JobService(db).enqueue_rollup(entity, entity_id, season_id)
     db.commit()
 
     enqueued = threading.Event()
@@ -770,48 +1257,67 @@ def test_a_waiting_rollup_waits_for_the_stats_job_that_enqueued_it(
     def enqueue_then_hold(self: JobService, *args: Any) -> Any:
         job = enqueue(self, *args)
         collapsed.append(job.id == waiting.id)
-        enqueued.set()
-        time.sleep(1)  # the rollup starts now, before the commit
+        if job.id == waiting.id:
+            enqueued.set()
+            time.sleep(1)  # the rollup starts now, before the commit
         return job
 
     with patch.object(JobService, "enqueue_rollup", enqueue_then_hold):
         stats_thread = _in_thread(stats, str(new_match))
         assert enqueued.wait(timeout=10)
-        rollup_thread = _in_thread(rollup, "player", str(player_id), str(season_id))
+        rollup_thread = _in_thread(rollup, entity, str(entity_id), str(season_id))
         _wait_until_blocked_on_an_advisory_lock(db)
         assert rollup_thread[0].is_alive()
         _join([stats_thread, rollup_thread])
-    assert collapsed == [True]
+    # One player and two teams; only ours collapsed into the waiting job.
+    assert sorted(collapsed) == [False, False, True]
 
     db.expire_all()
-    season = db.get(PlayerCompetitionSeasonStats, (player_id, season_id))
-    assert season is not None
-    assert season.appearances == 2
+    if entity == "player":
+        season = db.get(PlayerCompetitionSeasonStats, (entity_id, season_id))
+        assert season is not None
+        assert season.appearances == 2
+    else:
+        team_season = db.get(TeamCompetitionSeasonStats, (entity_id, season_id))
+        assert team_season is not None
+        assert team_season.matches_played == 2
     run_stats_jobs(db)
     _assert_sums(db)
 
 
-def test_two_rollups_for_one_player_in_different_competition_seasons(
-    db: Session,
+@pytest.mark.parametrize("entity", ["player", "team"])
+def test_two_rollups_for_one_entity_in_different_competition_seasons(
+    db: Session, entity: str
 ) -> None:
-    """Both rollups enqueue the player's career rollup. One that starts while
+    """Both rollups enqueue the entity's career rollup. One that starts while
     they're still in flight waits for both, and sums both season rows."""
-    player = _player(90)
-    _store_match(db, 94090, [lineup_player(*player)], _passes(player, 1))
+    n = 90 if entity == "player" else 92
+    player, home = _player(n), _team(n)
+    _store_match(db, 94000 + n, [lineup_player(*player)], _passes(player, 1), home=home)
     _store_match(
-        db, 94091, [lineup_player(*player)], _passes(player, 2), competition_id=94091
+        db,
+        94001 + n,
+        [lineup_player(*player)],
+        _passes(player, 2),
+        competition_id=94001 + n,
+        home=home,
     )
     # Per-match rows only: run the stats jobs, not the rollups.
-    for (match_id,) in db.execute(
-        text(
-            "SELECT args->>'match_id' FROM procrastinate_jobs"
-            " WHERE status = 'todo' AND task_name = 'stats'"
+    match_ids = (
+        db.execute(
+            text(
+                "SELECT args->>'match_id' FROM procrastinate_jobs"
+                " WHERE status = 'todo' AND task_name = 'stats'"
+            )
         )
-    ).tuples():
+        .scalars()
+        .all()
+    )
+    for match_id in match_ids:
         stats(match_id)
     _finish_jobs(db)
-    player_id = _player_id(db, player)
-    seasons = [_competition_season_id(db, c) for c in (94001, 94091)]
+    entity_id = _player_id(db, player) if entity == "player" else _team_id(db, home)
+    seasons = [_competition_season_id(db, c) for c in (94001, 94001 + n)]
 
     # Both season rows written, neither committed. (Held before the enqueue:
     # the second enqueue waits for the first's commit.)
@@ -825,18 +1331,26 @@ def test_two_rollups_for_one_player_in_different_competition_seasons(
 
     with patch.object(JobService, "enqueue_rollup_career", hold_then_enqueue):
         threads = [
-            _in_thread(rollup, "player", str(player_id), str(season))
+            _in_thread(rollup, entity, str(entity_id), str(season))
             for season in seasons
         ]
         written.wait(timeout=10)
-        career_thread = _in_thread(rollup_career, "player", str(player_id))
+        career_thread = _in_thread(rollup_career, entity, str(entity_id))
         _wait_until_blocked_on_an_advisory_lock(db)
         _join([*threads, career_thread])
 
     db.expire_all()
-    career = db.get(PlayerCareerStats, player_id)
-    assert career is not None
-    assert (career.appearances, career.minutes_played) == (2, 185.0)
+    if entity == "player":
+        career = db.get(PlayerCareerStats, entity_id)
+        assert career is not None
+        assert (career.appearances, career.minutes_played) == (2, 185.0)
+    else:
+        team_career = db.get(TeamCareerStats, entity_id)
+        assert team_career is not None
+        assert (team_career.matches_played, team_career.goals_for) == (2, 4)
+    # The other entity kind's rollups were skipped above: enqueue them again.
+    for match_id in match_ids:
+        stats(match_id)
     run_stats_jobs(db)
     _assert_sums(db)
 
@@ -847,12 +1361,20 @@ def test_two_copies_of_one_stats_job_at_once_give_the_same_rows(
     """A reclaimed job whose worker is still alive: the match lock makes the
     second copy wait, and it writes the same rows."""
     players = [_player(95), _player(96)]
+    teams = (_team(95), _team(96))
     match_id = _store_match(
-        db, 94095, [lineup_player(*p) for p in players], _passes(players[0], 3)
+        db,
+        94095,
+        [lineup_player(*p) for p in players],
+        _passes(players[0], 3),
+        home=teams[0],
+        away=teams[1],
     )
     run_stats_jobs(db)
     player_ids = {_player_id(db, p) for p in players}
-    expected = _rows(db, player_ids)
+    team_ids = {_team_id(db, t) for t in teams}
+    expected = _rows(db, player_ids, team_ids)
+    assert expected["team_match_event_count"]
 
     first_rebuilt = threading.Event()
     release_first = threading.Event()
@@ -874,5 +1396,5 @@ def test_two_copies_of_one_stats_job_at_once_give_the_same_rows(
     _join([first_thread, second_thread])
 
     run_stats_jobs(db)
-    assert _rows(db, player_ids) == expected
+    assert _rows(db, player_ids, team_ids) == expected
     _assert_sums(db)

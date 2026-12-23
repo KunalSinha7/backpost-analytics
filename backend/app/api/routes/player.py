@@ -1,7 +1,7 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from app.api.deps import SessionDep
 from app.api.exceptions.player import (
@@ -67,8 +67,8 @@ def read_player_matches(
     session: SessionDep,
     player_id: uuid.UUID,
     competition_season_id: uuid.UUID | None = None,
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=200),
 ) -> Any:
     """The matches a player is in the lineup for, newest first. Use
     `/players/{player_id}/matches/{match_id}` for what they did in one."""

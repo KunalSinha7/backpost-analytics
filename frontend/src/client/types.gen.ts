@@ -994,6 +994,297 @@ export type StatsBombCompetition = {
 export type Status = 'todo' | 'doing' | 'succeeded' | 'failed' | 'cancelled' | 'aborting' | 'aborted';
 
 /**
+ * TeamCompetitionSeasonStatsPublic
+ */
+export type TeamCompetitionSeasonStatsPublic = {
+    /**
+     * Matches Played
+     */
+    matches_played: number;
+    /**
+     * Wins
+     */
+    wins: number;
+    /**
+     * Draws
+     */
+    draws: number;
+    /**
+     * Losses
+     */
+    losses: number;
+    /**
+     * Goals For
+     */
+    goals_for: number;
+    /**
+     * Goals Against
+     */
+    goals_against: number;
+    /**
+     * Goals For Per Match
+     */
+    goals_for_per_match: number;
+    /**
+     * Goals Against Per Match
+     */
+    goals_against_per_match: number;
+    /**
+     * Stats
+     */
+    stats: Array<TeamStatTotal>;
+    /**
+     * Competition Season Id
+     */
+    competition_season_id: string;
+    /**
+     * Competition Name
+     */
+    competition_name: string;
+    /**
+     * Season Name
+     */
+    season_name: string;
+};
+
+/**
+ * TeamMatchPublic
+ *
+ * One team's event counts in one match, most frequent first.
+ */
+export type TeamMatchPublic = {
+    /**
+     * Match Id
+     */
+    match_id: string;
+    /**
+     * Match Date
+     */
+    match_date: string;
+    /**
+     * Competition Season Id
+     */
+    competition_season_id: string;
+    /**
+     * Competition Name
+     */
+    competition_name: string;
+    /**
+     * Season Name
+     */
+    season_name: string;
+    /**
+     * Team Id
+     */
+    team_id: string;
+    /**
+     * Team Name
+     */
+    team_name: string;
+    /**
+     * Opponent Id
+     */
+    opponent_id: string;
+    /**
+     * Opponent Name
+     */
+    opponent_name: string;
+    /**
+     * Is Home
+     */
+    is_home: boolean;
+    /**
+     * Goals For
+     */
+    goals_for: number | null;
+    /**
+     * Goals Against
+     */
+    goals_against: number | null;
+    /**
+     * Result
+     */
+    result: string | null;
+    /**
+     * Stats
+     */
+    stats: Array<TeamStatLine>;
+};
+
+/**
+ * TeamMatchSummary
+ *
+ * A match from one team's side.
+ */
+export type TeamMatchSummary = {
+    /**
+     * Match Id
+     */
+    match_id: string;
+    /**
+     * Match Date
+     */
+    match_date: string;
+    /**
+     * Competition Season Id
+     */
+    competition_season_id: string;
+    /**
+     * Competition Name
+     */
+    competition_name: string;
+    /**
+     * Season Name
+     */
+    season_name: string;
+    /**
+     * Team Id
+     */
+    team_id: string;
+    /**
+     * Team Name
+     */
+    team_name: string;
+    /**
+     * Opponent Id
+     */
+    opponent_id: string;
+    /**
+     * Opponent Name
+     */
+    opponent_name: string;
+    /**
+     * Is Home
+     */
+    is_home: boolean;
+    /**
+     * Goals For
+     */
+    goals_for: number | null;
+    /**
+     * Goals Against
+     */
+    goals_against: number | null;
+    /**
+     * Result
+     */
+    result: string | null;
+};
+
+/**
+ * TeamMatchesPublic
+ */
+export type TeamMatchesPublic = {
+    /**
+     * Data
+     */
+    data: Array<TeamMatchSummary>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * TeamStatLine
+ *
+ * One event type in one match.
+ */
+export type TeamStatLine = {
+    /**
+     * Type Name
+     */
+    type_name: string;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * TeamStatTotal
+ *
+ * One event type over a season or a career.
+ */
+export type TeamStatTotal = {
+    /**
+     * Type Name
+     */
+    type_name: string;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Per Match
+     */
+    per_match: number;
+};
+
+/**
+ * TeamStatsPublic
+ *
+ * A team's stats per competition season (newest first) and career.
+ */
+export type TeamStatsPublic = {
+    /**
+     * Team Id
+     */
+    team_id: string;
+    /**
+     * Team Name
+     */
+    team_name: string;
+    /**
+     * Seasons
+     */
+    seasons: Array<TeamCompetitionSeasonStatsPublic>;
+    career: TeamStatsTotals | null;
+};
+
+/**
+ * TeamStatsTotals
+ */
+export type TeamStatsTotals = {
+    /**
+     * Matches Played
+     */
+    matches_played: number;
+    /**
+     * Wins
+     */
+    wins: number;
+    /**
+     * Draws
+     */
+    draws: number;
+    /**
+     * Losses
+     */
+    losses: number;
+    /**
+     * Goals For
+     */
+    goals_for: number;
+    /**
+     * Goals Against
+     */
+    goals_against: number;
+    /**
+     * Goals For Per Match
+     */
+    goals_for_per_match: number;
+    /**
+     * Goals Against Per Match
+     */
+    goals_against_per_match: number;
+    /**
+     * Stats
+     */
+    stats: Array<TeamStatTotal>;
+};
+
+/**
  * Token
  */
 export type Token = {
@@ -2091,6 +2382,113 @@ export type ReadPlayerMatchResponses = {
 };
 
 export type ReadPlayerMatchResponse = ReadPlayerMatchResponses[keyof ReadPlayerMatchResponses];
+
+export type ReadTeamSeasonStatsData = {
+    body?: never;
+    path: {
+        /**
+         * Team Id
+         */
+        team_id: string;
+    };
+    query?: never;
+    url: '/api/v1/soccer/teams/{team_id}/stats';
+};
+
+export type ReadTeamSeasonStatsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadTeamSeasonStatsError = ReadTeamSeasonStatsErrors[keyof ReadTeamSeasonStatsErrors];
+
+export type ReadTeamSeasonStatsResponses = {
+    /**
+     * Successful Response
+     */
+    200: TeamStatsPublic;
+};
+
+export type ReadTeamSeasonStatsResponse = ReadTeamSeasonStatsResponses[keyof ReadTeamSeasonStatsResponses];
+
+export type ReadTeamMatchesData = {
+    body?: never;
+    path: {
+        /**
+         * Team Id
+         */
+        team_id: string;
+    };
+    query?: {
+        /**
+         * Competition Season Id
+         */
+        competition_season_id?: string | null;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/soccer/teams/{team_id}/matches';
+};
+
+export type ReadTeamMatchesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadTeamMatchesError = ReadTeamMatchesErrors[keyof ReadTeamMatchesErrors];
+
+export type ReadTeamMatchesResponses = {
+    /**
+     * Successful Response
+     */
+    200: TeamMatchesPublic;
+};
+
+export type ReadTeamMatchesResponse = ReadTeamMatchesResponses[keyof ReadTeamMatchesResponses];
+
+export type ReadTeamMatchData = {
+    body?: never;
+    path: {
+        /**
+         * Team Id
+         */
+        team_id: string;
+        /**
+         * Match Id
+         */
+        match_id: string;
+    };
+    query?: never;
+    url: '/api/v1/soccer/teams/{team_id}/matches/{match_id}';
+};
+
+export type ReadTeamMatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadTeamMatchError = ReadTeamMatchErrors[keyof ReadTeamMatchErrors];
+
+export type ReadTeamMatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: TeamMatchPublic;
+};
+
+export type ReadTeamMatchResponse = ReadTeamMatchResponses[keyof ReadTeamMatchResponses];
 
 export type ReadJobsData = {
     body?: never;

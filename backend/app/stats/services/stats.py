@@ -26,6 +26,7 @@ from app.core.models.data_source import DataSource
 from app.core.models.match import SoccerMatch
 from app.core.services.job import JobService, rollup_career_key, rollup_key
 from app.stats.repositories.player import PlayerStatsRepository
+from app.stats.repositories.team import TeamStatsRepository
 
 logger = logging.getLogger(__name__)
 
@@ -33,8 +34,8 @@ Key = tuple[uuid.UUID, uuid.UUID]
 
 
 class EntityStats(Protocol):
-    """One entity kind's tables: match rows, season sums, career sums. Team
-    stats (#132) add another implementation."""
+    """One entity kind's tables: match rows, season sums, career sums.
+    Players (#131) and teams (#132) implement it."""
 
     entity: str
 
@@ -53,7 +54,10 @@ class StatsService:
     def __init__(self, session: Session) -> None:
         self.session = session
         self.jobs = JobService(session)
-        repositories: list[EntityStats] = [PlayerStatsRepository(session)]
+        repositories: list[EntityStats] = [
+            PlayerStatsRepository(session),
+            TeamStatsRepository(session),
+        ]
         self.entities = {repo.entity: repo for repo in repositories}
 
     def rebuild_match(self, match_id: uuid.UUID) -> int:

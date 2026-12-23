@@ -1,12 +1,12 @@
 import uuid
 from typing import Any, cast
 
-from sqlalchemy import Integer, case, func
-from sqlalchemy import cast as cast_sql
+from sqlalchemy import case, func
 from sqlalchemy import select as sa_select
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, select
 
+from app.api.repositories.ordering import newest_season_first
 from app.core.models.competition import Competition, CompetitionSeason, Season
 from app.core.models.lineup import Lineup
 from app.core.models.lineup_position import LineupPosition
@@ -85,7 +85,7 @@ class PlayerRepository:
             )
             .join(Season, col(Season.id) == col(CompetitionSeason.season_id))
             .where(col(PlayerCompetitionSeasonStats.player_id) == player_id)
-            .order_by(*_newest_season_first(col(Season.name)), col(Competition.name))
+            .order_by(*newest_season_first(col(Season.name)), col(Competition.name))
         ).all()
         return [(row, competition, season) for row, competition, season in rows]
 
@@ -254,22 +254,6 @@ class PlayerRepository:
                 ),
             )
         )
-
-
-def _newest_season_first(name: Any) -> list[Any]:
-    """Season names have no date column: "2015/2016", or "2016" for a
-    single-year tournament. Order by start year, then end year, newest first,
-    so "2016" comes before "2015/2016" and after "2016/2017". Names without a
-    year go last."""
-
-    def year(pattern: str) -> Any:
-        return cast_sql(func.substring(name, pattern), Integer)
-
-    return [
-        year(r"^\d{4}").desc().nulls_last(),
-        year(r"\d{4}$").desc().nulls_last(),
-        name,
-    ]
 
 
 def _summary(row: Any) -> PlayerMatchSummary:
