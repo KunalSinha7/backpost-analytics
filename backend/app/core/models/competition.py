@@ -1,8 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Column, DateTime, UniqueConstraint
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import DateTime, UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
 
 
@@ -78,10 +77,6 @@ class CompetitionSeason(CompetitionSeasonBase, table=True):
         default=None,
         sa_type=DateTime(timezone=True),  # type: ignore
     )
-    # none_as_null: see the note on Lineup.raw.
-    raw: dict | None = Field(
-        default=None, sa_column=Column(JSONB(none_as_null=True), nullable=True)
-    )
 
 
 class CompetitionPublic(CompetitionSeasonBase):
@@ -110,7 +105,7 @@ class CompetitionPublic(CompetitionSeasonBase):
         event_match_count: int = 0,
     ) -> "CompetitionPublic":
         return cls(
-            **edition.model_dump(exclude={"raw", "attrs_fetched_at"}),
+            **edition.model_dump(exclude={"attrs_fetched_at"}),
             country_name=competition.country_name,
             competition_name=competition.name,
             competition_gender=competition.gender,

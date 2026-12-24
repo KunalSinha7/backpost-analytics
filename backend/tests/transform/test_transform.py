@@ -242,7 +242,6 @@ def test_transform_builds_the_match_from_its_raw_rows(db: Session) -> None:
     assert (match.home_score, match.away_score, match.match_week) == (2, 1, 1)
     assert match.competition_stage_name == "Regular Season"
     assert match.home_team_country_name == "Testland"
-    assert match.raw is None  # nothing writes the raw columns any more
 
     home = db.get(Team, match.home_team_id)
     assert home is not None and (home.external_id, home.name) == ("147", "Team A")
@@ -427,7 +426,6 @@ def test_events_are_parsed_from_the_nested_payload(db: Session) -> None:
     assert receipt.end_location_x is None and receipt.pass_recipient_id is None
     assert (shot.end_location_x, shot.end_location_y) == (120.0, 38.0)
     assert (shot.shot_statsbomb_xg, shot.shot_outcome) == (0.25, "Goal")
-    assert shot.raw_event is None
     # Assist links point at events of the same match.
     assert shot.key_pass_event_id == passed.id
     assert passed.assisted_shot_event_id == shot.id
