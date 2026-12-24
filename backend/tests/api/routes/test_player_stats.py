@@ -167,6 +167,35 @@ def _get(client: TestClient, headers: dict[str, str], path: str, **params: Any) 
     return response.json()
 
 
+# ── One player (#121) ───────────────────────────────────────────────────────
+
+
+def test_one_player(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    player_id = seeded["players"][STARTER]
+    body = _get(client, headers, f"/{player_id}")
+    assert (body["id"], body["name"], body["statsbomb_id"]) == (
+        str(player_id),
+        "Full Match",
+        STARTER[0],
+    )
+    assert body["match_count"] == 3
+
+
+def test_one_player_404s(client: TestClient, headers: dict[str, str]) -> None:
+    response = client.get(f"{BASE}/{uuid.uuid4()}", headers=headers)
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Player not found"
+
+
+def test_one_player_rejects_a_non_uuid(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    response = client.get(f"{BASE}/not-a-uuid", headers=headers)
+    assert response.status_code == 422
+
+
 # ── One match (#125) ────────────────────────────────────────────────────────
 
 

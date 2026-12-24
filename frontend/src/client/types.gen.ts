@@ -2511,6 +2511,36 @@ export type ReadPlayersResponses = {
 
 export type ReadPlayersResponse = ReadPlayersResponses[keyof ReadPlayersResponses];
 
+export type ReadPlayerData = {
+    body?: never;
+    path: {
+        /**
+         * Player Id
+         */
+        player_id: string;
+    };
+    query?: never;
+    url: '/api/v1/soccer/players/{player_id}';
+};
+
+export type ReadPlayerErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadPlayerError = ReadPlayerErrors[keyof ReadPlayerErrors];
+
+export type ReadPlayerResponses = {
+    /**
+     * Successful Response
+     */
+    200: PlayerPublic;
+};
+
+export type ReadPlayerResponse = ReadPlayerResponses[keyof ReadPlayerResponses];
+
 export type ReadPlayerSeasonStatsData = {
     body?: never;
     path: {

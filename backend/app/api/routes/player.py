@@ -42,6 +42,15 @@ def read_players(
     )
 
 
+@router.get("/{player_id}", response_model=PlayerPublic, operation_id="readPlayer")
+def read_player(session: SessionDep, player_id: uuid.UUID) -> Any:
+    """One player, with the number of matches they're in the lineup for."""
+    player = PlayerService(session).get_player(player_id)
+    if player is None:
+        raise HTTPException(status_code=404, detail="Player not found")
+    return player
+
+
 @router.get(
     "/{player_id}/stats",
     response_model=PlayerStatsPublic,
@@ -103,6 +112,7 @@ def read_player_match(
             status_code=404, detail="Player is not in this match's lineup"
         )
     except MatchStatsNotBuiltError:
+        # frontend/src/hooks/usePlayer.ts matches this detail; reword both.
         raise HTTPException(
             status_code=404, detail="Stats for this match are not built yet"
         )

@@ -25,7 +25,7 @@ function formatLocation(
   return `${x.toFixed(1)}, ${y.toFixed(1)}`
 }
 
-const columns: ColumnDef<DataTableFeatures, EventPublic>[] = [
+export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
   {
     accessorKey: "index",
     header: "#",
@@ -111,6 +111,16 @@ const columns: ColumnDef<DataTableFeatures, EventPublic>[] = [
     },
   },
 ]
+
+// Where a click on an event row goes: its possession on the Visualize tab.
+export const visualizeEvent = (matchId: string, event: EventPublic) => ({
+  to: "/match/$matchId/visualize" as const,
+  params: { matchId },
+  search:
+    event.possession != null
+      ? { sequence: "possession" as const, possession: event.possession }
+      : {},
+})
 
 export interface EventTableFilters {
   type?: string
@@ -250,18 +260,9 @@ export function EventTable({
       </div>
 
       <DataTable
-        columns={columns}
+        columns={eventColumns}
         data={data.data}
-        onRowClick={(event) =>
-          navigate({
-            to: "/match/$matchId/visualize",
-            params: { matchId },
-            search:
-              event.possession != null
-                ? { sequence: "possession", possession: event.possession }
-                : {},
-          })
-        }
+        onRowClick={(event) => navigate(visualizeEvent(matchId, event))}
         serverPagination={{
           totalCount: data.count,
           page,
