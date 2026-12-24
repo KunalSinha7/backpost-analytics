@@ -252,6 +252,58 @@ def test_read_match_teams_unscoped_excludes_other_competitions(
     assert "Other A" not in teams
 
 
+def test_read_match(
+    client: TestClient, superuser_token_headers: dict, db: Session
+) -> None:
+    comp = create_competition(
+        db,
+        statsbomb_id=8015,
+        season_id=8015,
+        competition_name="Detail League",
+        season_name="2098/2099",
+    )
+    match = create_match(
+        db, comp.id, statsbomb_id=80015, home_team="Detail A", away_team="Detail B"
+    )
+    without_events = create_match(db, comp.id, statsbomb_id=80016)
+    create_event(db, match.id)
+
+    response = client.get(f"{BASE}/matches/{match.id}", headers=superuser_token_headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == str(match.id)
+    assert body["competition_season_id"] == str(comp.id)
+    assert (body["home_team"], body["away_team"]) == ("Detail A", "Detail B")
+    assert (body["home_score"], body["away_score"]) == (1, 0)
+    assert (body["competition_name"], body["season_name"]) == (
+        "Detail League",
+        "2098/2099",
+    )
+    assert body["has_events"] is True
+    assert "raw" not in body
+
+    response = client.get(
+        f"{BASE}/matches/{without_events.id}", headers=superuser_token_headers
+    )
+    assert response.status_code == 200
+    assert response.json()["has_events"] is False
+
+
+def test_read_match_not_found(
+    client: TestClient, superuser_token_headers: dict
+) -> None:
+    response = client.get(
+        f"{BASE}/matches/{uuid.uuid4()}", headers=superuser_token_headers
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Match not found"
+
+
+def test_read_match_requires_authentication(client: TestClient) -> None:
+    response = client.get(f"{BASE}/matches/{uuid.uuid4()}")
+    assert response.status_code == 401
+
+
 # ── Events ────────────────────────────────────────────────────────────────
 
 
@@ -311,6 +363,18 @@ def test_read_events_empty_match(
     )
     assert response.status_code == 200
     assert response.json()["count"] == 0
+
+
+@pytest.mark.parametrize("params", [{"skip": -1}, {"limit": 0}, {"limit": 10001}])
+def test_read_events_rejects_out_of_range_paging(
+    client: TestClient, superuser_token_headers: dict, params: dict
+) -> None:
+    response = client.get(
+        f"{BASE}/events/",
+        params={"match_id": str(uuid.uuid4()), **params},
+        headers=superuser_token_headers,
+    )
+    assert response.status_code == 422
 
 
 def test_ingest_events_accepted(

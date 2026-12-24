@@ -124,6 +124,14 @@ class SoccerMatchPublic(SoccerMatchBase):
         )
 
 
+class SoccerMatchDetailPublic(SoccerMatchPublic):
+    """One match with the names of its competition and season, so the match
+    page's header and overview need one request."""
+
+    competition_name: str = Field(max_length=255)
+    season_name: str = Field(max_length=100)
+
+
 class SoccerMatchesPublic(SQLModel):
     data: list[SoccerMatchPublic]
     count: int

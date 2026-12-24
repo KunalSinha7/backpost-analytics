@@ -13,8 +13,8 @@ import {
   readFrames,
   readJob,
   readLineups,
+  readMatch,
   readMatches,
-  readMatchTeams,
   readPlayerSeasonStats,
   readPlayers,
   refreshAvailableCompetitions,
@@ -44,8 +44,8 @@ import type {
   PlayerStatsPublic,
   PlayersPublic,
   PrivateUserCreate,
+  SoccerMatchDetailPublic,
   SoccerMatchesPublic,
-  SoccerTeamsPublic,
   StatsBombCompetition,
   Token,
   UpdatePassword,
@@ -276,25 +276,10 @@ export class SoccerService {
     return res.data
   }
 
-  public static async readMatchTeams(options?: {
-    competitionSeasonId?: string | null
-    competition_season_id?: string | null
-    hasEvents?: boolean
-    has_events?: boolean
-    query?: {
-      competition_season_id?: string | null
-      has_events?: boolean
-    }
-  }): Promise<SoccerTeamsPublic> {
-    const raw = options && "query" in options ? options.query : options
-    const query = raw
-      ? {
-          competition_season_id:
-            raw.competition_season_id ?? (raw as any)?.competitionSeasonId,
-          has_events: raw.has_events ?? (raw as any)?.hasEvents,
-        }
-      : undefined
-    const res = await readMatchTeams({ query })
+  public static async readMatch(
+    matchId: string,
+  ): Promise<SoccerMatchDetailPublic> {
+    const res = await readMatch({ path: { match_id: matchId } })
     return res.data
   }
 

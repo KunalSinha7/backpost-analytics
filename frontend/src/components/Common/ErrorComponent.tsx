@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router"
 import { Button } from "@/components/ui/button"
 
-const ErrorComponent = () => {
+const ErrorComponent = ({ onRetry }: { onRetry?: () => void }) => {
   return (
     <div
       className="flex min-h-screen items-center justify-center flex-col p-4"
@@ -19,9 +19,16 @@ const ErrorComponent = () => {
       <p className="text-lg text-muted-foreground mb-4 text-center z-10">
         Something went wrong. Please try again.
       </p>
-      <Link to="/">
-        <Button>Go Home</Button>
-      </Link>
+      <div className="flex gap-2">
+        {onRetry && (
+          <Button variant="outline" onClick={onRetry}>
+            Retry
+          </Button>
+        )}
+        <Link to="/">
+          <Button>Go Home</Button>
+        </Link>
+      </div>
     </div>
   )
 }

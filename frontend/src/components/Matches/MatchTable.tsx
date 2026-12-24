@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
 import { useState } from "react"
 import type { SoccerMatchPublic } from "@/client"
@@ -98,15 +98,19 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
       id: "fixture",
       header: "Fixture",
       cell: ({ row }) => (
-        // The badge doubles as the affordance for row clicks: onRowClick only
-        // navigates to the visualizer when the match has events, so an
-        // unbadged row is deliberately inert rather than broken.
         <span className="flex items-center gap-2">
-          <span className="font-medium">
+          {/* A real link, for new tabs and keyboard users. It stops the click
+              so the row's own handler doesn't also navigate this tab. */}
+          <Link
+            to="/match/$matchId"
+            params={{ matchId: row.original.id }}
+            onClick={(e) => e.stopPropagation()}
+            className="font-medium hover:underline"
+          >
             {row.original.home_team}{" "}
             <span className="text-muted-foreground font-normal">vs</span>{" "}
             {row.original.away_team}
-          </span>
+          </Link>
           <EventDataBadge hasEvents={row.original.has_events ?? false} />
         </span>
       ),
@@ -200,18 +204,9 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
       <DataTable
         columns={columns}
         data={data.data}
-        onRowClick={(match) => {
-          if (!match.has_events) return
-          navigate({
-            to: "/soccer/visualize",
-            search: {
-              competitionSeasonId: match.competition_season_id,
-              teamName: undefined,
-              matchId: match.id,
-              possession: undefined,
-            },
-          })
-        }}
+        onRowClick={(match) =>
+          navigate({ to: "/match/$matchId", params: { matchId: match.id } })
+        }
         serverPagination={{
           totalCount: data.count,
           page,

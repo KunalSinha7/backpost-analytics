@@ -3,7 +3,11 @@ import uuid
 from sqlmodel import Session
 
 from app.api.repositories.match import MatchRepository
-from app.core.models.match import SoccerMatch
+from app.core.models.match import (
+    SoccerMatch,
+    SoccerMatchDetailPublic,
+    SoccerMatchPublic,
+)
 
 
 class MatchService:
@@ -26,6 +30,19 @@ class MatchService:
             has_events=has_events,
             team_name=team_name,
             team_id=team_id,
+        )
+
+    def get_match(self, match_id: uuid.UUID) -> SoccerMatchDetailPublic | None:
+        row = self.repo.get(match_id)
+        if row is None:
+            return None
+        match, home_team, away_team, competition_name, season_name, has_events = row
+        return SoccerMatchDetailPublic(
+            **SoccerMatchPublic.from_row(
+                match, home_team, away_team, has_events=has_events
+            ).model_dump(),
+            competition_name=competition_name,
+            season_name=season_name,
         )
 
     def list_teams(

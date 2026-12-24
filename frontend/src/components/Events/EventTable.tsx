@@ -112,17 +112,34 @@ const columns: ColumnDef<DataTableFeatures, EventPublic>[] = [
   },
 ]
 
-interface EventTableProps {
-  matchId: string
+export interface EventTableFilters {
+  type?: string
+  team?: string
+  period?: number
 }
 
-export function EventTable({ matchId }: EventTableProps) {
+interface EventTableProps {
+  matchId: string
+  filters: EventTableFilters
+  onFiltersChange: (filters: EventTableFilters) => void
+}
+
+export function EventTable({
+  matchId,
+  filters,
+  onFiltersChange,
+}: EventTableProps) {
   const navigate = useNavigate()
-  const [typeFilter, setTypeFilter] = useState("all")
-  const [teamFilter, setTeamFilter] = useState("all")
-  const [periodFilter, setPeriodFilter] = useState("all")
+  const typeFilter = filters.type ?? "all"
+  const teamFilter = filters.team ?? "all"
+  const periodFilter = filters.period != null ? String(filters.period) : "all"
   const [page, setPage] = useState(0)
   const [pageSize, setPageSize] = useTablePageSize()
+
+  const setFilter = (next: EventTableFilters) => {
+    onFiltersChange({ ...filters, ...next })
+    setPage(0)
+  }
 
   const { data } = useSuspenseQuery({
     queryKey: [
@@ -139,9 +156,9 @@ export function EventTable({ matchId }: EventTableProps) {
         matchId,
         skip: page * pageSize,
         limit: pageSize,
-        typeName: typeFilter === "all" ? undefined : typeFilter,
-        team: teamFilter === "all" ? undefined : teamFilter,
-        period: periodFilter === "all" ? undefined : Number(periodFilter),
+        typeName: filters.type,
+        team: filters.team,
+        period: filters.period,
       }),
   })
 
@@ -161,10 +178,9 @@ export function EventTable({ matchId }: EventTableProps) {
       <div className="flex flex-wrap gap-3 items-center">
         <Select
           value={typeFilter}
-          onValueChange={(v) => {
-            setTypeFilter(v)
-            setPage(0)
-          }}
+          onValueChange={(v) =>
+            setFilter({ type: v === "all" ? undefined : v })
+          }
         >
           <SelectTrigger className="w-44 h-8 text-sm">
             <SelectValue placeholder="Event type" />
@@ -181,10 +197,9 @@ export function EventTable({ matchId }: EventTableProps) {
 
         <Select
           value={teamFilter}
-          onValueChange={(v) => {
-            setTeamFilter(v)
-            setPage(0)
-          }}
+          onValueChange={(v) =>
+            setFilter({ team: v === "all" ? undefined : v })
+          }
         >
           <SelectTrigger className="w-40 h-8 text-sm">
             <SelectValue placeholder="Team" />
@@ -201,10 +216,9 @@ export function EventTable({ matchId }: EventTableProps) {
 
         <Select
           value={periodFilter}
-          onValueChange={(v) => {
-            setPeriodFilter(v)
-            setPage(0)
-          }}
+          onValueChange={(v) =>
+            setFilter({ period: v === "all" ? undefined : Number(v) })
+          }
         >
           <SelectTrigger className="w-32 h-8 text-sm">
             <SelectValue placeholder="Period" />
@@ -225,9 +239,7 @@ export function EventTable({ matchId }: EventTableProps) {
           <button
             type="button"
             onClick={() => {
-              setTypeFilter("all")
-              setTeamFilter("all")
-              setPeriodFilter("all")
+              onFiltersChange({})
               setPage(0)
             }}
             className="text-xs text-muted-foreground hover:text-foreground underline"
@@ -242,13 +254,12 @@ export function EventTable({ matchId }: EventTableProps) {
         data={data.data}
         onRowClick={(event) =>
           navigate({
-            to: "/soccer/visualize",
-            search: {
-              competitionSeasonId: undefined,
-              teamName: undefined,
-              matchId,
-              possession: event.possession ?? undefined,
-            },
+            to: "/match/$matchId/visualize",
+            params: { matchId },
+            search:
+              event.possession != null
+                ? { sequence: "possession", possession: event.possession }
+                : {},
           })
         }
         serverPagination={{
