@@ -12,6 +12,7 @@ from app.api.exceptions.team import (
 from app.api.repositories.stat_group import StatGroupRepository
 from app.api.repositories.team import TeamRepository
 from app.api.services.event_counts import (
+    DECIMAL,
     RATED,
     Layout,
     by_type,
@@ -73,7 +74,8 @@ def _totals(
                 name=name,
                 group=group,
                 rated=name in RATED,
-                total=total,
+                decimal=name in DECIMAL,
+                total=round(total, 2),
                 per_match=_per_match(total, played),
                 pct=pct,
             )
@@ -180,7 +182,8 @@ class TeamService:
                     name=name,
                     group=group,
                     rated=name in RATED,
-                    count=count,
+                    decimal=name in DECIMAL,
+                    count=round(count, 2),
                     pct=pct,
                 )
                 for name, group, count, pct in in_sections(

@@ -670,6 +670,11 @@ def test_match_breakdowns_and_key_stats(
         sections.setdefault(s["name"], set()).add(s["group"])
     assert sections["Goals"] == sections["xG"] == {"Overview", "Attacking"}
     assert sections["Tackles"] == {"Defense"}
+    # xG comes from the stats row, flagged as a decimal.
+    xg = next(s for s in body["key_stats"] if s["name"] == "xG")
+    assert xg["count"] == round(body["xg"], 2)
+    assert xg["decimal"]
+    assert not next(s for s in body["key_stats"] if s["name"] == "Goals")["decimal"]
     assert "xGA" not in sections  # a team's only
     goals = next(s for s in body["key_stats"] if s["name"] == "Goals")
     assert goals["per_90"] == per_90

@@ -445,6 +445,19 @@ def test_key_stats(
     total = next(s for s in career["stats"] if s["type_name"] == "Shot")
     assert (shots["total"], shots["per_match"]) == (total["total"], total["per_match"])
 
+    # xG and xGA are placed like key stats, with the stats row's own rates.
+    sections: dict[str, set[str]] = {}
+    for s in career["key_stats"]:
+        sections.setdefault(s["name"], set()).add(s["group"])
+    assert sections["xG"] == {"Overview", "Attacking"}
+    assert sections["xGA"] == {"Overview"}
+    xg = {s["name"]: s for s in career["key_stats"]}
+    assert (xg["xG"]["total"], xg["xG"]["per_match"]) == (
+        career["xg_for"],
+        career["xg_for_per_match"],
+    )
+    assert xg["xGA"]["per_match"] == career["xg_against_per_match"]
+
 
 def test_one_team(
     client: TestClient, headers: dict[str, str], seeded: dict[str, Any]

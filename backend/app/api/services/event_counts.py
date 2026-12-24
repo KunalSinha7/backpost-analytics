@@ -58,8 +58,13 @@ Layout = dict[str, list[tuple[str, int, int]]]
 
 def with_values(stats: list[Stat], values: Mapping[str, float]) -> list[Stat]:
     """Add stats kept on the stats rows rather than counted from events, such
-    as xG, so the stat_group tables place them like key stats."""
-    return [(name, round(v, 2), None) for name, v in values.items()] + stats
+    as xG, so the stat_group tables place them like key stats. Values stay
+    unrounded so rates match the stats rows' own (xg_per_90)."""
+    return [(name, v, None) for name, v in values.items()] + stats
+
+
+# Stats added by with_values: decimals, such as xG, rather than counts.
+DECIMAL = frozenset({"xG", "xGA"})
 
 
 def in_sections(

@@ -177,5 +177,6 @@ def test_stored_totals_missing_a_stat_read_as_zero() -> None:
 
 
 def test_with_values_adds_xg_first_without_a_percentage() -> None:
+    # Unrounded: the API rounds the total, rates use the exact value.
     stats = with_values([("Goals", 2, None)], {"xG": 1.234})
-    assert stats == [("xG", 1.23, None), ("Goals", 2, None)]
+    assert stats == [("xG", 1.234, None), ("Goals", 2, None)]

@@ -13,6 +13,7 @@ from app.api.repositories.event import EventRepository
 from app.api.repositories.player import PlayerRepository
 from app.api.repositories.stat_group import StatGroupRepository
 from app.api.services.event_counts import (
+    DECIMAL,
     RATED,
     Layout,
     by_type,
@@ -75,7 +76,8 @@ def _totals(
                 name=name,
                 group=group,
                 rated=name in RATED,
-                total=total,
+                decimal=name in DECIMAL,
+                total=round(total, 2),
                 per_90=_per_90(total, minutes),
                 per_match=per_match(total),
                 pct=pct,
@@ -215,7 +217,8 @@ class PlayerService:
                     name=name,
                     group=group,
                     rated=name in RATED,
-                    count=count,
+                    decimal=name in DECIMAL,
+                    count=round(count, 2),
                     per_90=_per_90(count, stats.minutes_played),
                     pct=pct,
                 )

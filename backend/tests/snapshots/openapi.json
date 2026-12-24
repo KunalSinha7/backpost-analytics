@@ -839,6 +839,10 @@
       "PlayerKeyStat": {
         "description": "A named stat derived from the event counts, such as passes completed.",
         "properties": {
+          "decimal": {
+            "title": "Decimal",
+            "type": "boolean"
+          },
           "group": {
             "title": "Group",
             "type": "string"
@@ -879,6 +883,7 @@
           "name",
           "group",
           "rated",
+          "decimal",
           "total",
           "per_90",
           "per_match",
@@ -892,6 +897,10 @@
           "count": {
             "title": "Count",
             "type": "number"
+          },
+          "decimal": {
+            "title": "Decimal",
+            "type": "boolean"
           },
           "group": {
             "title": "Group",
@@ -925,6 +934,7 @@
           "name",
           "group",
           "rated",
+          "decimal",
           "count",
           "per_90",
           "pct"
@@ -2268,6 +2278,10 @@
       "TeamKeyStat": {
         "description": "A named stat derived from the event counts. See PlayerKeyStat.",
         "properties": {
+          "decimal": {
+            "title": "Decimal",
+            "type": "boolean"
+          },
           "group": {
             "title": "Group",
             "type": "string"
@@ -2304,6 +2318,7 @@
           "name",
           "group",
           "rated",
+          "decimal",
           "total",
           "per_match",
           "pct"
@@ -2316,6 +2331,10 @@
           "count": {
             "title": "Count",
             "type": "number"
+          },
+          "decimal": {
+            "title": "Decimal",
+            "type": "boolean"
           },
           "group": {
             "title": "Group",
@@ -2345,6 +2364,7 @@
           "name",
           "group",
           "rated",
+          "decimal",
           "count",
           "pct"
         ],

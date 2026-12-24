@@ -187,6 +187,8 @@ class PlayerKeyStat(SQLModel):
     group: str
     # Has a percentage, though pct is null when its base is 0.
     rated: bool
+    # A decimal, such as xG, shown to 2 places even when whole.
+    decimal: bool
     # A count, or xG.
     total: float
     per_90: float
@@ -243,6 +245,8 @@ class PlayerMatchKeyStat(SQLModel):
     group: str
     # Has a percentage, though pct is null when its base is 0.
     rated: bool
+    # A decimal, such as xG, shown to 2 places even when whole.
+    decimal: bool
     # A count, or xG.
     count: float
     per_90: float
