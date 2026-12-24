@@ -1,5 +1,5 @@
-"""Clean → calculated, with change propagation (#131). See "Work queue and
-change propagation" and "Concurrency" in docs/data-architecture.md.
+"""Clean → calculated, with change propagation (#131). See "Change
+propagation" and "Concurrency" in docs/data-architecture.md.
 
 `rebuild_match` replaces one match's per-match rows and enqueues a
 `rollup(entity, competition season)` for each entity it affected, the ones in

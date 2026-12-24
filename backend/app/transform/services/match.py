@@ -1,4 +1,4 @@
-"""Raw → clean, one match per transaction (#130). See "Clean layer" in
+"""Raw → clean, one match per transaction (#130). See "Layers" in
 docs/data-architecture.md.
 
 `transform_match` locks the match, reads its latest raw rows, resolves the
