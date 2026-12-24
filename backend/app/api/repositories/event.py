@@ -3,6 +3,8 @@ from typing import Any
 
 from sqlmodel import Session, col, func, select
 
+from app.api.repositories.ordering import sort_clauses
+from app.api.sorting import EventSort, SortOrder
 from app.core.models.event import Event
 from app.core.models.player import Player
 from app.core.models.team import Team, TeamAlias
@@ -43,6 +45,8 @@ class EventRepository:
         player: str | None = None,
         possession: int | None = None,
         team_id: uuid.UUID | None = None,
+        sort: EventSort | None = None,
+        order: SortOrder | None = None,
     ) -> tuple[list[Event], int, dict[uuid.UUID, str]]:
         count_stmt = (
             select(func.count()).select_from(Event).where(Event.match_id == match_id)
@@ -69,10 +73,24 @@ class EventRepository:
             both(Event.possession == possession)
 
         count = self.session.exec(count_stmt).one()
+        order_by = sort_clauses(
+            {
+                "index": col(Event.index),
+                "period": col(Event.period),
+                # `minute` runs on from period to period, so it orders the match.
+                "time": col(Event.minute) * 60 + col(Event.second),
+                "possession": col(Event.possession),
+                "play_pattern_name": col(Event.play_pattern_name),
+                "type_name": col(Event.type_name),
+                "duration": col(Event.duration),
+            },
+            sort,
+            order,
+            default=[col(Event.index)],
+            tiebreaker=col(Event.id),
+        )
         events = list(
-            self.session.exec(
-                stmt.order_by(col(Event.index)).offset(skip).limit(limit)
-            ).all()
+            self.session.exec(stmt.order_by(*order_by).offset(skip).limit(limit)).all()
         )
         return events, count, self._name_map(events)
 

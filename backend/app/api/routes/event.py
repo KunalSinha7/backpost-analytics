@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 
 from app.api.deps import SessionDep, SuperuserDep
 from app.api.services.event import EventService
+from app.api.sorting import EventSort, SortOrder
 from app.core.models.event import EventPublic, EventsPublic
 from app.core.models.job import JobPublic
 from app.core.services.job import JobService
@@ -27,6 +28,8 @@ def read_events(
     player: str | None = None,
     possession: int | None = None,
     team_id: uuid.UUID | None = None,
+    sort: EventSort | None = None,
+    order: SortOrder | None = None,
 ) -> Any:
     events, count, names = EventService(session).list_by_match(
         match_id,
@@ -38,6 +41,8 @@ def read_events(
         player=player,
         possession=possession,
         team_id=team_id,
+        sort=sort,
+        order=order,
     )
     return EventsPublic(
         data=[EventPublic.from_row(e, names) for e in events],

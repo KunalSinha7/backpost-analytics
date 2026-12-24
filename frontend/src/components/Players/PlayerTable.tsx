@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import type { ColumnDef } from "@tanstack/react-table"
+import type { ColumnDef, SortingState } from "@tanstack/react-table"
 import { useState } from "react"
 import type { PlayerPublic } from "@/client"
 import { SoccerService } from "@/client"
@@ -10,12 +10,21 @@ import {
 } from "@/components/Common/DataTable"
 import { SearchInput } from "@/components/Common/SearchInput"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
+import { toSortParams } from "@/lib/search"
+
+const SORTABLE_COLUMNS = [
+  "name",
+  "nationality",
+  "statsbomb_id",
+  "match_count",
+] as const
 
 export function PlayerTable() {
   const navigate = useNavigate()
   const [search, setSearch] = useState("")
   const [committedSearch, setCommittedSearch] = useState("")
   const [page, setPage] = useState(0)
+  const [sorting, setSorting] = useState<SortingState>([])
   const [pageSize, setPageSize] = useTablePageSize()
 
   const commitSearch = () => {
@@ -24,12 +33,13 @@ export function PlayerTable() {
   }
 
   const { data } = useSuspenseQuery({
-    queryKey: ["players", committedSearch, page, pageSize],
+    queryKey: ["players", committedSearch, sorting, page, pageSize],
     queryFn: () =>
       SoccerService.readPlayers({
         skip: page * pageSize,
         limit: pageSize,
         nameSearch: committedSearch || undefined,
+        ...toSortParams<(typeof SORTABLE_COLUMNS)[number]>(sorting),
       }),
   })
 
@@ -111,6 +121,14 @@ export function PlayerTable() {
           page,
           pageSize,
           onPageChange: setPage,
+          sorting: {
+            columns: SORTABLE_COLUMNS,
+            state: sorting,
+            onChange: (s) => {
+              setSorting(s)
+              setPage(0)
+            },
+          },
           onPageSizeChange: (s) => {
             setPageSize(s)
             setPage(0)

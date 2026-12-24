@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import type { ColumnDef } from "@tanstack/react-table"
+import type { ColumnDef, SortingState } from "@tanstack/react-table"
 import { useState } from "react"
 import type { CompetitionPublic } from "@/client"
 import { SoccerService } from "@/client"
@@ -18,11 +18,29 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
+import { toSortParams } from "@/lib/search"
+
+const SORTABLE_COLUMNS = [
+  "competition_name",
+  "country_name",
+  "season_name",
+  "competition_gender",
+  "competition_youth",
+  "competition_international",
+] as const
 
 export function CompetitionTable() {
+  const [sorting, setSorting] = useState<SortingState>([])
+  // The whole catalog is loaded and filtered below, so the server orders it
+  // once and the filters keep that order.
   const { data } = useSuspenseQuery({
-    queryKey: ["competitions"],
-    queryFn: () => SoccerService.readCompetitions({ skip: 0, limit: 500 }),
+    queryKey: ["competitions", sorting],
+    queryFn: () =>
+      SoccerService.readCompetitions({
+        skip: 0,
+        limit: 500,
+        ...toSortParams<(typeof SORTABLE_COLUMNS)[number]>(sorting),
+      }),
   })
 
   const navigate = useNavigate()
@@ -180,6 +198,14 @@ export function CompetitionTable() {
             page,
             pageSize,
             onPageChange: setPage,
+            sorting: {
+              columns: SORTABLE_COLUMNS,
+              state: sorting,
+              onChange: (s) => {
+                setSorting(s)
+                setPage(0)
+              },
+            },
             onPageSizeChange: (s) => {
               setPageSize(s)
               setPage(0)

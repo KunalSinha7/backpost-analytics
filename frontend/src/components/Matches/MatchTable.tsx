@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import type { ColumnDef } from "@tanstack/react-table"
+import type { ColumnDef, SortingState } from "@tanstack/react-table"
 import { useState } from "react"
 import type { SoccerMatchPublic } from "@/client"
 import { SoccerService } from "@/client"
@@ -19,6 +19,15 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
+import { toSortParams } from "@/lib/search"
+
+const SORTABLE_COLUMNS = [
+  "match_week",
+  "match_date",
+  "competition_stage_name",
+  "fixture",
+  "stadium",
+] as const
 
 interface MatchTableProps {
   initialCompetitionSeasonId?: string
@@ -33,6 +42,7 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
   const [committedTeamSearch, setCommittedTeamSearch] = useState("")
   const [eventsOnly, setEventsOnly] = useState(false)
   const [page, setPage] = useState(0)
+  const [sorting, setSorting] = useState<SortingState>([])
   const [pageSize, setPageSize] = useTablePageSize()
 
   const commitSearch = () => {
@@ -46,6 +56,7 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
       competitionFilter,
       committedTeamSearch,
       eventsOnly,
+      sorting,
       page,
       pageSize,
     ],
@@ -60,6 +71,7 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
         // paginated server-side, so a client filter would drop rows out of an
         // already-paged slice and leave `data.count` overstating the total.
         hasEvents: eventsOnly || undefined,
+        ...toSortParams<(typeof SORTABLE_COLUMNS)[number]>(sorting),
       }),
   })
 
@@ -212,6 +224,14 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
           page,
           pageSize,
           onPageChange: setPage,
+          sorting: {
+            columns: SORTABLE_COLUMNS,
+            state: sorting,
+            onChange: (s) => {
+              setSorting(s)
+              setPage(0)
+            },
+          },
           onPageSizeChange: (s) => {
             setPageSize(s)
             setPage(0)

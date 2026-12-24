@@ -11,6 +11,7 @@ from app.api.exceptions.player import (
     PlayerNotFoundError,
 )
 from app.api.services.player import PlayerService
+from app.api.sorting import PlayerSort, SortOrder
 from app.core.models.player import PlayerPublic, PlayersPublic
 from app.core.models.player_stats import (
     PlayerMatchesPublic,
@@ -27,9 +28,11 @@ def read_players(
     skip: int = 0,
     limit: int = 100,
     name_search: str | None = None,
+    sort: PlayerSort | None = None,
+    order: SortOrder | None = None,
 ) -> Any:
     rows, count = PlayerService(session).list_players(
-        skip=skip, limit=limit, name_search=name_search
+        skip=skip, limit=limit, name_search=name_search, sort=sort, order=order
     )
     return PlayersPublic(
         data=[

@@ -2123,6 +2123,14 @@ export type ReadCompetitionsData = {
          * Has Events
          */
         has_events?: boolean;
+        /**
+         * Sort
+         */
+        sort?: 'competition_name' | 'country_name' | 'season_name' | 'competition_gender' | 'competition_youth' | 'competition_international' | null;
+        /**
+         * Order
+         */
+        order?: 'asc' | 'desc' | null;
     };
     url: '/api/v1/soccer/competitions/';
 };
@@ -2223,6 +2231,14 @@ export type ReadMatchesData = {
          * Team Id
          */
         team_id?: string | null;
+        /**
+         * Sort
+         */
+        sort?: 'match_week' | 'match_date' | 'competition_stage_name' | 'fixture' | 'stadium' | null;
+        /**
+         * Order
+         */
+        order?: 'asc' | 'desc' | null;
     };
     url: '/api/v1/soccer/matches/';
 };
@@ -2349,6 +2365,14 @@ export type ReadEventsData = {
          * Team Id
          */
         team_id?: string | null;
+        /**
+         * Sort
+         */
+        sort?: 'index' | 'period' | 'time' | 'possession' | 'play_pattern_name' | 'type_name' | 'duration' | null;
+        /**
+         * Order
+         */
+        order?: 'asc' | 'desc' | null;
     };
     url: '/api/v1/soccer/events/';
 };
@@ -2489,6 +2513,14 @@ export type ReadPlayersData = {
          * Name Search
          */
         name_search?: string | null;
+        /**
+         * Sort
+         */
+        sort?: 'name' | 'nationality' | 'statsbomb_id' | 'match_count' | null;
+        /**
+         * Order
+         */
+        order?: 'asc' | 'desc' | null;
     };
     url: '/api/v1/soccer/players/';
 };

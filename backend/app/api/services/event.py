@@ -3,6 +3,7 @@ import uuid
 from sqlmodel import Session
 
 from app.api.repositories.event import EventRepository
+from app.api.sorting import EventSort, SortOrder
 from app.core.models.event import Event
 
 
@@ -21,6 +22,8 @@ class EventService:
         player: str | None = None,
         possession: int | None = None,
         team_id: uuid.UUID | None = None,
+        sort: EventSort | None = None,
+        order: SortOrder | None = None,
     ) -> tuple[list[Event], int, dict[uuid.UUID, str]]:
         return self.event_repo.list_by_match(
             match_id,
@@ -32,4 +35,6 @@ class EventService:
             player=player,
             possession=possession,
             team_id=team_id,
+            sort=sort,
+            order=order,
         )

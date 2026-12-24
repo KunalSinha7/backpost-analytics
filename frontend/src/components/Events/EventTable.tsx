@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
+import { type SortOrder, toSortingState } from "@/lib/search"
 
 function formatLocation(
   x: number | null | undefined,
@@ -122,10 +123,23 @@ export const visualizeEvent = (matchId: string, event: EventPublic) => ({
       : {},
 })
 
+// The columns the events endpoint can order by.
+export const EVENT_SORT_COLUMNS = [
+  "index",
+  "period",
+  "time",
+  "possession",
+  "play_pattern_name",
+  "type_name",
+  "duration",
+] as const
+
 export interface EventTableFilters {
   type?: string
   team?: string
   period?: number
+  sort?: (typeof EVENT_SORT_COLUMNS)[number]
+  order?: SortOrder
 }
 
 interface EventTableProps {
@@ -158,6 +172,8 @@ export function EventTable({
       typeFilter,
       teamFilter,
       periodFilter,
+      filters.sort,
+      filters.order,
       page,
       pageSize,
     ],
@@ -169,6 +185,8 @@ export function EventTable({
         typeName: filters.type,
         team: filters.team,
         period: filters.period,
+        sort: filters.sort,
+        order: filters.order,
       }),
   })
 
@@ -249,7 +267,7 @@ export function EventTable({
           <button
             type="button"
             onClick={() => {
-              onFiltersChange({})
+              onFiltersChange({ sort: filters.sort, order: filters.order })
               setPage(0)
             }}
             className="text-xs text-muted-foreground hover:text-foreground underline"
@@ -268,6 +286,15 @@ export function EventTable({
           page,
           pageSize,
           onPageChange: setPage,
+          sorting: {
+            columns: EVENT_SORT_COLUMNS,
+            state: toSortingState(filters.sort, filters.order),
+            onChange: ([next]) =>
+              setFilter({
+                sort: next?.id as EventTableFilters["sort"],
+                order: next ? (next.desc ? "desc" : "asc") : undefined,
+              }),
+          },
           onPageSizeChange: (s) => {
             setPageSize(s)
             setPage(0)
