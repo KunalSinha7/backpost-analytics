@@ -47,6 +47,7 @@ docker compose cp frontend:/app/frontend/src/routeTree.gen.ts frontend/src/
 Or run `bun run build` on the host.
 
 `bash ../scripts/e2e.sh` tests against the `frontend` service when it's running. Component edits mid-run are fine (HMR). Edits to non-component modules (hooks, `lib/`, route files) make Vite reload the open pages, which can fail the tests that are running.
+
 CI seeds match data for the match and player specs with `python -m tests.utils.seed_e2e` (it runs the real transform and stats jobs on checked-in payloads, and only when `ENVIRONMENT=local`). To seed the dev database, run `docker compose exec backend python -m tests.utils.seed_e2e`; it adds two fake 2099 matches.
 
 ### Backend (local, without Docker)

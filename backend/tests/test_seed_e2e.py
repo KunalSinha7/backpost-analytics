@@ -1,8 +1,11 @@
 """The e2e seed (#154) gives the Playwright specs the data they pick from."""
 
+import pytest
 from sqlalchemy import text
 from sqlmodel import Session
 
+from app.core.config import settings
+from tests.utils import seed_e2e
 from tests.utils.seed_e2e import seed
 
 
@@ -28,3 +31,15 @@ def test_seed_loads_matches_players_and_xg_and_can_run_twice(db: Session) -> Non
         _scalar(db, "SELECT count(*) FROM player_career_stats WHERE minutes_played = 0")
         >= 1
     )
+
+
+def test_seed_refuses_outside_local_before_opening_a_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_session(*_: object) -> None:
+        raise AssertionError("a session was opened")
+
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(seed_e2e, "Session", no_session)
+    with pytest.raises(RuntimeError, match="not 'local'"):
+        seed()
