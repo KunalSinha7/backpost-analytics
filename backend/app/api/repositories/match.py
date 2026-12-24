@@ -6,6 +6,8 @@ from sqlalchemy import select as sa_select
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, func, or_, select
 
+from app.api.repositories.ordering import sort_clauses
+from app.api.sorting import MatchSort, SortOrder
 from app.core.models.competition import Competition, CompetitionSeason, Season
 from app.core.models.match import SoccerMatch
 from app.core.models.team import Team
@@ -34,6 +36,8 @@ class MatchRepository:
         has_events: bool = False,
         team_name: str | None = None,
         team_id: uuid.UUID | None = None,
+        sort: MatchSort | None = None,
+        order: SortOrder | None = None,
     ) -> tuple[list[tuple[SoccerMatch, str, str]], int, set[uuid.UUID]]:
         # Cast to Any because `aliased()` returns a runtime proxy whose
         # attributes are Column objects, while type checkers see the model's
@@ -83,8 +87,21 @@ class MatchRepository:
             both(self._events_exist_clause())
 
         count = self.session.exec(count_stmt).one()
+        order_by = sort_clauses(
+            {
+                "match_week": col(SoccerMatch.match_week),
+                "match_date": col(SoccerMatch.match_date),
+                "competition_stage_name": col(SoccerMatch.competition_stage_name),
+                "fixture": home.name,
+                "stadium": col(SoccerMatch.stadium),
+            },
+            sort,
+            order,
+            default=[col(SoccerMatch.match_date).desc()],
+            tiebreaker=col(SoccerMatch.id),
+        )
         rows = self.session.exec(
-            stmt.order_by(col(SoccerMatch.match_date).desc()).offset(skip).limit(limit)
+            stmt.order_by(*order_by).offset(skip).limit(limit)
         ).all()
 
         match_ids = [row[0].id for row in rows]

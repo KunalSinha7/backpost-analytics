@@ -50,6 +50,10 @@ import type {
   PlayerStatsPublic,
   PlayersPublic,
   PrivateUserCreate,
+  ReadCompetitionsData,
+  ReadEventsData,
+  ReadMatchesData,
+  ReadPlayersData,
   SoccerMatchDetailPublic,
   SoccerMatchesPublic,
   StatsBombCompetition,
@@ -196,6 +200,14 @@ export class LoginService {
   }
 }
 
+// The `sort` / `order` query params the list endpoints accept.
+type Sort<T extends { query?: { sort?: unknown } }> = NonNullable<
+  NonNullable<T["query"]>["sort"]
+>
+type Order<T extends { query?: { order?: unknown } }> = NonNullable<
+  NonNullable<T["query"]>["order"]
+>
+
 export class SoccerService {
   public static async readCompetitions(options?: {
     skip?: number
@@ -204,11 +216,15 @@ export class SoccerService {
     hasEvents?: boolean
     has_matches?: boolean
     has_events?: boolean
+    sort?: Sort<ReadCompetitionsData>
+    order?: Order<ReadCompetitionsData>
     query?: {
       skip?: number
       limit?: number
       has_matches?: boolean
       has_events?: boolean
+      sort?: Sort<ReadCompetitionsData>
+      order?: Order<ReadCompetitionsData>
     }
   }): Promise<CompetitionsPublic> {
     const raw = options && "query" in options ? options.query : options
@@ -218,6 +234,8 @@ export class SoccerService {
           limit: raw.limit,
           has_matches: raw.has_matches ?? (raw as any)?.hasMatches,
           has_events: raw.has_events ?? (raw as any)?.hasEvents,
+          sort: raw.sort,
+          order: raw.order,
         }
       : undefined
     const res = await readCompetitions({ query })
@@ -257,6 +275,8 @@ export class SoccerService {
     team_id?: string | null
     skip?: number
     limit?: number
+    sort?: Sort<ReadMatchesData>
+    order?: Order<ReadMatchesData>
     query?: {
       competition_season_id?: string | null
       has_events?: boolean
@@ -264,6 +284,8 @@ export class SoccerService {
       team_id?: string | null
       skip?: number
       limit?: number
+      sort?: Sort<ReadMatchesData>
+      order?: Order<ReadMatchesData>
     }
   }): Promise<SoccerMatchesPublic> {
     const raw = options && "query" in options ? options.query : options
@@ -276,6 +298,8 @@ export class SoccerService {
           team_id: raw.team_id ?? (raw as any)?.teamId,
           skip: raw.skip,
           limit: raw.limit,
+          sort: raw.sort,
+          order: raw.order,
         }
       : undefined
     const res = await readMatches({ query })
@@ -301,6 +325,8 @@ export class SoccerService {
     player?: string | null
     possession?: number | null
     team_id?: string | null
+    sort?: Sort<ReadEventsData>
+    order?: Order<ReadEventsData>
     query?: {
       match_id: string
       skip?: number
@@ -311,6 +337,8 @@ export class SoccerService {
       player?: string | null
       possession?: number | null
       team_id?: string | null
+      sort?: Sort<ReadEventsData>
+      order?: Order<ReadEventsData>
     }
   }): Promise<EventsPublic> {
     const raw = options && "query" in options ? options.query : options
@@ -325,6 +353,8 @@ export class SoccerService {
       player: raw?.player,
       possession: raw?.possession,
       team_id: raw?.team_id,
+      sort: raw?.sort,
+      order: raw?.order,
     }
     const res = await readEvents({ query })
     return res.data
@@ -391,10 +421,14 @@ export class SoccerService {
     name_search?: string | null
     skip?: number
     limit?: number
+    sort?: Sort<ReadPlayersData>
+    order?: Order<ReadPlayersData>
     query?: {
       name_search?: string | null
       skip?: number
       limit?: number
+      sort?: Sort<ReadPlayersData>
+      order?: Order<ReadPlayersData>
     }
   }): Promise<PlayersPublic> {
     const raw = options && "query" in options ? options.query : options
@@ -403,6 +437,8 @@ export class SoccerService {
           name_search: raw.name_search ?? (raw as any)?.nameSearch,
           skip: raw.skip,
           limit: raw.limit,
+          sort: raw.sort,
+          order: raw.order,
         }
       : undefined
     const res = await readPlayers({ query })

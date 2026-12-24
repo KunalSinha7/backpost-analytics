@@ -10,6 +10,7 @@ from app.api.exceptions.player import (
 )
 from app.api.repositories.event import EventRepository
 from app.api.repositories.player import PlayerRepository
+from app.api.sorting import PlayerSort, SortOrder
 from app.core.models.event import EventPublic
 from app.core.models.player import Player, PlayerPublic
 from app.core.models.player_stats import (
@@ -58,8 +59,12 @@ class PlayerService:
         skip: int = 0,
         limit: int = 100,
         name_search: str | None = None,
+        sort: PlayerSort | None = None,
+        order: SortOrder | None = None,
     ) -> tuple[list[tuple[Player, int]], int]:
-        return self.repo.list_all(skip=skip, limit=limit, name_search=name_search)
+        return self.repo.list_all(
+            skip=skip, limit=limit, name_search=name_search, sort=sort, order=order
+        )
 
     def get_player(self, player_id: uuid.UUID) -> PlayerPublic | None:
         player = self.repo.get_by_id(player_id)

@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.api.deps import SessionDep
 from app.api.services.match import MatchService
+from app.api.sorting import MatchSort, SortOrder
 from app.core.models.match import (
     SoccerMatchDetailPublic,
     SoccerMatchesPublic,
@@ -26,6 +27,8 @@ def read_matches(
     has_events: bool = False,
     team_name: str | None = None,
     team_id: uuid.UUID | None = None,
+    sort: MatchSort | None = None,
+    order: SortOrder | None = None,
 ) -> Any:
     rows, count, has_events_ids = MatchService(session).list_matches(
         skip=skip,
@@ -34,6 +37,8 @@ def read_matches(
         has_events=has_events,
         team_name=team_name,
         team_id=team_id,
+        sort=sort,
+        order=order,
     )
     return SoccerMatchesPublic(
         data=[

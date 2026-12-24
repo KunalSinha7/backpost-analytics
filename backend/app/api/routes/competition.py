@@ -6,6 +6,7 @@ from sqlmodel import SQLModel
 
 from app.api.deps import SessionDep, get_current_active_superuser
 from app.api.services.competition import CompetitionService
+from app.api.sorting import CompetitionSort, SortOrder
 from app.core.models import User
 from app.core.models.competition import CompetitionPublic, CompetitionsPublic
 from app.core.models.job import JobPublic
@@ -23,9 +24,16 @@ def read_competitions(
     limit: int = 100,
     has_matches: bool = False,
     has_events: bool = False,
+    sort: CompetitionSort | None = None,
+    order: SortOrder | None = None,
 ) -> Any:
     rows, count = CompetitionService(session).list_competitions(
-        skip=skip, limit=limit, has_matches=has_matches, has_events=has_events
+        skip=skip,
+        limit=limit,
+        has_matches=has_matches,
+        has_events=has_events,
+        sort=sort,
+        order=order,
     )
     return CompetitionsPublic(
         data=[

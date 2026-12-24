@@ -47,6 +47,13 @@ interface ServerPaginationProps {
   pageSize: number
   onPageChange: (page: number) => void
   onPageSizeChange: (size: number) => void
+  // The server orders the whole result set, so only the columns it can order
+  // by are sortable. Without this, none are: sorting one page would be wrong.
+  sorting?: {
+    columns: readonly string[]
+    state: SortingState
+    onChange: (sorting: SortingState) => void
+  }
 }
 
 // v9 only registers what we list; these sortFns are the ones the default
@@ -83,21 +90,37 @@ export function DataTable<TData extends RowData>({
   onRowClick,
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = useState<SortingState>([])
+  const serverSorting = serverPagination?.sorting
 
   const table = useTable({
     features: dataTableFeatures,
     data,
-    columns,
-    onSortingChange: setSorting,
+    columns: serverPagination
+      ? (columns.map((column) => {
+          const id =
+            column.id ?? ("accessorKey" in column ? column.accessorKey : "")
+          return {
+            ...column,
+            enableSorting: serverSorting?.columns.includes(String(id)) ?? false,
+          }
+        }) as typeof columns)
+      : columns,
     enableSorting,
     ...(serverPagination
       ? {
           manualPagination: true,
+          manualSorting: true,
+          onSortingChange: (updater) =>
+            serverSorting?.onChange(
+              typeof updater === "function"
+                ? updater(serverSorting.state)
+                : updater,
+            ),
           pageCount: Math.ceil(
             serverPagination.totalCount / serverPagination.pageSize,
           ),
           state: {
-            sorting,
+            sorting: serverSorting?.state ?? [],
             pagination: {
               pageIndex: serverPagination.page,
               pageSize: serverPagination.pageSize,
@@ -105,6 +128,7 @@ export function DataTable<TData extends RowData>({
           },
         }
       : {
+          onSortingChange: setSorting,
           state: { sorting },
           initialState: {
             pagination: { pageIndex: 0, pageSize: pageSize ?? 10 },

@@ -6,7 +6,8 @@ from sqlalchemy import select as sa_select
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, select
 
-from app.api.repositories.ordering import newest_season_first
+from app.api.repositories.ordering import newest_season_first, sort_clauses
+from app.api.sorting import PlayerSort, SortOrder
 from app.core.models.competition import Competition, CompetitionSeason, Season
 from app.core.models.lineup import Lineup
 from app.core.models.lineup_position import LineupPosition
@@ -35,20 +36,36 @@ class PlayerRepository:
         skip: int = 0,
         limit: int = 100,
         name_search: str | None = None,
+        sort: PlayerSort | None = None,
+        order: SortOrder | None = None,
     ) -> tuple[list[tuple[Player, int]], int]:
         count_stmt = select(func.count()).select_from(Player)
         if name_search:
             count_stmt = count_stmt.where(col(Player.name).ilike(f"%{name_search}%"))
         count = self.session.exec(count_stmt).one()
 
+        match_count = func.count(col(Lineup.id))
         stmt = (
-            select(Player, func.count(col(Lineup.id)).label("match_count"))
+            select(Player, match_count.label("match_count"))
             .outerjoin(
                 Lineup,
                 col(Lineup.player_id) == col(Player.id),
             )
             .group_by(col(Player.id))
-            .order_by(col(Player.name))
+            .order_by(
+                *sort_clauses(
+                    {
+                        "name": col(Player.name),
+                        "nationality": col(Player.nationality),
+                        "statsbomb_id": col(Player.statsbomb_id),
+                        "match_count": match_count,
+                    },
+                    sort,
+                    order,
+                    default=[col(Player.name)],
+                    tiebreaker=col(Player.id),
+                )
+            )
             .offset(skip)
             .limit(limit)
         )

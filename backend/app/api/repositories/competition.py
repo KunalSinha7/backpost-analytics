@@ -4,6 +4,8 @@ from sqlalchemy import distinct, func
 from sqlalchemy import select as sa_select
 from sqlmodel import Session, col, select
 
+from app.api.repositories.ordering import sort_clauses
+from app.api.sorting import CompetitionSort, SortOrder
 from app.core.db import STATSBOMB_SOURCE_KEY
 from app.core.models.competition import Competition, CompetitionSeason, Season
 from app.core.models.data_source import DataSource
@@ -34,6 +36,8 @@ class CompetitionRepository:
         limit: int = 100,
         has_matches: bool = False,
         has_events: bool = False,
+        sort: CompetitionSort | None = None,
+        order: SortOrder | None = None,
     ) -> tuple[list[tuple[CompetitionSeason, Competition, Season, int, int]], int]:
         from app.core.models.event import Event
         from app.core.models.match import SoccerMatch
@@ -101,7 +105,22 @@ class CompetitionRepository:
                 matches_with_events.c.match_id == col(SoccerMatch.id),
             )
             .group_by(col(CompetitionSeason.id), col(Competition.id), col(Season.id))
-            .order_by(col(Competition.name))
+            .order_by(
+                *sort_clauses(
+                    {
+                        "competition_name": col(Competition.name),
+                        "country_name": col(Competition.country_name),
+                        "season_name": col(Season.name),
+                        "competition_gender": col(Competition.gender),
+                        "competition_youth": col(Competition.is_youth),
+                        "competition_international": col(Competition.is_international),
+                    },
+                    sort,
+                    order,
+                    default=[col(Competition.name)],
+                    tiebreaker=col(CompetitionSeason.id),
+                )
+            )
             .offset(skip)
             .limit(limit)
         )
