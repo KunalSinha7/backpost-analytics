@@ -329,6 +329,18 @@
             ],
             "title": "Player"
           },
+          "player_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Player Id"
+          },
           "possession": {
             "anyOf": [
               {
@@ -656,6 +668,11 @@
             "title": "Match Id",
             "type": "string"
           },
+          "player_id": {
+            "format": "uuid",
+            "title": "Player Id",
+            "type": "string"
+          },
           "player_name": {
             "maxLength": 255,
             "title": "Player Name",
@@ -693,6 +710,7 @@
           "statsbomb_player_id",
           "jersey_number",
           "id",
+          "player_id",
           "team_name",
           "player_name"
         ],

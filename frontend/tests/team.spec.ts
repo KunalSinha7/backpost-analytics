@@ -108,3 +108,26 @@ for (const id of ["00000000-0000-0000-0000-000000000000", "not-a-uuid"]) {
     await expect(page.getByTestId("not-found")).toBeVisible()
   })
 }
+
+test("a player picked on a match page opens their page for that match", async ({
+  page,
+}) => {
+  const team = await findTeam(page)
+  test.skip(!team && !process.env.CI, "no match stats have been built")
+  expect(team).toBeDefined()
+  const { data } = await api<{ data: { match_id: string }[] }>(
+    page,
+    `/players/${team!.player_id}/matches?limit=1`,
+  )
+  const matchId = data[0].match_id
+
+  await page.goto(`/match/${matchId}`)
+  await page
+    .locator(`a[href="/player/${team!.player_id}/match/${matchId}"]`)
+    .first()
+    .click()
+  await expect(page).toHaveURL(
+    new RegExp(`/player/${team!.player_id}/match/${matchId}$`),
+  )
+  await expect(page.getByRole("heading", { name: "Stints" })).toBeVisible()
+})

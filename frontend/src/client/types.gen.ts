@@ -199,6 +199,10 @@ export type EventPublic = {
      */
     player?: string | null;
     /**
+     * Player Id
+     */
+    player_id?: string | null;
+    /**
      * Pass Recipient
      */
     pass_recipient?: string | null;
@@ -379,6 +383,10 @@ export type LineupPublic = {
      * Id
      */
     id: string;
+    /**
+     * Player Id
+     */
+    player_id: string;
     /**
      * Team Name
      */

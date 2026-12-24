@@ -155,6 +155,8 @@ class EventPublic(EventBase):
     id: uuid.UUID
     team: str = Field(max_length=255)
     player: str | None = Field(default=None, max_length=255)
+    # For links to the player's page for this match.
+    player_id: uuid.UUID | None = None
     pass_recipient: str | None = Field(default=None, max_length=255)
     possession_team_name: str | None = Field(default=None, max_length=255)
 
@@ -169,7 +171,6 @@ class EventPublic(EventBase):
                 exclude={
                     "team_id",
                     "possession_team_id",
-                    "player_id",
                     "pass_recipient_id",
                     "position_id",
                     "substitution_replacement_id",
