@@ -12,6 +12,7 @@ from app.api.services.event_counts import (
     in_sections,
     key_stats,
 )
+from app.core.key_stats import totals
 from app.core.models.stat_group import StatGroupMember
 
 ROWS = [
@@ -53,7 +54,7 @@ ROWS = [
 
 
 def test_key_stats() -> None:
-    stats = {name: (total, pct) for name, total, pct in key_stats(ROWS)}
+    stats = {name: (total, pct) for name, total, pct in key_stats(totals(ROWS))}
     assert stats == {
         "Goals": (2, None),
         "Shots": (5, None),
@@ -87,14 +88,16 @@ def test_key_stats() -> None:
 
 
 def test_team_only_stats_are_for_teams() -> None:
-    team = {name: total for name, total, _ in key_stats(ROWS, team=True)}
+    team = {
+        name: total for name, total, _ in key_stats(totals(ROWS, team=True), team=True)
+    }
     assert team["Opponent own goals"] == 1
     assert len(team) == len(KEY_STATS)
 
 
 @pytest.mark.parametrize("rows", [[], [("Shot", "", "", 0)]])
 def test_no_percentage_without_a_base(rows: list) -> None:
-    stats = {name: pct for name, _, pct in key_stats(rows)}
+    stats = {name: pct for name, _, pct in key_stats(totals(rows))}
     assert stats["Shots on target"] is None
     assert stats["Passes completed"] is None
 
@@ -157,3 +160,10 @@ def test_sections_sharing_a_position_stay_apart() -> None:
 def test_rated_stats_are_the_ones_with_a_base() -> None:
     assert {"Passes completed", "Shots on target"} <= RATED
     assert "Passes" not in RATED
+
+
+def test_stored_totals_missing_a_stat_read_as_zero() -> None:
+    stats = {name: (total, pct) for name, total, pct in key_stats({"Passes": 4})}
+    assert stats["Passes"] == (4, None)
+    # No completed passes stored: 0 of 4.
+    assert stats["Passes completed"] == (0, 0.0)

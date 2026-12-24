@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlmodel import Session, col, select
 
 from app.core.db import engine
+from app.core.key_stats import totals as key_stat_totals
 from app.core.models.competition import Competition, CompetitionSeason
 from app.core.models.player import Player
 from app.core.models.player_stats import (
@@ -63,6 +64,9 @@ PLAYER_TABLES = [
     "player_competition_season_event_count",
     "player_career_stats",
     "player_career_event_count",
+    "player_match_key_stat",
+    "player_competition_season_key_stat",
+    "player_career_key_stat",
 ]
 TEAM_TABLES = [table.replace("player", "team") for table in PLAYER_TABLES]
 STATS_TABLES = PLAYER_TABLES + TEAM_TABLES
@@ -176,7 +180,7 @@ _TEAM_XG = "round(xg_for::numeric, 6), round(xg_against::numeric, 6)"
 
 def _assert_sums(db: Session) -> None:
     """Season rows are exactly the sums of their match rows, and career rows
-    the sums of their season rows, counts included."""
+    the sums of their season rows, counts and key stats included."""
     checks = {
         "season rows": (
             "SELECT player_id, competition_season_id, appearances,"
@@ -239,11 +243,59 @@ def _assert_sums(db: Session) -> None:
             "SELECT team_id, type_name, qualifier, value, sum(count)"
             " FROM team_competition_season_event_count GROUP BY 1, 2, 3, 4",
         ),
+        "season key stats": (
+            "SELECT player_id, competition_season_id, name, total"
+            " FROM player_competition_season_key_stat",
+            "SELECT s.player_id, s.competition_season_id, k.name, sum(k.total)"
+            " FROM player_match_stats s JOIN player_match_key_stat k"
+            " USING (player_id, match_id) GROUP BY 1, 2, 3",
+        ),
+        "career key stats": (
+            "SELECT player_id, name, total FROM player_career_key_stat",
+            "SELECT player_id, name, sum(total)"
+            " FROM player_competition_season_key_stat GROUP BY 1, 2",
+        ),
+        "team season key stats": (
+            "SELECT team_id, competition_season_id, name, total"
+            " FROM team_competition_season_key_stat",
+            "SELECT s.team_id, s.competition_season_id, k.name, sum(k.total)"
+            " FROM team_match_stats s JOIN team_match_key_stat k"
+            " USING (team_id, match_id) GROUP BY 1, 2, 3",
+        ),
+        "team career key stats": (
+            "SELECT team_id, name, total FROM team_career_key_stat",
+            "SELECT team_id, name, sum(total)"
+            " FROM team_competition_season_key_stat GROUP BY 1, 2",
+        ),
     }
     for name, (stored, expected) in checks.items():
         assert set(db.execute(text(stored)).tuples()) == set(
             db.execute(text(expected)).tuples()
         ), name
+    # Match key stats are the non-zero totals of that match's counts.
+    for entity in ("player", "team"):
+        counts: dict[tuple, list] = {}
+        for entity_id, match_id, *row in db.execute(
+            text(
+                f"SELECT {entity}_id, match_id, type_name, qualifier, value, count"
+                f" FROM {entity}_match_event_count"
+            )
+        ).tuples():
+            counts.setdefault((entity_id, match_id), []).append(tuple(row))
+        expected_totals = {
+            (*key, name, total)
+            for key, rows in counts.items()
+            for name, total in key_stat_totals(rows, team=entity == "team").items()
+            if total
+        }
+        stored_totals = set(
+            db.execute(
+                text(
+                    f"SELECT {entity}_id, match_id, name, total FROM {entity}_match_key_stat"
+                )
+            ).tuples()
+        )
+        assert stored_totals == expected_totals, f"{entity} match key stats"
 
 
 def _snapshot(db: Session) -> dict[str, set[tuple[Any, ...]]]:
@@ -1617,6 +1669,25 @@ def test_counts_by_qualifier_value_for_players_and_teams(db: Session) -> None:
     )
     team_id = _team_id(db, home)
     assert _breakdown(db, "team_career_event_count", "team_id", team_id) == expected
+
+    # Key stats are stored from the counts; zeros (tackles) get no row.
+    key_stats = {
+        "Passes": 3,
+        "Passes completed": 1,
+        "Crosses": 1,
+        "Shots": 1,
+        "Shots on target": 1,
+        "Goals": 1,
+    }
+    for table, key, entity_id in (
+        ("player_match_key_stat", "player_id", player_id),
+        ("team_career_key_stat", "team_id", team_id),
+    ):
+        stored = db.execute(
+            text(f"SELECT name, total FROM {table} WHERE {key} = :e"),
+            {"e": entity_id},
+        ).all()
+        assert dict(stored) == key_stats, table
     _assert_sums(db)
 
 

@@ -7,6 +7,7 @@ import uuid
 from sqlalchemy import text
 from sqlmodel import Session
 
+from app.stats.repositories import key_stats
 from app.stats.repositories.qualifiers import BREAKDOWN
 
 Key = tuple[uuid.UUID, uuid.UUID]
@@ -149,6 +150,7 @@ class TeamStatsRepository:
         )
         self.session.execute(text(_MATCH_ROWS), params)
         self.session.execute(text(_MATCH_COUNTS), params)
+        key_stats.write_match(self.session, "team", match_id)
 
     def rollup(self, entity_id: uuid.UUID, competition_season_id: uuid.UUID) -> None:
         """Re-sum the team's season row from its match rows. No match rows
@@ -166,6 +168,7 @@ class TeamStatsRepository:
         )
         self.session.execute(text(_SEASON_ROW), params)
         self.session.execute(text(_SEASON_COUNTS), params)
+        self.session.execute(text(key_stats.season_sql("team")), params)
 
     def rollup_career(self, entity_id: uuid.UUID) -> None:
         """Re-sum the team's career row from its season rows. No season rows
@@ -176,6 +179,7 @@ class TeamStatsRepository:
         )
         self.session.execute(text(_CAREER_ROW), params)
         self.session.execute(text(_CAREER_COUNTS), params)
+        self.session.execute(text(key_stats.career_sql("team")), params)
 
     def season_keys(self) -> set[Key]:
         """(team, competition season) of every season row."""
