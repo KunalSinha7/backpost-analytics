@@ -3,6 +3,10 @@ code, so groups can change, and a new provider's stats can be placed, without
 a deploy. The stats themselves are defined in api.services.event_counts;
 membership is by stat name. A stat without a row is shown in an "Other"
 section, never hidden.
+
+Rows are keyed by the stat's name, so renaming or adding a key stat in code
+needs a data migration that renames or inserts its stat_group_member row
+(test_every_key_stat_is_placed_in_a_section fails until it does).
 """
 
 import uuid

@@ -115,19 +115,23 @@ test("a player picked on a match page opens their page for that match", async ({
   const team = await findTeam(page)
   test.skip(!team && !process.env.CI, "no match stats have been built")
   expect(team).toBeDefined()
-  const { data } = await api<{ data: { match_id: string }[] }>(
-    page,
-    `/players/${team!.player_id}/matches?limit=1`,
-  )
-  const matchId = data[0].match_id
+  const matchId = team!.match_id
+  const playerMatch = new RegExp(`/player/${team!.player_id}/match/${matchId}$`)
 
   await page.goto(`/match/${matchId}`)
   await page
     .locator(`a[href="/player/${team!.player_id}/match/${matchId}"]`)
     .first()
     .click()
-  await expect(page).toHaveURL(
-    new RegExp(`/player/${team!.player_id}/match/${matchId}$`),
-  )
+  await expect(page).toHaveURL(playerMatch)
   await expect(page.getByRole("heading", { name: "Stints" })).toBeVisible()
+
+  // The events table: the link wins over the row's own click (the visualizer).
+  // Any player on the first page of events; this one may not be on it.
+  await page.goto(`/match/${matchId}/events`)
+  await page
+    .locator(`a[href$="/match/${matchId}"][href^="/player/"]`)
+    .first()
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/player/[^/]+/match/${matchId}$`))
 })

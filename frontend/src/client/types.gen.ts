@@ -504,6 +504,10 @@ export type PlayerKeyStat = {
      */
     group: string;
     /**
+     * Rated
+     */
+    rated: boolean;
+    /**
      * Total
      */
     total: number;
@@ -533,6 +537,10 @@ export type PlayerMatchKeyStat = {
      * Group
      */
     group: string;
+    /**
+     * Rated
+     */
+    rated: boolean;
     /**
      * Count
      */
@@ -1332,6 +1340,10 @@ export type TeamKeyStat = {
      */
     group: string;
     /**
+     * Rated
+     */
+    rated: boolean;
+    /**
      * Total
      */
     total: number;
@@ -1357,6 +1369,10 @@ export type TeamMatchKeyStat = {
      * Group
      */
     group: string;
+    /**
+     * Rated
+     */
+    rated: boolean;
     /**
      * Count
      */

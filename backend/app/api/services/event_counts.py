@@ -178,6 +178,10 @@ def by_type(rows: Iterable[CountRow]) -> list[tuple[CountRow, list[CountRow]]]:
 # The section of a key stat without a stat_group_member row: shown last.
 OTHER = "Other"
 
+# Key stats with a percentage (a share of another stat). Their pct is null
+# when that stat is 0, so pages decide on columns from this, not the values.
+RATED = frozenset(s.name for s in KEY_STATS if s.of)
+
 Layout = dict[str, tuple[str, int, int]]
 
 
@@ -188,9 +192,10 @@ def in_sections(
     position in it, from the stat_group tables. Unplaced stats go in OTHER,
     last, in catalog order."""
     last = (OTHER, 1 << 30, 0)
+    # Sections sharing a position are kept apart, in name order.
     placed = [
         (layout.get(name, last), i, name, total, pct)
         for i, (name, total, pct) in enumerate(stats)
     ]
-    placed.sort(key=lambda p: (p[0][1], p[0][2], p[1]))
+    placed.sort(key=lambda p: (p[0][1], p[0][0], p[0][2], p[1]))
     return [(name, where[0], total, pct) for where, _, name, total, pct in placed]

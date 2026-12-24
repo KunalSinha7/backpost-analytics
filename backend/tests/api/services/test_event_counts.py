@@ -7,6 +7,7 @@ from sqlmodel import Session, select
 from app.api.services.event_counts import (
     KEY_STATS,
     OTHER,
+    RATED,
     by_type,
     in_sections,
     key_stats,
@@ -135,3 +136,24 @@ def test_every_key_stat_is_placed_in_a_section(db: Session) -> None:
     row would land in "Other"."""
     placed = set(db.exec(select(StatGroupMember.stat_name)).all())
     assert placed == {s.name for s in KEY_STATS}
+
+
+def test_sections_sharing_a_position_stay_apart() -> None:
+    layout = {
+        "A1": ("Beta", 1, 0),
+        "B1": ("Alpha", 1, 0),
+        "A2": ("Beta", 1, 1),
+        "B2": ("Alpha", 1, 1),
+    }
+    stats = [(n, 0, None) for n in ("A1", "B1", "A2", "B2")]
+    assert [g for _, g, _, _ in in_sections(stats, layout)] == [
+        "Alpha",
+        "Alpha",
+        "Beta",
+        "Beta",
+    ]
+
+
+def test_rated_stats_are_the_ones_with_a_base() -> None:
+    assert {"Passes completed", "Shots on target"} <= RATED
+    assert "Passes" not in RATED

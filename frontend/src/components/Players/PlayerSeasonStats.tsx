@@ -25,8 +25,12 @@ const XG = {
 } as const
 
 const overview: ExtraColumn<Row>[] = [
-  { header: "Apps", value: (r) => r.appearances },
-  { header: "Minutes", value: (r) => Math.round(r.minutes_played) },
+  { header: "Apps", value: (r) => r.appearances, totalOnly: true },
+  {
+    header: "Minutes",
+    value: (r) => Math.round(r.minutes_played),
+    totalOnly: true,
+  },
   { header: "xG", value: (r, mode) => r[XG[mode]].toFixed(2) },
 ]
 

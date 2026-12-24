@@ -5,6 +5,7 @@ import { SoccerService } from "@/client"
 import {
   EventTypesTable,
   type ExtraColumn,
+  type Mode,
   StatSections,
   type StatsRow,
 } from "@/components/Stats/StatTables"
@@ -24,17 +25,17 @@ const perMatch = (
   perMatchValue: (r: Row) => number,
   digits = 0,
 ) => ({
-  value: (r: Row, mode: string) =>
+  value: (r: Row, mode: Mode) =>
     mode === "per_match"
       ? perMatchValue(r).toFixed(2)
       : total(r).toFixed(digits),
 })
 
 const overview: ExtraColumn<Row>[] = [
-  { header: "P", value: (r) => r.matches_played },
-  { header: "W", value: (r) => r.wins },
-  { header: "D", value: (r) => r.draws },
-  { header: "L", value: (r) => r.losses },
+  { header: "P", value: (r) => r.matches_played, totalOnly: true },
+  { header: "W", value: (r) => r.wins, totalOnly: true },
+  { header: "D", value: (r) => r.draws, totalOnly: true },
+  { header: "L", value: (r) => r.losses, totalOnly: true },
   {
     header: "GF",
     ...perMatch(

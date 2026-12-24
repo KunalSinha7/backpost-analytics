@@ -112,14 +112,19 @@ test("a player with no minutes shows 0 minutes and 0 per-90", async ({
   expect(player).toBeDefined()
 
   await page.goto(`/player/${player!.id}`)
+  // Sections are data (stat_group), so find Overview by its heading.
   const cells = page
+    .locator("section", {
+      has: page.getByRole("heading", { name: "Overview" }),
+    })
     .getByRole("row")
     .filter({ hasText: "Career" })
     .getByRole("cell")
   // Overview cells: season, apps, minutes, xG, then key stats.
   await expect(cells.nth(2)).toHaveText("0")
   await page.getByRole("tab", { name: "Per 90" }).click()
-  await expect(cells.nth(3)).toHaveText("0.00")
+  // Per 90 drops apps and minutes (counts): season, xG, then key stats.
+  await expect(cells.nth(1)).toHaveText("0.00")
   await expect(page.getByTestId("error-component")).not.toBeVisible()
 })
 

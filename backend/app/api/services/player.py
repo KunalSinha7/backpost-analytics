@@ -13,6 +13,7 @@ from app.api.repositories.event import EventRepository
 from app.api.repositories.player import PlayerRepository
 from app.api.repositories.stat_group import StatGroupRepository
 from app.api.services.event_counts import (
+    RATED,
     CountRow,
     Layout,
     by_type,
@@ -71,6 +72,7 @@ def _totals(
             PlayerKeyStat(
                 name=name,
                 group=group,
+                rated=name in RATED,
                 total=total,
                 per_90=_per_90(total, minutes),
                 per_match=per_match(total),
@@ -205,6 +207,7 @@ class PlayerService:
                 PlayerMatchKeyStat(
                     name=name,
                     group=group,
+                    rated=name in RATED,
                     count=count,
                     per_90=_per_90(count, stats.minutes_played),
                     pct=pct,

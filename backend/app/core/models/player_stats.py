@@ -185,6 +185,8 @@ class PlayerKeyStat(SQLModel):
     # Its page section (stat_group); "Other" when it has none. Key stats come
     # ordered by section, then by their position in it.
     group: str
+    # Has a percentage, though pct is null when its base is 0.
+    rated: bool
     total: int
     per_90: float
     per_match: float
@@ -238,6 +240,8 @@ class PlayerMatchKeyStat(SQLModel):
     # Its page section (stat_group); "Other" when it has none. Key stats come
     # ordered by section, then by their position in it.
     group: str
+    # Has a percentage, though pct is null when its base is 0.
+    rated: bool
     count: int
     per_90: float
     pct: float | None

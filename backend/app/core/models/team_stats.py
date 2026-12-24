@@ -183,6 +183,8 @@ class TeamKeyStat(SQLModel):
     # Its page section (stat_group); "Other" when it has none. Key stats come
     # ordered by section, then by their position in it.
     group: str
+    # Has a percentage, though pct is null when its base is 0.
+    rated: bool
     total: int
     per_match: float
     pct: float | None
@@ -230,6 +232,8 @@ class TeamMatchKeyStat(SQLModel):
     # Its page section (stat_group); "Other" when it has none. Key stats come
     # ordered by section, then by their position in it.
     group: str
+    # Has a percentage, though pct is null when its base is 0.
+    rated: bool
     count: int
     pct: float | None
 

@@ -866,6 +866,10 @@
             "title": "Per Match",
             "type": "number"
           },
+          "rated": {
+            "title": "Rated",
+            "type": "boolean"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -874,6 +878,7 @@
         "required": [
           "name",
           "group",
+          "rated",
           "total",
           "per_90",
           "per_match",
@@ -910,11 +915,16 @@
           "per_90": {
             "title": "Per 90",
             "type": "number"
+          },
+          "rated": {
+            "title": "Rated",
+            "type": "boolean"
           }
         },
         "required": [
           "name",
           "group",
+          "rated",
           "count",
           "per_90",
           "pct"
@@ -2281,6 +2291,10 @@
             "title": "Per Match",
             "type": "number"
           },
+          "rated": {
+            "title": "Rated",
+            "type": "boolean"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -2289,6 +2303,7 @@
         "required": [
           "name",
           "group",
+          "rated",
           "total",
           "per_match",
           "pct"
@@ -2320,11 +2335,16 @@
               }
             ],
             "title": "Pct"
+          },
+          "rated": {
+            "title": "Rated",
+            "type": "boolean"
           }
         },
         "required": [
           "name",
           "group",
+          "rated",
           "count",
           "pct"
         ],

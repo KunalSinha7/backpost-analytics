@@ -131,13 +131,15 @@ export interface StatsRow {
   // The career (or all-time) row, shown last and in bold.
   summary?: boolean
   // Ordered by section, then by position in it (the stat_group tables).
-  key_stats: (KeyStatLine & { group: string })[]
+  key_stats: (KeyStatLine & { group: string; rated: boolean })[]
 }
 
 // A column that isn't a key stat, such as minutes or xG.
 export interface ExtraColumn<R> {
   header: string
   value: (row: R, mode: Mode) => string | number
+  // A count with no rate, such as minutes: shown under Totals only.
+  totalOnly?: boolean
 }
 
 const keyStatValue = (stat: KeyStatLine, mode: Mode) => {
@@ -154,7 +156,7 @@ function sectionColumns<R extends StatsRow>(
   const stats = rows[0].key_stats.filter((s) => s.group === group)
   const label: ColumnDef<DataTableFeatures, R> = {
     id: "label",
-    header: rows.length > 1 ? "Season" : "",
+    header: rows.length > 1 ? "Season" : "Match",
     cell: ({ row }) =>
       row.original.summary ? (
         <span className="font-semibold">{row.original.label}</span>
@@ -166,13 +168,15 @@ function sectionColumns<R extends StatsRow>(
     row.key_stats.find((s) => s.name === name)
   return [
     label,
-    ...extra.map(
-      (c, i): ColumnDef<DataTableFeatures, R> => ({
-        id: `extra-${i}`,
-        header: c.header,
-        cell: ({ row }) => mono(c.value(row.original, mode)),
-      }),
-    ),
+    ...extra
+      .filter((c) => mode === "total" || !c.totalOnly)
+      .map(
+        (c, i): ColumnDef<DataTableFeatures, R> => ({
+          id: `extra-${i}`,
+          header: c.header,
+          cell: ({ row }) => mono(c.value(row.original, mode)),
+        }),
+      ),
     ...stats.flatMap((stat): ColumnDef<DataTableFeatures, R>[] => {
       const value: ColumnDef<DataTableFeatures, R> = {
         id: stat.name,
@@ -183,8 +187,8 @@ function sectionColumns<R extends StatsRow>(
         },
       }
       // A percentage of a related stat (passes completed of passes): the
-      // same in every mode.
-      if (!rows.some((r) => find(r, stat.name)?.pct != null)) return [value]
+      // same in every mode, and "—" where that stat is 0.
+      if (!stat.rated) return [value]
       return [
         value,
         {

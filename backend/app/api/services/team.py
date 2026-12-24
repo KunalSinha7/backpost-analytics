@@ -12,6 +12,7 @@ from app.api.exceptions.team import (
 from app.api.repositories.stat_group import StatGroupRepository
 from app.api.repositories.team import TeamRepository
 from app.api.services.event_counts import (
+    RATED,
     CountRow,
     Layout,
     by_type,
@@ -67,6 +68,7 @@ def _totals(
             TeamKeyStat(
                 name=name,
                 group=group,
+                rated=name in RATED,
                 total=total,
                 per_match=_per_match(total, played),
                 pct=pct,
@@ -157,7 +159,13 @@ class TeamService:
         return TeamMatchPublic(
             **summary.model_dump(),
             key_stats=[
-                TeamMatchKeyStat(name=name, group=group, count=count, pct=pct)
+                TeamMatchKeyStat(
+                    name=name,
+                    group=group,
+                    rated=name in RATED,
+                    count=count,
+                    pct=pct,
+                )
                 for name, group, count, pct in in_sections(
                     key_stats(counts, team=True),
                     StatGroupRepository(self.session).layout(),
