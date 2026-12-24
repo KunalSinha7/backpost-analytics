@@ -42,7 +42,11 @@ test("a player opens from the Players table, then one of their matches", async (
   page,
 }) => {
   const player = await findPlayer(page, (minutes) => minutes > 0)
-  test.skip(!player, "no player with minutes has been ingested")
+  test.skip(
+    !player && !process.env.CI,
+    "no player with minutes has been ingested",
+  )
+  expect(player).toBeDefined()
   const { data: matches } = await api<{ data: PlayerMatch[] }>(
     page,
     `/players/${player!.id}/matches?limit=1`,
@@ -86,7 +90,11 @@ test("a player with no minutes shows 0 minutes and 0 per-90", async ({
   page,
 }) => {
   const player = await findPlayer(page, (minutes) => minutes === 0)
-  test.skip(!player, "no player without minutes has been ingested")
+  test.skip(
+    !player && !process.env.CI,
+    "no player without minutes has been ingested",
+  )
+  expect(player).toBeDefined()
 
   await page.goto(`/player/${player!.id}`)
   const cells = page
@@ -115,7 +123,8 @@ test("a match the player isn't in is not found, under the player's header", asyn
 }) => {
   await page.goto("/soccer/players")
   const { data } = await api<{ data: Player[] }>(page, "/players/?limit=1")
-  test.skip(!data.length, "no player has been ingested")
+  test.skip(!data.length && !process.env.CI, "no player has been ingested")
+  expect(data.length).toBeGreaterThan(0)
 
   await page.goto(
     `/player/${data[0].id}/match/00000000-0000-0000-0000-000000000000`,

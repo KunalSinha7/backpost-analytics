@@ -3,7 +3,8 @@ import { expect, type Page, test } from "@playwright/test"
 // #124: a match is its own page, /match/{id}, with Overview, Events and
 // Visualize sections. Specs share the dev database, so matches are picked
 // through the API rather than by id.
-// CI seeds two matches, one with events and one without
+// CI seeds two matches, one with events and one without, and these tests fail
+// there if the seed is missing; locally they skip on an empty database
 // (backend/tests/utils/seed_e2e.py, #154).
 
 type Match = { id: string; home_team: string; has_events: boolean }
@@ -24,7 +25,8 @@ test("a match opens from the Matches table, with tabs and filters in the URL", a
   page,
 }) => {
   const match = await findMatch(page, true)
-  test.skip(!match, "no match with events has been ingested")
+  test.skip(!match && !process.env.CI, "no match with events has been ingested")
+  expect(match).toBeDefined()
 
   // The API returned the newest match with events: the first page with
   // "Events only" checked lists it.
@@ -85,7 +87,11 @@ test("a match without events shows its overview and empty event tabs", async ({
   page,
 }) => {
   const match = await findMatch(page, false)
-  test.skip(!match, "no match without events has been ingested")
+  test.skip(
+    !match && !process.env.CI,
+    "no match without events has been ingested",
+  )
+  expect(match).toBeDefined()
 
   await page.goto(`/match/${match!.id}`)
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
