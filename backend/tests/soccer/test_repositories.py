@@ -224,6 +224,9 @@ def test_match_list_all_has_events_filter(db: Session) -> None:
     assert match_without.id not in ids
 
 
+# ── EventRepository ────────────────────────────────────────────────────────
+
+
 def test_event_list_by_match(db: Session) -> None:
     comp = create_competition(db, statsbomb_id=3001, season_id=3001)
     match = create_match(db, comp.id, statsbomb_id=30001)
