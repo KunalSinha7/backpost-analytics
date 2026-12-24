@@ -1,7 +1,7 @@
 import uuid
 from typing import Any, cast
 
-from sqlalchemy import Select, and_, union
+from sqlalchemy import and_
 from sqlalchemy import select as sa_select
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, func, or_, select
@@ -151,39 +151,3 @@ class MatchRepository:
             return None
         match, home_team, away_team, competition_name, season_name, has_events = row
         return match, home_team, away_team, competition_name, season_name, has_events
-
-    def list_distinct_teams(
-        self,
-        competition_season_id: uuid.UUID | None = None,
-        has_events: bool = False,
-    ) -> list[str]:
-        """Distinct team names for the filter dropdown.
-
-        Sourced from `team.name` so the names offered are exactly the ones the
-        event filter can resolve.
-        """
-
-        def _team_select(fk: Any, alias: Any) -> Select[Any]:
-            stmt: Select[Any] = (
-                select(alias.name.label("team"))
-                .select_from(SoccerMatch)
-                .join(alias, fk == alias.id)
-            )
-            if competition_season_id is not None:
-                stmt = stmt.where(
-                    col(SoccerMatch.competition_season_id) == competition_season_id
-                )
-            if has_events:
-                stmt = stmt.where(self._events_exist_clause())
-            return stmt
-
-        home = cast(Any, aliased(Team))
-        away = cast(Any, aliased(Team))
-        combined = union(
-            _team_select(col(SoccerMatch.home_team_id), home),
-            _team_select(col(SoccerMatch.away_team_id), away),
-        ).subquery()
-        rows = self.session.exec(
-            select(combined.c.team).order_by(combined.c.team)
-        ).all()
-        return list(rows)

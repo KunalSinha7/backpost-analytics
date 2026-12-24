@@ -354,11 +354,6 @@ def test_matches_by_competition_snapshot(client: TestClient, seeded: Seed) -> No
     )
 
 
-@pytest.mark.usefixtures("seeded")
-def test_match_teams_snapshot(client: TestClient) -> None:
-    assert_matches_snapshot("match_teams.json", _get(client, "/matches/teams"))
-
-
 def test_events_snapshot(client: TestClient, seeded: Seed) -> None:
     assert_matches_snapshot(
         "events.json",

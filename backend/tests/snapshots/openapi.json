@@ -1939,22 +1939,6 @@
         "title": "SoccerMatchesPublic",
         "type": "object"
       },
-      "SoccerTeamsPublic": {
-        "properties": {
-          "data": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Data",
-            "type": "array"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "SoccerTeamsPublic",
-        "type": "object"
-      },
       "StatsBombCompetition": {
         "properties": {
           "competition_id": {
@@ -4013,71 +3997,6 @@
           }
         ],
         "summary": "Read Matches",
-        "tags": [
-          "soccer"
-        ]
-      }
-    },
-    "/api/v1/soccer/matches/teams": {
-      "get": {
-        "operationId": "readMatchTeams",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "competition_season_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Competition Season Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "has_events",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Has Events",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SoccerTeamsPublic"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Read Match Teams",
         "tags": [
           "soccer"
         ]
