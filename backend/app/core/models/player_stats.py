@@ -1,6 +1,6 @@
 """Calculated layer for players (#131, #125, #126): per-match rows, and their
 sums per competition season and per career. Written only by the `stats`
-module; see "Work queue and change propagation" in docs/data-architecture.md.
+module; see "Change propagation" in docs/data-architecture.md.
 
 Event counts by type live in child tables, so a rollup is a plain
 SUM … GROUP BY. Children cascade with their parent row. Every other foreign
