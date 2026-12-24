@@ -1,13 +1,13 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
-import type { ColumnDef } from "@tanstack/react-table"
 import { useState } from "react"
 import type { PlayerStatsTotals } from "@/client"
 import { SoccerService } from "@/client"
 import {
-  DataTable,
-  type DataTableFeatures,
-} from "@/components/Common/DataTable"
-import { EventTypesTable, KeyStatsTable } from "@/components/Stats/StatTables"
+  EventTypesTable,
+  type ExtraColumn,
+  StatSections,
+  type StatsRow,
+} from "@/components/Stats/StatTables"
 import {
   Select,
   SelectContent,
@@ -16,48 +16,18 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-type StatsRow = PlayerStatsTotals & { key: string; label: string }
+type Row = PlayerStatsTotals & StatsRow
 
-const mono = (v: string | number) => (
-  <span className="font-mono text-xs">{v}</span>
-)
+const XG = {
+  total: "xg",
+  per_90: "xg_per_90",
+  per_match: "xg_per_match",
+} as const
 
-const summaryColumns: ColumnDef<DataTableFeatures, StatsRow>[] = [
-  {
-    accessorKey: "label",
-    header: "Season",
-    cell: ({ row }) =>
-      row.original.key === "career" ? (
-        <span className="font-semibold">{row.original.label}</span>
-      ) : (
-        row.original.label
-      ),
-  },
-  {
-    accessorKey: "appearances",
-    header: "Apps",
-    cell: ({ row }) => mono(row.original.appearances),
-  },
-  {
-    accessorKey: "minutes_played",
-    header: "Minutes",
-    cell: ({ row }) => mono(Math.round(row.original.minutes_played)),
-  },
-  {
-    accessorKey: "xg",
-    header: "xG",
-    cell: ({ row }) => mono(row.original.xg.toFixed(2)),
-  },
-  {
-    accessorKey: "xg_per_90",
-    header: "xG / 90",
-    cell: ({ row }) => mono(row.original.xg_per_90.toFixed(2)),
-  },
-  {
-    accessorKey: "xg_per_match",
-    header: "xG / match",
-    cell: ({ row }) => mono(row.original.xg_per_match.toFixed(2)),
-  },
+const overview: ExtraColumn<Row>[] = [
+  { header: "Apps", value: (r) => r.appearances },
+  { header: "Minutes", value: (r) => Math.round(r.minutes_played) },
+  { header: "xG", value: (r, mode) => r[XG[mode]].toFixed(2) },
 ]
 
 const RATES = ["per_90", "per_match"] as const
@@ -77,48 +47,42 @@ export function PlayerSeasonStats({ playerId }: { playerId: string }) {
       </p>
     )
 
-  const rows: StatsRow[] = [
+  const rows: Row[] = [
     ...data.seasons.map((s) => ({
       ...s,
-      key: s.competition_season_id,
+      id: s.competition_season_id,
       label: `${s.competition_name} — ${s.season_name}`,
     })),
-    { ...data.career, key: "career", label: "Career" },
+    { ...data.career, id: "career", label: "Career", summary: true },
   ]
-  const shown = rows.find((r) => r.key === selected) ?? rows[rows.length - 1]
+  const shown = rows.find((r) => r.id === selected) ?? rows[rows.length - 1]
 
   return (
-    <div className="flex flex-col gap-4">
-      <DataTable
-        columns={summaryColumns}
-        data={rows}
-        pageSize={rows.length}
-        enableSorting={false}
+    <div className="flex flex-col gap-6">
+      <StatSections
+        rows={rows}
+        modes={["total", "per_90", "per_match"]}
+        overview={overview}
       />
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h3 className="font-semibold text-sm">Key stats and events</h3>
-          <Select value={shown.key} onValueChange={setSelected}>
+          <h3 className="font-semibold text-sm">Events by type</h3>
+          <Select value={shown.id} onValueChange={setSelected}>
             <SelectTrigger
               className="w-72 h-8 text-sm"
-              aria-label="Season for key stats and events"
+              aria-label="Season for events by type"
             >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {rows.map((r) => (
-                <SelectItem key={r.key} value={r.key}>
+                <SelectItem key={r.id} value={r.id}>
                   {r.label}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
-        <KeyStatsTable
-          stats={shown.key_stats}
-          countHeader="Total"
-          rates={RATES}
-        />
         <EventTypesTable
           stats={shown.stats}
           countHeader="Total"

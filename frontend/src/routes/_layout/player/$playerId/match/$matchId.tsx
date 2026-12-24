@@ -14,7 +14,7 @@ import {
 } from "@/components/Common/DataTable"
 import NotFound from "@/components/Common/NotFound"
 import { eventColumns, visualizeEvent } from "@/components/Events/EventTable"
-import { EventTypesTable, KeyStatsTable } from "@/components/Stats/StatTables"
+import { EventTypesTable, StatSections } from "@/components/Stats/StatTables"
 import { playerMatchQueryOptions, usePlayerMatch } from "@/hooks/usePlayer"
 
 export const Route = createFileRoute(
@@ -160,14 +160,13 @@ function PlayerMatch() {
         )}
       </section>
 
-      <section className="flex flex-col gap-3">
-        <h3 className="text-lg font-semibold">Key stats</h3>
-        <KeyStatsTable
-          stats={match.key_stats}
-          countHeader="Count"
-          rates={["per_90"]}
-        />
-      </section>
+      <StatSections
+        rows={[
+          { id: "match", label: "This match", key_stats: match.key_stats },
+        ]}
+        modes={["total", "per_90"]}
+        overview={[]}
+      />
 
       <section className="flex flex-col gap-3">
         <h3 className="text-lg font-semibold">Events by type</h3>

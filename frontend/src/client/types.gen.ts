@@ -492,6 +492,10 @@ export type PlayerKeyStat = {
      */
     name: string;
     /**
+     * Group
+     */
+    group: 'overview' | 'attacking' | 'midfield' | 'defense';
+    /**
      * Total
      */
     total: number;
@@ -517,6 +521,10 @@ export type PlayerMatchKeyStat = {
      * Name
      */
     name: string;
+    /**
+     * Group
+     */
+    group: 'overview' | 'attacking' | 'midfield' | 'defense';
     /**
      * Count
      */
@@ -1312,6 +1320,10 @@ export type TeamKeyStat = {
      */
     name: string;
     /**
+     * Group
+     */
+    group: 'overview' | 'attacking' | 'midfield' | 'defense';
+    /**
      * Total
      */
     total: number;
@@ -1333,6 +1345,10 @@ export type TeamMatchKeyStat = {
      * Name
      */
     name: string;
+    /**
+     * Group
+     */
+    group: 'overview' | 'attacking' | 'midfield' | 'defense';
     /**
      * Count
      */

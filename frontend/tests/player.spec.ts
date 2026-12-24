@@ -61,10 +61,16 @@ test("a player opens from the Players table, then one of their matches", async (
   await expect(
     page.getByRole("heading", { name: "Season and career stats" }),
   ).toBeVisible()
-  await expect(page.getByRole("cell", { name: "Career" })).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Career" }).first()).toBeVisible()
+  // A column per stat; "Per 90" switches every section's cells.
   await expect(
-    page.getByRole("columnheader", { name: "xG / 90" }),
+    page.getByRole("columnheader", { name: "Passes completed", exact: true }),
   ).toBeVisible()
+  await page.getByRole("tab", { name: "Per 90" }).click()
+  await expect(page.getByRole("tab", { name: "Per 90" })).toHaveAttribute(
+    "data-state",
+    "active",
+  )
 
   // The newest match is the first row.
   await page
@@ -79,9 +85,10 @@ test("a player opens from the Players table, then one of their matches", async (
   await expect(
     page.getByRole("columnheader", { name: "Position" }),
   ).toBeVisible()
-  await expect(page.getByRole("heading", { name: "Key stats" })).toBeVisible()
+  for (const section of ["Overview", "Attacking", "Midfield", "Defense"])
+    await expect(page.getByRole("heading", { name: section })).toBeVisible()
   await expect(
-    page.getByRole("cell", { name: "Passes completed" }),
+    page.getByRole("columnheader", { name: "Passes completed %" }),
   ).toBeVisible()
   await expect(
     page.getByRole("heading", { name: "Events by type" }),
@@ -109,10 +116,10 @@ test("a player with no minutes shows 0 minutes and 0 per-90", async ({
     .getByRole("row")
     .filter({ hasText: "Career" })
     .getByRole("cell")
-  // Cells: season, apps, minutes, xG, xG / 90, xG / match.
+  // Overview cells: season, apps, minutes, xG, then key stats.
   await expect(cells.nth(2)).toHaveText("0")
-  await expect(cells.nth(4)).toHaveText("0.00")
-  await expect(cells.nth(5)).toHaveText("0.00")
+  await page.getByRole("tab", { name: "Per 90" }).click()
+  await expect(cells.nth(3)).toHaveText("0.00")
   await expect(page.getByTestId("error-component")).not.toBeVisible()
 })
 

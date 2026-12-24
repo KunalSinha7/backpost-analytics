@@ -2,7 +2,7 @@ import { createFileRoute, Link, notFound } from "@tanstack/react-router"
 import { AxiosError } from "axios"
 
 import NotFound from "@/components/Common/NotFound"
-import { EventTypesTable, KeyStatsTable } from "@/components/Stats/StatTables"
+import { EventTypesTable, StatSections } from "@/components/Stats/StatTables"
 import { teamMatchQueryOptions, useTeamMatch } from "@/hooks/useTeam"
 
 export const Route = createFileRoute("/_layout/team/$teamId/match/$matchId")({
@@ -99,10 +99,13 @@ function TeamMatch() {
         ))}
       </dl>
 
-      <section className="flex flex-col gap-3">
-        <h3 className="text-lg font-semibold">Key stats</h3>
-        <KeyStatsTable stats={match.key_stats} countHeader="Count" rates={[]} />
-      </section>
+      <StatSections
+        rows={[
+          { id: "match", label: "This match", key_stats: match.key_stats },
+        ]}
+        modes={["total"]}
+        overview={[]}
+      />
 
       <section className="flex flex-col gap-3">
         <h3 className="text-lg font-semibold">Events by type</h3>

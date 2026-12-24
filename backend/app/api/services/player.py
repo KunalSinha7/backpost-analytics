@@ -59,12 +59,13 @@ def _totals(
         key_stats=[
             PlayerKeyStat(
                 name=name,
+                group=group,
                 total=total,
                 per_90=_per_90(total, minutes),
                 per_match=per_match(total),
                 pct=pct,
             )
-            for name, total, pct in key_stats(counts)
+            for name, group, total, pct in key_stats(counts)
         ],
         stats=[line(row, breakdown) for row, breakdown in by_type(counts)],
     )
@@ -189,11 +190,12 @@ class PlayerService:
             key_stats=[
                 PlayerMatchKeyStat(
                     name=name,
+                    group=group,
                     count=count,
                     per_90=_per_90(count, stats.minutes_played),
                     pct=pct,
                 )
-                for name, count, pct in key_stats(counts)
+                for name, group, count, pct in key_stats(counts)
             ],
             stats=[
                 _match_line(row, stats.minutes_played, breakdown)

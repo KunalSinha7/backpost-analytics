@@ -821,6 +821,16 @@
       "PlayerKeyStat": {
         "description": "A named stat derived from the event counts, such as passes completed.",
         "properties": {
+          "group": {
+            "enum": [
+              "overview",
+              "attacking",
+              "midfield",
+              "defense"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -851,6 +861,7 @@
         },
         "required": [
           "name",
+          "group",
           "total",
           "per_90",
           "per_match",
@@ -864,6 +875,16 @@
           "count": {
             "title": "Count",
             "type": "integer"
+          },
+          "group": {
+            "enum": [
+              "overview",
+              "attacking",
+              "midfield",
+              "defense"
+            ],
+            "title": "Group",
+            "type": "string"
           },
           "name": {
             "title": "Name",
@@ -887,6 +908,7 @@
         },
         "required": [
           "name",
+          "group",
           "count",
           "per_90",
           "pct"
@@ -2230,6 +2252,16 @@
       "TeamKeyStat": {
         "description": "A named stat derived from the event counts. See PlayerKeyStat.",
         "properties": {
+          "group": {
+            "enum": [
+              "overview",
+              "attacking",
+              "midfield",
+              "defense"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -2256,6 +2288,7 @@
         },
         "required": [
           "name",
+          "group",
           "total",
           "per_match",
           "pct"
@@ -2268,6 +2301,16 @@
           "count": {
             "title": "Count",
             "type": "integer"
+          },
+          "group": {
+            "enum": [
+              "overview",
+              "attacking",
+              "midfield",
+              "defense"
+            ],
+            "title": "Group",
+            "type": "string"
           },
           "name": {
             "title": "Name",
@@ -2287,6 +2330,7 @@
         },
         "required": [
           "name",
+          "group",
           "count",
           "pct"
         ],

@@ -53,12 +53,13 @@ test("a team page shows its stats, then one of its matches", async ({
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     team!.team_name,
   )
-  await expect(page.getByRole("cell", { name: "All time" })).toBeVisible()
   await expect(
-    page.getByRole("heading", { name: "Key stats and events" }),
+    page.getByRole("cell", { name: "All time" }).first(),
   ).toBeVisible()
+  for (const section of ["Overview", "Attacking", "Midfield", "Defense"])
+    await expect(page.getByRole("heading", { name: section })).toBeVisible()
   await expect(
-    page.getByRole("cell", { name: "Passes completed" }),
+    page.getByRole("columnheader", { name: "Passes completed %" }),
   ).toBeVisible()
   await expect(
     page.getByRole("columnheader", { name: "Event type" }),
@@ -73,7 +74,7 @@ test("a team page shows its stats, then one of its matches", async ({
   await expect(page).toHaveURL(
     new RegExp(`/team/${team!.team_id}/match/${matches[0].match_id}$`),
   )
-  await expect(page.getByRole("heading", { name: "Key stats" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Attacking" })).toBeVisible()
   await expect(
     page.getByRole("heading", { name: "Events by type" }),
   ).toBeVisible()

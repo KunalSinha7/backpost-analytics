@@ -1,9 +1,11 @@
 import type { ColumnDef } from "@tanstack/react-table"
+import { useState } from "react"
 
 import {
   DataTable,
   type DataTableFeatures,
 } from "@/components/Common/DataTable"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 // The API's event-count lines (player or team, season or match) and key
 // stats, reduced to what the tables show.
@@ -34,7 +36,6 @@ interface Row {
   // A qualifier value under its event type.
   detail: boolean
   n: number
-  pct?: number | null
   per_90?: number
   per_match?: number
 }
@@ -79,7 +80,6 @@ function columns(
   nameHeader: string,
   countHeader: string,
   rates: readonly Rate[],
-  withPct: boolean,
 ): ColumnDef<DataTableFeatures, Row>[] {
   return [
     {
@@ -99,18 +99,6 @@ function columns(
       header: countHeader,
       cell: ({ row }) => mono(row.original.n),
     },
-    ...(withPct
-      ? [
-          {
-            id: "pct",
-            header: "%",
-            cell: ({ row }) =>
-              mono(
-                row.original.pct == null ? "—" : row.original.pct.toFixed(1),
-              ),
-          } satisfies ColumnDef<DataTableFeatures, Row>,
-        ]
-      : []),
     ...rates.map(
       (rate): ColumnDef<DataTableFeatures, Row> => ({
         id: rate,
@@ -127,26 +115,143 @@ interface TableProps {
   rates: readonly Rate[]
 }
 
-export function KeyStatsTable({
-  stats,
-  countHeader,
-  rates,
-}: TableProps & { stats: KeyStatLine[] }) {
-  const rows: Row[] = stats.map((s) => ({
-    label: s.name,
-    detail: false,
-    n: s.total ?? s.count ?? 0,
-    pct: s.pct,
-    per_90: s.per_90,
-    per_match: s.per_match,
-  }))
+export type Mode = "total" | "per_90" | "per_match"
+
+const MODE_LABELS: Record<Mode, string> = {
+  total: "Totals",
+  per_90: "Per 90",
+  per_match: "Per match",
+}
+
+type Group = "overview" | "attacking" | "midfield" | "defense"
+
+const GROUPS: [Group, string][] = [
+  ["overview", "Overview"],
+  ["attacking", "Attacking"],
+  ["midfield", "Midfield"],
+  ["defense", "Defense"],
+]
+
+// One row of the section tables: a competition season, the career, or a
+// single match.
+export interface StatsRow {
+  id: string
+  label: string
+  // The career (or all-time) row, shown last and in bold.
+  summary?: boolean
+  key_stats: (KeyStatLine & { group: Group })[]
+}
+
+// A column that isn't a key stat, such as minutes or xG.
+export interface ExtraColumn<R> {
+  header: string
+  value: (row: R, mode: Mode) => string | number
+}
+
+const keyStatValue = (stat: KeyStatLine, mode: Mode) => {
+  if (mode === "total") return stat.total ?? stat.count ?? 0
+  return (stat[mode] ?? 0).toFixed(2)
+}
+
+function sectionColumns<R extends StatsRow>(
+  rows: R[],
+  group: Group,
+  mode: Mode,
+  extra: ExtraColumn<R>[],
+): ColumnDef<DataTableFeatures, R>[] {
+  const stats = rows[0].key_stats.filter((s) => s.group === group)
+  const label: ColumnDef<DataTableFeatures, R> = {
+    id: "label",
+    header: rows.length > 1 ? "Season" : "",
+    cell: ({ row }) =>
+      row.original.summary ? (
+        <span className="font-semibold">{row.original.label}</span>
+      ) : (
+        row.original.label
+      ),
+  }
+  const find = (row: R, name: string) =>
+    row.key_stats.find((s) => s.name === name)
+  return [
+    label,
+    ...extra.map(
+      (c, i): ColumnDef<DataTableFeatures, R> => ({
+        id: `extra-${i}`,
+        header: c.header,
+        cell: ({ row }) => mono(c.value(row.original, mode)),
+      }),
+    ),
+    ...stats.flatMap((stat): ColumnDef<DataTableFeatures, R>[] => {
+      const value: ColumnDef<DataTableFeatures, R> = {
+        id: stat.name,
+        header: stat.name,
+        cell: ({ row }) => {
+          const s = find(row.original, stat.name)
+          return mono(s ? keyStatValue(s, mode) : "—")
+        },
+      }
+      // A percentage of a related stat (passes completed of passes): the
+      // same in every mode.
+      if (!rows.some((r) => find(r, stat.name)?.pct != null)) return [value]
+      return [
+        value,
+        {
+          id: `${stat.name} %`,
+          header: `${stat.name} %`,
+          cell: ({ row }) => {
+            const pct = find(row.original, stat.name)?.pct
+            return mono(pct == null ? "—" : pct.toFixed(1))
+          },
+        },
+      ]
+    }),
+  ]
+}
+
+// Overview, attacking, midfield and defense tables: a row per season (or
+// one for a match), a column per stat.
+export function StatSections<R extends StatsRow>({
+  rows,
+  modes,
+  overview,
+}: {
+  rows: R[]
+  // The first is the default; a lone mode shows no switch.
+  modes: Mode[]
+  // Columns before the overview's key stats.
+  overview: ExtraColumn<R>[]
+}) {
+  const [mode, setMode] = useState<Mode>(modes[0])
   return (
-    <DataTable
-      columns={columns("Stat", countHeader, rates, true)}
-      data={rows}
-      pageSize={rows.length}
-      enableSorting={false}
-    />
+    <div className="flex flex-col gap-4">
+      {modes.length > 1 && (
+        <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
+          <TabsList aria-label="Show stats as">
+            {modes.map((m) => (
+              <TabsTrigger key={m} value={m}>
+                {MODE_LABELS[m]}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      )}
+      {GROUPS.map(([group, title]) => (
+        <section key={group} className="flex flex-col gap-2">
+          <h3 className="font-semibold text-sm">{title}</h3>
+          <DataTable
+            columns={sectionColumns(
+              rows,
+              group,
+              mode,
+              group === "overview" ? overview : [],
+            )}
+            data={rows}
+            pageSize={rows.length}
+            enableSorting={false}
+          />
+        </section>
+      ))}
+    </div>
   )
 }
 
@@ -161,7 +266,7 @@ export function EventTypesTable({
   const rows = eventRows(stats)
   return (
     <DataTable
-      columns={columns("Event type", countHeader, rates, false)}
+      columns={columns("Event type", countHeader, rates)}
       data={rows}
       pageSize={rows.length}
       enableSorting={false}

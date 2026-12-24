@@ -44,7 +44,7 @@ ROWS = [
 
 
 def test_key_stats() -> None:
-    stats = {name: (total, pct) for name, total, pct in key_stats(ROWS)}
+    stats = {name: (total, pct) for name, _, total, pct in key_stats(ROWS)}
     assert stats == {
         "Goals": (2, None),
         "Shots": (5, None),
@@ -78,14 +78,14 @@ def test_key_stats() -> None:
 
 
 def test_team_only_stats_are_for_teams() -> None:
-    team = {name: total for name, total, _ in key_stats(ROWS, team=True)}
+    team = {name: total for name, _, total, _ in key_stats(ROWS, team=True)}
     assert team["Opponent own goals"] == 1
     assert len(team) == len(KEY_STATS)
 
 
 @pytest.mark.parametrize("rows", [[], [("Shot", "", "", 0)]])
 def test_no_percentage_without_a_base(rows: list) -> None:
-    stats = {name: pct for name, _, pct in key_stats(rows)}
+    stats = {name: pct for name, _, _, pct in key_stats(rows)}
     assert stats["Shots on target"] is None
     assert stats["Passes completed"] is None
 
@@ -109,3 +109,12 @@ def test_by_type_groups_qualifiers_under_their_type() -> None:
         ),
         (("Shot", "", "", 5), []),
     ]
+
+
+def test_every_key_stat_has_a_page_section() -> None:
+    assert {s.group for s in KEY_STATS} == {
+        "overview",
+        "attacking",
+        "midfield",
+        "defense",
+    }
