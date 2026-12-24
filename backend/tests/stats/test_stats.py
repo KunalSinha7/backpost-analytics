@@ -16,6 +16,7 @@ from sqlalchemy import text
 from sqlmodel import Session, col, select
 
 from app.core.db import engine
+from app.core.key_stats import totals as key_stat_totals
 from app.core.models.competition import Competition, CompetitionSeason
 from app.core.models.player import Player
 from app.core.models.player_stats import (
@@ -63,6 +64,9 @@ PLAYER_TABLES = [
     "player_competition_season_event_count",
     "player_career_stats",
     "player_career_event_count",
+    "player_match_key_stat",
+    "player_competition_season_key_stat",
+    "player_career_key_stat",
 ]
 TEAM_TABLES = [table.replace("player", "team") for table in PLAYER_TABLES]
 STATS_TABLES = PLAYER_TABLES + TEAM_TABLES
@@ -268,6 +272,30 @@ def _assert_sums(db: Session) -> None:
         assert set(db.execute(text(stored)).tuples()) == set(
             db.execute(text(expected)).tuples()
         ), name
+    # Match key stats are the non-zero totals of that match's counts.
+    for entity in ("player", "team"):
+        counts: dict[tuple, list] = {}
+        for entity_id, match_id, *row in db.execute(
+            text(
+                f"SELECT {entity}_id, match_id, type_name, qualifier, value, count"
+                f" FROM {entity}_match_event_count"
+            )
+        ).tuples():
+            counts.setdefault((entity_id, match_id), []).append(tuple(row))
+        expected_totals = {
+            (*key, name, total)
+            for key, rows in counts.items()
+            for name, total in key_stat_totals(rows, team=entity == "team").items()
+            if total
+        }
+        stored_totals = set(
+            db.execute(
+                text(
+                    f"SELECT {entity}_id, match_id, name, total FROM {entity}_match_key_stat"
+                )
+            ).tuples()
+        )
+        assert stored_totals == expected_totals, f"{entity} match key stats"
 
 
 def _snapshot(db: Session) -> dict[str, set[tuple[Any, ...]]]:

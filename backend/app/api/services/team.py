@@ -13,12 +13,12 @@ from app.api.repositories.stat_group import StatGroupRepository
 from app.api.repositories.team import TeamRepository
 from app.api.services.event_counts import (
     RATED,
-    CountRow,
     Layout,
     by_type,
     in_sections,
     key_stats,
 )
+from app.core.key_stats import CountRow
 from app.core.models.team import Team
 from app.core.models.team_stats import (
     TeamCompetitionSeasonStatsPublic,

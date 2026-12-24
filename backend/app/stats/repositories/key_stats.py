@@ -18,8 +18,16 @@ from app.core.key_stats import CountRow, totals
 Entity = Literal["player", "team"]
 
 
+def _checked(entity: Entity) -> Entity:
+    # The prefix goes into SQL text: refuse anything but the two tables.
+    if entity not in ("player", "team"):
+        raise ValueError(entity)
+    return entity
+
+
 def write_match(session: Session, entity: Entity, match_id: uuid.UUID) -> None:
     """Insert the match's key stats from its count rows, just written."""
+    entity = _checked(entity)
     rows = session.execute(
         text(
             f"SELECT {entity}_id, type_name, qualifier, value, count"
@@ -49,6 +57,7 @@ def write_match(session: Session, entity: Entity, match_id: uuid.UUID) -> None:
 
 def season_sql(entity: Entity) -> str:
     """Re-sum one entity's season totals from its match totals."""
+    entity = _checked(entity)
     return f"""
 INSERT INTO {entity}_competition_season_key_stat (
     {entity}_id, competition_season_id, name, total
@@ -65,6 +74,7 @@ GROUP BY s.{entity}_id, s.competition_season_id, k.name
 
 def career_sql(entity: Entity) -> str:
     """Re-sum one entity's career totals from its season totals."""
+    entity = _checked(entity)
     return f"""
 INSERT INTO {entity}_career_key_stat ({entity}_id, name, total)
 SELECT {entity}_id, name, sum(total)

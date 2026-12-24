@@ -14,13 +14,13 @@ from app.api.repositories.player import PlayerRepository
 from app.api.repositories.stat_group import StatGroupRepository
 from app.api.services.event_counts import (
     RATED,
-    CountRow,
     Layout,
     by_type,
     in_sections,
     key_stats,
 )
 from app.api.sorting import PlayerSort, SortOrder
+from app.core.key_stats import CountRow
 from app.core.models.event import EventPublic
 from app.core.models.player import Player, PlayerPublic
 from app.core.models.player_stats import (

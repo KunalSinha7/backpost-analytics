@@ -8,8 +8,6 @@ from collections.abc import Iterable, Mapping
 
 from app.core.key_stats import KEY_STATS, CountRow
 
-__all__ = ["CountRow"]
-
 
 def key_stats(
     stored: Mapping[str, int], *, team: bool = False
