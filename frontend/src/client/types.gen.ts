@@ -851,6 +851,131 @@ export type PrivateUserCreate = {
 };
 
 /**
+ * SoccerMatchDetailPublic
+ *
+ * One match with the names of its competition and season, so the match
+ * page's header and overview need one request.
+ */
+export type SoccerMatchDetailPublic = {
+    /**
+     * Statsbomb Id
+     */
+    statsbomb_id: number;
+    /**
+     * Competition Season Id
+     */
+    competition_season_id: string;
+    /**
+     * Match Date
+     */
+    match_date: string;
+    /**
+     * Kick Off
+     */
+    kick_off?: string | null;
+    /**
+     * Home Score
+     */
+    home_score?: number | null;
+    /**
+     * Away Score
+     */
+    away_score?: number | null;
+    /**
+     * Stadium
+     */
+    stadium?: string | null;
+    /**
+     * Referee
+     */
+    referee?: string | null;
+    /**
+     * Match Week
+     */
+    match_week?: number | null;
+    /**
+     * Competition Stage Name
+     */
+    competition_stage_name?: string | null;
+    /**
+     * Home Team Gender
+     */
+    home_team_gender?: string | null;
+    /**
+     * Away Team Gender
+     */
+    away_team_gender?: string | null;
+    /**
+     * Home Team Country Name
+     */
+    home_team_country_name?: string | null;
+    /**
+     * Away Team Country Name
+     */
+    away_team_country_name?: string | null;
+    /**
+     * Home Team Group
+     */
+    home_team_group?: string | null;
+    /**
+     * Away Team Group
+     */
+    away_team_group?: string | null;
+    /**
+     * Home Manager Name
+     */
+    home_manager_name?: string | null;
+    /**
+     * Away Manager Name
+     */
+    away_manager_name?: string | null;
+    /**
+     * Match Status
+     */
+    match_status?: string | null;
+    /**
+     * Last Updated
+     */
+    last_updated?: string | null;
+    /**
+     * Match Status 360
+     */
+    match_status_360?: string | null;
+    /**
+     * Home Team Id
+     */
+    home_team_id: string;
+    /**
+     * Away Team Id
+     */
+    away_team_id: string;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Home Team
+     */
+    home_team: string;
+    /**
+     * Away Team
+     */
+    away_team: string;
+    /**
+     * Has Events
+     */
+    has_events?: boolean;
+    /**
+     * Competition Name
+     */
+    competition_name: string;
+    /**
+     * Season Name
+     */
+    season_name: string;
+};
+
+/**
  * SoccerMatchPublic
  */
 export type SoccerMatchPublic = {
@@ -2153,6 +2278,36 @@ export type ReadMatchTeamsResponses = {
 };
 
 export type ReadMatchTeamsResponse = ReadMatchTeamsResponses[keyof ReadMatchTeamsResponses];
+
+export type ReadMatchData = {
+    body?: never;
+    path: {
+        /**
+         * Match Id
+         */
+        match_id: string;
+    };
+    query?: never;
+    url: '/api/v1/soccer/matches/{match_id}';
+};
+
+export type ReadMatchErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadMatchError = ReadMatchErrors[keyof ReadMatchErrors];
+
+export type ReadMatchResponses = {
+    /**
+     * Successful Response
+     */
+    200: SoccerMatchDetailPublic;
+};
+
+export type ReadMatchResponse = ReadMatchResponses[keyof ReadMatchResponses];
 
 export type ReadEventsData = {
     body?: never;

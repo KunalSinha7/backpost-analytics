@@ -1359,6 +1359,292 @@
         "title": "PrivateUserCreate",
         "type": "object"
       },
+      "SoccerMatchDetailPublic": {
+        "description": "One match with the names of its competition and season, so the match\npage's header and overview need one request.",
+        "properties": {
+          "away_manager_name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Away Manager Name"
+          },
+          "away_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Away Score"
+          },
+          "away_team": {
+            "maxLength": 255,
+            "title": "Away Team",
+            "type": "string"
+          },
+          "away_team_country_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Away Team Country Name"
+          },
+          "away_team_gender": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Away Team Gender"
+          },
+          "away_team_group": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Away Team Group"
+          },
+          "away_team_id": {
+            "format": "uuid",
+            "title": "Away Team Id",
+            "type": "string"
+          },
+          "competition_name": {
+            "maxLength": 255,
+            "title": "Competition Name",
+            "type": "string"
+          },
+          "competition_season_id": {
+            "format": "uuid",
+            "title": "Competition Season Id",
+            "type": "string"
+          },
+          "competition_stage_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Competition Stage Name"
+          },
+          "has_events": {
+            "default": false,
+            "title": "Has Events",
+            "type": "boolean"
+          },
+          "home_manager_name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Manager Name"
+          },
+          "home_score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Score"
+          },
+          "home_team": {
+            "maxLength": 255,
+            "title": "Home Team",
+            "type": "string"
+          },
+          "home_team_country_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Team Country Name"
+          },
+          "home_team_gender": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Team Gender"
+          },
+          "home_team_group": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Team Group"
+          },
+          "home_team_id": {
+            "format": "uuid",
+            "title": "Home Team Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kick_off": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kick Off"
+          },
+          "last_updated": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Updated"
+          },
+          "match_date": {
+            "maxLength": 20,
+            "title": "Match Date",
+            "type": "string"
+          },
+          "match_status": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Status"
+          },
+          "match_status_360": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Status 360"
+          },
+          "match_week": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Week"
+          },
+          "referee": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referee"
+          },
+          "season_name": {
+            "maxLength": 100,
+            "title": "Season Name",
+            "type": "string"
+          },
+          "stadium": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stadium"
+          },
+          "statsbomb_id": {
+            "title": "Statsbomb Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "statsbomb_id",
+          "competition_season_id",
+          "match_date",
+          "home_team_id",
+          "away_team_id",
+          "id",
+          "home_team",
+          "away_team",
+          "competition_name",
+          "season_name"
+        ],
+        "title": "SoccerMatchDetailPublic",
+        "type": "object"
+      },
       "SoccerMatchPublic": {
         "properties": {
           "away_manager_name": {
@@ -2989,6 +3275,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "minimum": 0,
               "title": "Skip",
               "type": "integer"
             }
@@ -2999,6 +3286,8 @@
             "required": false,
             "schema": {
               "default": 10000,
+              "maximum": 10000,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
             }
@@ -3657,6 +3946,55 @@
           }
         ],
         "summary": "Read Match Teams",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/matches/{match_id}": {
+      "get": {
+        "description": "One match with its team, competition and season names.",
+        "operationId": "readMatch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Match Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SoccerMatchDetailPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Match",
         "tags": [
           "soccer"
         ]

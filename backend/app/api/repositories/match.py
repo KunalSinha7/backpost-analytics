@@ -2,9 +2,11 @@ import uuid
 from typing import Any, cast
 
 from sqlalchemy import Select, and_, union
+from sqlalchemy import select as sa_select
 from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, func, or_, select
 
+from app.core.models.competition import Competition, CompetitionSeason, Season
 from app.core.models.match import SoccerMatch
 from app.core.models.team import Team
 
@@ -100,6 +102,38 @@ class MatchRepository:
             has_events_ids = set()
 
         return [(m, h, a) for m, h, a in rows], count, has_events_ids
+
+    def get(
+        self, match_id: uuid.UUID
+    ) -> tuple[SoccerMatch, str, str, str, str, bool] | None:
+        """One match with its team, competition and season names, and whether
+        it has events."""
+        home = cast(Any, aliased(Team))
+        away = cast(Any, aliased(Team))
+        # sqlalchemy's select: sqlmodel's is typed for at most four columns.
+        row = self.session.execute(
+            sa_select(
+                SoccerMatch,
+                home.name,
+                away.name,
+                col(Competition.name),
+                col(Season.name),
+                self._events_exist_clause(),
+            )
+            .join(home, col(SoccerMatch.home_team_id) == home.id)
+            .join(away, col(SoccerMatch.away_team_id) == away.id)
+            .join(
+                CompetitionSeason,
+                col(SoccerMatch.competition_season_id) == CompetitionSeason.id,
+            )
+            .join(Competition, col(CompetitionSeason.competition_id) == Competition.id)
+            .join(Season, col(CompetitionSeason.season_id) == Season.id)
+            .where(col(SoccerMatch.id) == match_id)
+        ).first()
+        if row is None:
+            return None
+        match, home_team, away_team, competition_name, season_name, has_events = row
+        return match, home_team, away_team, competition_name, season_name, has_events
 
     def list_distinct_teams(
         self,

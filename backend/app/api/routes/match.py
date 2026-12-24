@@ -2,11 +2,12 @@ import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from app.api.deps import SessionDep
 from app.api.services.match import MatchService
 from app.core.models.match import (
+    SoccerMatchDetailPublic,
     SoccerMatchesPublic,
     SoccerMatchPublic,
     SoccerTeamsPublic,
@@ -58,3 +59,14 @@ def read_match_teams(
         competition_season_id=competition_season_id, has_events=has_events
     )
     return SoccerTeamsPublic(data=teams)
+
+
+@router.get(
+    "/{match_id}", response_model=SoccerMatchDetailPublic, operation_id="readMatch"
+)
+def read_match(session: SessionDep, match_id: uuid.UUID) -> Any:
+    """One match with its team, competition and season names."""
+    match = MatchService(session).get_match(match_id)
+    if match is None:
+        raise HTTPException(status_code=404, detail="Match not found")
+    return match

@@ -1,14 +1,11 @@
 import { Link as RouterLink, useRouterState } from "@tanstack/react-router"
 import {
-  Activity,
   Calendar,
   Download,
   Home,
-  ListOrdered,
   Trophy,
   UserRound,
   Users,
-  Zap,
 } from "lucide-react"
 import { SidebarAppearance } from "@/components/Common/Appearance"
 import { Logo } from "@/components/Common/Logo"
@@ -36,9 +33,6 @@ const soccerItems: NavItem[] = [
   { icon: Trophy, title: "Competitions", path: "/soccer" },
   { icon: Calendar, title: "Matches", path: "/soccer/matches" },
   { icon: UserRound, title: "Players", path: "/soccer/players" },
-  { icon: Zap, title: "Events", path: "/soccer/events" },
-  { icon: ListOrdered, title: "Lineups", path: "/soccer/lineups" },
-  { icon: Activity, title: "Visualize", path: "/soccer/visualize" },
 ]
 
 const ingestItem: NavItem = {

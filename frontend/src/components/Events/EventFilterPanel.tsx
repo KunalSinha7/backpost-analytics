@@ -24,7 +24,19 @@ import {
 import { Slider } from "@/components/ui/slider"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
-type SequenceMode = "off" | "index" | "possession"
+export type SequenceMode = "off" | "index" | "possession"
+
+// Kept in the URL by the page, so a filtered view can be linked to.
+// Unset fields mean "no filter"; `from`/`to` bound the index range.
+export interface EventFilters {
+  types?: string[]
+  team?: string
+  player?: string
+  sequence?: SequenceMode
+  possession?: number
+  from?: number
+  to?: number
+}
 
 function FilterPill({
   label,
@@ -50,9 +62,8 @@ function FilterPill({
 
 interface EventFilterPanelProps {
   matchId: string
-  // Set on initial mount only (e.g. arriving from an Events table row click)
-  // to open straight into that event's possession chain.
-  initialPossession?: number
+  filters: EventFilters
+  onFiltersChange: (filters: EventFilters) => void
   onFilteredEventsChange: (events: EventPublic[]) => void
   onLoadingChange?: (isLoading: boolean) => void
   onTeamsChange?: (teams: string[]) => void
@@ -60,21 +71,23 @@ interface EventFilterPanelProps {
 
 export function EventFilterPanel({
   matchId,
-  initialPossession,
+  filters,
+  onFiltersChange,
   onFilteredEventsChange,
   onLoadingChange,
   onTeamsChange,
 }: EventFilterPanelProps) {
-  const [selectedTypes, setSelectedTypes] = useState<Set<string>>(new Set())
-  const [teamFilter, setTeamFilter] = useState("all")
-  const [playerFilter, setPlayerFilter] = useState("all")
-  const [sequenceMode, setSequenceMode] = useState<SequenceMode>(
-    initialPossession != null ? "possession" : "off",
+  const selectedTypes = useMemo(
+    () => new Set(filters.types ?? []),
+    [filters.types],
   )
-  const [indexRange, setIndexRange] = useState<[number, number] | null>(null)
-  const [possessionFilter, setPossessionFilter] = useState(
-    initialPossession != null ? String(initialPossession) : "all",
-  )
+  const teamFilter = filters.team ?? "all"
+  const playerFilter = filters.player ?? "all"
+  const sequenceMode = filters.sequence ?? "off"
+  const possessionFilter =
+    filters.possession != null ? String(filters.possession) : "all"
+  const update = (next: EventFilters) =>
+    onFiltersChange({ ...filters, ...next })
 
   const { data: allEvents } = useSuspenseQuery({
     queryKey: ["events", matchId, "all"],
@@ -124,11 +137,16 @@ export function EventFilterPanel({
     return [Math.min(...indices), Math.max(...indices)]
   }, [allEvents.data])
 
-  useEffect(() => {
-    setIndexRange([minIndex, maxIndex])
-  }, [minIndex, maxIndex])
-
-  const [rangeStart, rangeEnd] = indexRange ?? [minIndex, maxIndex]
+  // The URL's range is clamped to this match, and ignored if reversed.
+  const clamp = (v: number) => Math.min(Math.max(v, minIndex), maxIndex)
+  const urlStart = clamp(filters.from ?? minIndex)
+  const urlEnd = clamp(filters.to ?? maxIndex)
+  const urlRangeValid = urlStart <= urlEnd
+  const rangeStart = urlRangeValid ? urlStart : minIndex
+  const rangeEnd = urlRangeValid ? urlEnd : maxIndex
+  // Held locally while the slider is dragged; written to the URL on release.
+  const [dragRange, setDragRange] = useState<number[] | null>(null)
+  const [shownStart, shownEnd] = dragRange ?? [rangeStart, rangeEnd]
 
   const { data: displayEvents, isFetching: isFetchingDisplayEvents } = useQuery(
     {
@@ -196,16 +214,16 @@ export function EventFilterPanel({
   }, [isFetchingDisplayEvents, onLoadingChange])
 
   const toggleType = (type: string) => {
-    setSelectedTypes((prev) => {
-      const next = new Set(prev)
-      if (next.has(type)) {
-        next.delete(type)
-      } else {
-        next.add(type)
-      }
-      return next
-    })
+    const next = selectedTypes.has(type)
+      ? [...selectedTypes].filter((t) => t !== type)
+      : [...selectedTypes, type]
+    update({ types: next.length > 0 ? next : undefined })
   }
+
+  const setTeamFilter = (v: string) =>
+    update({ team: v === "all" ? undefined : v })
+  const setPlayerFilter = (v: string) =>
+    update({ player: v === "all" ? undefined : v })
 
   const hasActiveFilters =
     selectedTypes.size > 0 ||
@@ -213,18 +231,15 @@ export function EventFilterPanel({
     playerFilter !== "all" ||
     sequenceMode !== "off"
 
-  const clearSequence = () => {
-    setSequenceMode("off")
-    setPossessionFilter("all")
-    setIndexRange([minIndex, maxIndex])
-  }
+  const clearSequence = () =>
+    update({
+      sequence: undefined,
+      possession: undefined,
+      from: undefined,
+      to: undefined,
+    })
 
-  const clearFilters = () => {
-    setSelectedTypes(new Set())
-    setTeamFilter("all")
-    setPlayerFilter("all")
-    clearSequence()
-  }
+  const clearFilters = () => onFiltersChange({})
 
   const sequencePillLabel =
     sequenceMode === "index"
@@ -338,7 +353,9 @@ export function EventFilterPanel({
       <div className="flex flex-col gap-3">
         <Tabs
           value={sequenceMode}
-          onValueChange={(v) => setSequenceMode(v as SequenceMode)}
+          onValueChange={(v) =>
+            update({ sequence: v === "off" ? undefined : (v as SequenceMode) })
+          }
         >
           <TabsList>
             <TabsTrigger value="off">No sequence</TabsTrigger>
@@ -350,24 +367,33 @@ export function EventFilterPanel({
         {sequenceMode === "index" && (
           <div className="flex items-center gap-3 max-w-md">
             <span className="font-mono text-xs text-muted-foreground w-8">
-              {rangeStart}
+              {shownStart}
             </span>
             <Slider
               min={minIndex}
               max={maxIndex}
               step={1}
-              value={[rangeStart, rangeEnd]}
-              onValueChange={(v) => setIndexRange([v[0], v[1]])}
+              value={[shownStart, shownEnd]}
+              onValueChange={setDragRange}
+              onValueCommit={(v) => {
+                setDragRange(null)
+                update({ from: v[0], to: v[1] })
+              }}
               className="flex-1"
             />
             <span className="font-mono text-xs text-muted-foreground w-8">
-              {rangeEnd}
+              {shownEnd}
             </span>
           </div>
         )}
 
         {sequenceMode === "possession" && (
-          <Select value={possessionFilter} onValueChange={setPossessionFilter}>
+          <Select
+            value={possessionFilter}
+            onValueChange={(v) =>
+              update({ possession: v === "all" ? undefined : Number(v) })
+            }
+          >
             <SelectTrigger className="w-64 h-8 text-sm">
               <SelectValue placeholder="Possession" />
             </SelectTrigger>

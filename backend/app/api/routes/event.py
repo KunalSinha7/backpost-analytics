@@ -2,7 +2,7 @@ import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from app.api.deps import SessionDep, SuperuserDep
 from app.api.services.event import EventService
@@ -18,8 +18,9 @@ logger = logging.getLogger(__name__)
 def read_events(
     session: SessionDep,
     match_id: uuid.UUID,
-    skip: int = 0,
-    limit: int = 10000,
+    skip: int = Query(default=0, ge=0),
+    # A whole match in one page: the frontend loads all of a match's events.
+    limit: int = Query(default=10000, ge=1, le=10000),
     type_name: str | None = None,
     team: str | None = None,
     period: int | None = None,
