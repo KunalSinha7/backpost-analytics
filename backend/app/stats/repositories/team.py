@@ -7,6 +7,8 @@ import uuid
 from sqlalchemy import text
 from sqlmodel import Session
 
+from app.stats.repositories.qualifiers import BREAKDOWN
+
 Key = tuple[uuid.UUID, uuid.UUID]
 
 # Two rows per match, one from each side. Goals are the match score, which
@@ -45,13 +47,17 @@ ON CONFLICT DO NOTHING
 
 # Events of the match's two teams: the ones with a match row. Counted by the
 # acting team (event.team_id), without penalty shootout events (period 5).
-_MATCH_COUNTS = """
-INSERT INTO team_match_event_count (team_id, match_id, type_name, count)
-SELECT e.team_id, e.match_id, e.type_name, count(*)
+# One row per type, and per type and qualifier value.
+_MATCH_COUNTS = f"""
+INSERT INTO team_match_event_count (
+    team_id, match_id, type_name, qualifier, value, count
+)
+SELECT e.team_id, e.match_id, e.type_name, q.qualifier, q.value, count(*)
 FROM event e
 JOIN team_match_stats s ON s.team_id = e.team_id AND s.match_id = e.match_id
-WHERE e.match_id = :match_id AND e.period <> 5
-GROUP BY e.team_id, e.match_id, e.type_name
+{BREAKDOWN}
+WHERE e.match_id = :match_id AND e.period <> 5 AND q.value IS NOT NULL
+GROUP BY e.team_id, e.match_id, e.type_name, q.qualifier, q.value
 """
 
 _TOTALS = """
@@ -81,13 +87,14 @@ GROUP BY team_id, competition_season_id
 
 _SEASON_COUNTS = """
 INSERT INTO team_competition_season_event_count (
-    team_id, competition_season_id, type_name, count
+    team_id, competition_season_id, type_name, qualifier, value, count
 )
-SELECT s.team_id, s.competition_season_id, c.type_name, sum(c.count)
+SELECT s.team_id, s.competition_season_id, c.type_name, c.qualifier, c.value,
+       sum(c.count)
 FROM team_match_stats s
 JOIN team_match_event_count c ON c.team_id = s.team_id AND c.match_id = s.match_id
 WHERE s.team_id = :entity_id AND s.competition_season_id = :competition_season_id
-GROUP BY s.team_id, s.competition_season_id, c.type_name
+GROUP BY s.team_id, s.competition_season_id, c.type_name, c.qualifier, c.value
 """
 
 _CAREER_ROW = f"""
@@ -100,11 +107,11 @@ GROUP BY team_id
 """
 
 _CAREER_COUNTS = """
-INSERT INTO team_career_event_count (team_id, type_name, count)
-SELECT team_id, type_name, sum(count)
+INSERT INTO team_career_event_count (team_id, type_name, qualifier, value, count)
+SELECT team_id, type_name, qualifier, value, sum(count)
 FROM team_competition_season_event_count
 WHERE team_id = :entity_id
-GROUP BY team_id, type_name
+GROUP BY team_id, type_name, qualifier, value
 """
 
 

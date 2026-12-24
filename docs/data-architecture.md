@@ -63,7 +63,15 @@ Everything lives in one Postgres database: the three data layers and the job que
 
 A source adapter turns a provider's payloads into the canonical model, so a new provider adds an adapter, not a new pipeline. A kind with no raw row means "not fetched", not "empty": the transform leaves that kind's clean rows alone. That makes the order of ingests and transforms irrelevant.
 
-**Calculated.** Per-match rows come from the clean layer. Season rows are sums of per-match rows, and career rows are sums of season rows; no level is computed independently of the one below. Additive stats (counts, minutes, goals, xG) fit this shape, and rates such as per 90 are computed from the totals when they're read.
+**Calculated.** Per-match rows come from the clean layer. Season rows are sums of per-match rows, and career rows are sums of season rows; no level is computed independently of the one below. Additive stats (counts, minutes, goals, xG) fit this shape, and rates such as per 90 are computed from the totals when they're read. Event counts are kept per type and per value of each qualifier within it, such as passes by outcome. Named key stats, such as passes completed and its percentage, are derived from those counts when they're read, so adding one doesn't need a rebuild. Which page section (overview, attacking, midfield, defense) each key stat appears in is data, in the `stat_group` tables, so sections can be regrouped without a deploy. For example, to move a stat:
+
+```sql
+UPDATE stat_group_member
+SET group_id = (SELECT id FROM stat_group WHERE name = 'Midfield'), position = 5
+WHERE stat_name = 'Crosses';
+```
+
+Stats are matched by name, so renaming or adding one in code needs a data migration for its row. A stat with no row appears under "Other".
 
 ## Change propagation
 
@@ -161,7 +169,7 @@ flowchart LR
 
 | Change | What it needs |
 |---|---|
-| A new stat | A column or table in the calculated layer, filled by the stats job; rollups sum it |
+| A new stat | A key stat derived from the event counts, read side only; or a column or table in the calculated layer, filled by the stats job, which rollups sum |
 | Another batch provider (API, scraper) | A fetcher writing raw rows and a source adapter; scrapers store the raw HTML or a versioned parse, so it can be re-parsed without re-scraping |
 | Live feeds (#135) | A long-running receiver writing *provisional* raw rows; frequent reprocessing of the live match; *final* payloads replace provisional ones; push updates to the UI |
 | Multiple providers for the same entities (#134, #146) | Provider-neutral ids, canonical entities with per-provider id mappings, matching rules with review, per-field precedence, coordinate normalization in each adapter |

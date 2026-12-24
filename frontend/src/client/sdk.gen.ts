@@ -2,7 +2,7 @@
 
 import { type Client, type Options as Options2, type TDataShape, urlSearchParamsBodySerializer } from './client';
 import { client } from './client.gen';
-import type { GetAvailableCompetitionsData, GetAvailableCompetitionsResponses, IngestEventsData, IngestEventsErrors, IngestEventsResponses, IngestSoccerDataData, IngestSoccerDataResponses, LoginLoginAccessTokenData, LoginLoginAccessTokenErrors, LoginLoginAccessTokenResponses, LoginRecoverPasswordData, LoginRecoverPasswordErrors, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentErrors, LoginRecoverPasswordHtmlContentResponses, LoginRecoverPasswordResponses, LoginResetPasswordData, LoginResetPasswordErrors, LoginResetPasswordResponses, LoginTestTokenData, LoginTestTokenResponses, PrivateCreateUserData, PrivateCreateUserErrors, PrivateCreateUserResponses, ReadCompetitionsData, ReadCompetitionsErrors, ReadCompetitionsResponses, ReadEventsData, ReadEventsErrors, ReadEventsResponses, ReadFramesData, ReadFramesErrors, ReadFramesResponses, ReadJobData, ReadJobErrors, ReadJobResponses, ReadJobsData, ReadJobsErrors, ReadJobsResponses, ReadJobStatsData, ReadJobStatsResponses, ReadLineupsData, ReadLineupsErrors, ReadLineupsResponses, ReadMatchData, ReadMatchErrors, ReadMatchesData, ReadMatchesErrors, ReadMatchesResponses, ReadMatchResponses, ReadPlayerData, ReadPlayerErrors, ReadPlayerMatchData, ReadPlayerMatchErrors, ReadPlayerMatchesData, ReadPlayerMatchesErrors, ReadPlayerMatchesResponses, ReadPlayerMatchResponses, ReadPlayerResponses, ReadPlayersData, ReadPlayerSeasonStatsData, ReadPlayerSeasonStatsErrors, ReadPlayerSeasonStatsResponses, ReadPlayersErrors, ReadPlayersResponses, ReadTeamMatchData, ReadTeamMatchErrors, ReadTeamMatchesData, ReadTeamMatchesErrors, ReadTeamMatchesResponses, ReadTeamMatchResponses, ReadTeamSeasonStatsData, ReadTeamSeasonStatsErrors, ReadTeamSeasonStatsResponses, RefreshAvailableCompetitionsData, RefreshAvailableCompetitionsResponses, UsersCreateUserData, UsersCreateUserErrors, UsersCreateUserResponses, UsersDeleteUserData, UsersDeleteUserErrors, UsersDeleteUserMeData, UsersDeleteUserMeResponses, UsersDeleteUserResponses, UsersReadUserByIdData, UsersReadUserByIdErrors, UsersReadUserByIdResponses, UsersReadUserMeData, UsersReadUserMeResponses, UsersReadUsersData, UsersReadUsersErrors, UsersReadUsersResponses, UsersRegisterUserData, UsersRegisterUserErrors, UsersRegisterUserResponses, UsersUpdatePasswordMeData, UsersUpdatePasswordMeErrors, UsersUpdatePasswordMeResponses, UsersUpdateUserData, UsersUpdateUserErrors, UsersUpdateUserMeData, UsersUpdateUserMeErrors, UsersUpdateUserMeResponses, UsersUpdateUserResponses, UtilsHealthCheckData, UtilsHealthCheckResponses, UtilsTestEmailData, UtilsTestEmailErrors, UtilsTestEmailResponses } from './types.gen';
+import type { GetAvailableCompetitionsData, GetAvailableCompetitionsResponses, IngestEventsData, IngestEventsErrors, IngestEventsResponses, IngestSoccerDataData, IngestSoccerDataResponses, LoginLoginAccessTokenData, LoginLoginAccessTokenErrors, LoginLoginAccessTokenResponses, LoginRecoverPasswordData, LoginRecoverPasswordErrors, LoginRecoverPasswordHtmlContentData, LoginRecoverPasswordHtmlContentErrors, LoginRecoverPasswordHtmlContentResponses, LoginRecoverPasswordResponses, LoginResetPasswordData, LoginResetPasswordErrors, LoginResetPasswordResponses, LoginTestTokenData, LoginTestTokenResponses, PrivateCreateUserData, PrivateCreateUserErrors, PrivateCreateUserResponses, ReadCompetitionsData, ReadCompetitionsErrors, ReadCompetitionsResponses, ReadEventsData, ReadEventsErrors, ReadEventsResponses, ReadFramesData, ReadFramesErrors, ReadFramesResponses, ReadJobData, ReadJobErrors, ReadJobResponses, ReadJobsData, ReadJobsErrors, ReadJobsResponses, ReadJobStatsData, ReadJobStatsResponses, ReadLineupsData, ReadLineupsErrors, ReadLineupsResponses, ReadMatchData, ReadMatchErrors, ReadMatchesData, ReadMatchesErrors, ReadMatchesResponses, ReadMatchResponses, ReadPlayerData, ReadPlayerErrors, ReadPlayerMatchData, ReadPlayerMatchErrors, ReadPlayerMatchesData, ReadPlayerMatchesErrors, ReadPlayerMatchesResponses, ReadPlayerMatchResponses, ReadPlayerResponses, ReadPlayersData, ReadPlayerSeasonStatsData, ReadPlayerSeasonStatsErrors, ReadPlayerSeasonStatsResponses, ReadPlayersErrors, ReadPlayersResponses, ReadTeamData, ReadTeamErrors, ReadTeamMatchData, ReadTeamMatchErrors, ReadTeamMatchesData, ReadTeamMatchesErrors, ReadTeamMatchesResponses, ReadTeamMatchResponses, ReadTeamResponses, ReadTeamSeasonStatsData, ReadTeamSeasonStatsErrors, ReadTeamSeasonStatsResponses, RefreshAvailableCompetitionsData, RefreshAvailableCompetitionsResponses, UsersCreateUserData, UsersCreateUserErrors, UsersCreateUserResponses, UsersDeleteUserData, UsersDeleteUserErrors, UsersDeleteUserMeData, UsersDeleteUserMeResponses, UsersDeleteUserResponses, UsersReadUserByIdData, UsersReadUserByIdErrors, UsersReadUserByIdResponses, UsersReadUserMeData, UsersReadUserMeResponses, UsersReadUsersData, UsersReadUsersErrors, UsersReadUsersResponses, UsersRegisterUserData, UsersRegisterUserErrors, UsersRegisterUserResponses, UsersUpdatePasswordMeData, UsersUpdatePasswordMeErrors, UsersUpdatePasswordMeResponses, UsersUpdateUserData, UsersUpdateUserErrors, UsersUpdateUserMeData, UsersUpdateUserMeErrors, UsersUpdateUserMeResponses, UsersUpdateUserResponses, UtilsHealthCheckData, UtilsHealthCheckResponses, UtilsTestEmailData, UtilsTestEmailErrors, UtilsTestEmailResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -360,8 +360,9 @@ export const readPlayer = <ThrowOnError extends boolean = true>(options: Options
  * Read Player Season Stats
  *
  * A player's stats per competition season, newest first, and over their
- * career: appearances, minutes, and each event type's total, per-90 and
- * per-match. Read from the rows the stats jobs keep current; `career` is
+ * career: appearances, minutes, key stats such as passes completed, and each
+ * event type's total, per-90 and per-match with its qualifier values
+ * (`breakdown`). Read from the rows the stats jobs keep current; `career` is
  * null until they've run for the player.
  */
 export const readPlayerSeasonStats = <ThrowOnError extends boolean = true>(options: Options<ReadPlayerSeasonStatsData, ThrowOnError>) => (options.client ?? client).get<ReadPlayerSeasonStatsResponses, ReadPlayerSeasonStatsErrors, ThrowOnError>({
@@ -388,7 +389,8 @@ export const readPlayerMatches = <ThrowOnError extends boolean = true>(options: 
  * Read Player Match
  *
  * Everything one player did in one match: match context, stints,
- * minutes, their events in order, and event counts with per-90. An unused
+ * minutes, their events in order, key stats, and event counts with per-90
+ * and qualifier values. An unused
  * substitute has 0 minutes and no stints. 404 until the match's stats job
  * has run.
  */
@@ -400,11 +402,22 @@ export const readPlayerMatch = <ThrowOnError extends boolean = true>(options: Op
 });
 
 /**
+ * Read Team
+ */
+export const readTeam = <ThrowOnError extends boolean = true>(options: Options<ReadTeamData, ThrowOnError>) => (options.client ?? client).get<ReadTeamResponses, ReadTeamErrors, ThrowOnError>({
+    responseType: 'json',
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/v1/soccer/teams/{team_id}',
+    ...options
+});
+
+/**
  * Read Team Season Stats
  *
  * A team's stats per competition season, newest first, and over all its
  * matches: matches played, wins, draws, losses, goals for and against
- * (penalty shootouts excluded), and each event type's total and per-match.
+ * (penalty shootouts excluded), key stats such as passes completed, and each
+ * event type's total and per-match with its qualifier values (`breakdown`).
  * Read from the rows the stats jobs keep current; `career` is null until
  * they've run for the team.
  */
@@ -431,8 +444,9 @@ export const readTeamMatches = <ThrowOnError extends boolean = true>(options: Op
 /**
  * Read Team Match
  *
- * One team in one match: match context, goals, result, and its event
- * counts by type. 404 until the match's stats job has run.
+ * One team in one match: match context, goals, result, key stats, and
+ * its event counts by type and qualifier value. 404 until the match's stats
+ * job has run.
  */
 export const readTeamMatch = <ThrowOnError extends boolean = true>(options: Options<ReadTeamMatchData, ThrowOnError>) => (options.client ?? client).get<ReadTeamMatchResponses, ReadTeamMatchErrors, ThrowOnError>({
     responseType: 'json',

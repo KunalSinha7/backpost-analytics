@@ -7,13 +7,14 @@ import {
 import type { ColumnDef } from "@tanstack/react-table"
 import { AxiosError } from "axios"
 
-import type { PlayerStatLine, PlayerStint } from "@/client"
+import type { PlayerStint } from "@/client"
 import {
   DataTable,
   type DataTableFeatures,
 } from "@/components/Common/DataTable"
 import NotFound from "@/components/Common/NotFound"
 import { eventColumns, visualizeEvent } from "@/components/Events/EventTable"
+import { EventTypesTable, StatSections } from "@/components/Stats/StatTables"
 import { playerMatchQueryOptions, usePlayerMatch } from "@/hooks/usePlayer"
 
 export const Route = createFileRoute(
@@ -73,26 +74,6 @@ const stintColumns: ColumnDef<DataTableFeatures, PlayerStint>[] = [
   },
   { accessorKey: "start_reason", header: "Start reason" },
   { accessorKey: "end_reason", header: "End reason" },
-]
-
-const statColumns: ColumnDef<DataTableFeatures, PlayerStatLine>[] = [
-  { accessorKey: "type_name", header: "Event type" },
-  {
-    accessorKey: "count",
-    header: "Count",
-    cell: ({ row }) => (
-      <span className="font-mono text-xs">{row.original.count}</span>
-    ),
-  },
-  {
-    accessorKey: "per_90",
-    header: "Per 90",
-    cell: ({ row }) => (
-      <span className="font-mono text-xs">
-        {row.original.per_90.toFixed(2)}
-      </span>
-    ),
-  },
 ]
 
 function PlayerMatch() {
@@ -179,17 +160,21 @@ function PlayerMatch() {
         )}
       </section>
 
+      <StatSections
+        rows={[
+          { id: "match", label: "This match", key_stats: match.key_stats },
+        ]}
+        modes={["total", "per_90"]}
+        overview={[]}
+      />
+
       <section className="flex flex-col gap-3">
-        <h3 className="text-lg font-semibold">Stats</h3>
-        {match.stats.length ? (
-          <DataTable
-            columns={statColumns}
-            data={match.stats}
-            pageSize={match.stats.length}
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">No events recorded.</p>
-        )}
+        <h3 className="text-lg font-semibold">Events by type</h3>
+        <EventTypesTable
+          stats={match.stats}
+          countHeader="Count"
+          rates={["per_90"]}
+        />
       </section>
 
       <section className="flex flex-col gap-3">

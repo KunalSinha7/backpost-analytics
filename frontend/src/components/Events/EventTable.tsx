@@ -1,5 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
 import { useState } from "react"
 import type { EventPublic } from "@/client"
@@ -89,7 +89,22 @@ export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
   {
     accessorKey: "player",
     header: "Player",
-    cell: ({ row }) => row.original.player ?? "—",
+    cell: ({ row }) => {
+      const { player, player_id, match_id } = row.original
+      if (!player || !player_id) return player ?? "—"
+      // The player's page for this match. Stops the click so the row's own
+      // handler (the visualizer) doesn't also navigate.
+      return (
+        <Link
+          to="/player/$playerId/match/$matchId"
+          params={{ playerId: player_id, matchId: match_id }}
+          onClick={(e) => e.stopPropagation()}
+          className="hover:underline"
+        >
+          {player}
+        </Link>
+      )
+    },
   },
   {
     id: "location",

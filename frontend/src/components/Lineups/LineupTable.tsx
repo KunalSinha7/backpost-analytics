@@ -1,4 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
 import { useState } from "react"
 import type { LineupPublic } from "@/client"
@@ -23,7 +24,17 @@ const columns: ColumnDef<DataTableFeatures, LineupPublic>[] = [
     accessorKey: "player_name",
     header: "Player",
     cell: ({ row }) => (
-      <span className="font-medium">{row.original.player_name}</span>
+      // The player's page for this match, not their season.
+      <Link
+        to="/player/$playerId/match/$matchId"
+        params={{
+          playerId: row.original.player_id,
+          matchId: row.original.match_id,
+        }}
+        className="font-medium hover:underline"
+      >
+        {row.original.player_name}
+      </Link>
     ),
   },
   {

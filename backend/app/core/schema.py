@@ -21,6 +21,7 @@ import app.core.models.raw_payload  # noqa: F401
 import app.core.models.referee  # noqa: F401
 import app.core.models.shot_freeze_frame  # noqa: F401
 import app.core.models.stadium  # noqa: F401
+import app.core.models.stat_group  # noqa: F401
 import app.core.models.team  # noqa: F401
 import app.core.models.team_stats  # noqa: F401
 

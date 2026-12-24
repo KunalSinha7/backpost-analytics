@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Sequence
 
 from sqlmodel import Session
 
@@ -8,10 +9,22 @@ from app.api.exceptions.team import (
     TeamNotFoundError,
     TeamNotInMatchError,
 )
+from app.api.repositories.stat_group import StatGroupRepository
 from app.api.repositories.team import TeamRepository
+from app.api.services.event_counts import (
+    RATED,
+    CountRow,
+    Layout,
+    by_type,
+    in_sections,
+    key_stats,
+)
+from app.core.models.team import Team
 from app.core.models.team_stats import (
     TeamCompetitionSeasonStatsPublic,
+    TeamKeyStat,
     TeamMatchesPublic,
+    TeamMatchKeyStat,
     TeamMatchPublic,
     TeamStatLine,
     TeamStatsPublic,
@@ -25,8 +38,22 @@ def _per_match(total: float, matches: int) -> float:
     return round(total / matches, 2) if matches else 0.0
 
 
-def _totals(row: TeamTotalsBase, counts: list[tuple[str, int]]) -> TeamStatsTotals:
+def _totals(
+    row: TeamTotalsBase, counts: list[CountRow], layout: Layout
+) -> TeamStatsTotals:
     played = row.matches_played
+
+    def line(count: CountRow, breakdown: Sequence[CountRow] = ()) -> TeamStatTotal:
+        type_name, qualifier, value, total = count
+        return TeamStatTotal(
+            type_name=type_name,
+            qualifier=qualifier,
+            value=value,
+            total=total,
+            per_match=_per_match(total, played),
+            breakdown=[line(r) for r in breakdown],
+        )
+
     return TeamStatsTotals(
         **TeamTotalsBase.model_validate(row, from_attributes=True).model_dump(
             exclude={"xg_for", "xg_against"}
@@ -37,12 +64,31 @@ def _totals(row: TeamTotalsBase, counts: list[tuple[str, int]]) -> TeamStatsTota
         goals_against_per_match=_per_match(row.goals_against, played),
         xg_for_per_match=_per_match(row.xg_for, played),
         xg_against_per_match=_per_match(row.xg_against, played),
-        stats=[
-            TeamStatTotal(
-                type_name=name, total=total, per_match=_per_match(total, played)
+        key_stats=[
+            TeamKeyStat(
+                name=name,
+                group=group,
+                rated=name in RATED,
+                total=total,
+                per_match=_per_match(total, played),
+                pct=pct,
             )
-            for name, total in counts
+            for name, group, total, pct in in_sections(
+                key_stats(counts, team=True), layout
+            )
         ],
+        stats=[line(count, breakdown) for count, breakdown in by_type(counts)],
+    )
+
+
+def _match_line(row: CountRow, breakdown: Sequence[CountRow] = ()) -> TeamStatLine:
+    type_name, qualifier, value, count = row
+    return TeamStatLine(
+        type_name=type_name,
+        qualifier=qualifier,
+        value=value,
+        count=count,
+        breakdown=[_match_line(r) for r in breakdown],
     )
 
 
@@ -51,6 +97,9 @@ class TeamService:
         self.session = session
         self.repo = TeamRepository(session)
 
+    def get_team(self, team_id: uuid.UUID) -> Team | None:
+        return self.repo.get_by_id(team_id)
+
     def get_stats(self, team_id: uuid.UUID) -> TeamStatsPublic | None:
         """Season and career rows, as the rollup jobs left them."""
         team = self.repo.get_by_id(team_id)
@@ -58,6 +107,7 @@ class TeamService:
             return None
         counts = self.repo.season_counts(team_id)
         career = self.repo.career_stats(team_id)
+        layout = StatGroupRepository(self.session).layout()
         return TeamStatsPublic(
             team_id=team.id,
             team_name=team.name,
@@ -67,13 +117,15 @@ class TeamService:
                     competition_name=competition,
                     season_name=season,
                     **_totals(
-                        row, counts.get(row.competition_season_id, [])
+                        row, counts.get(row.competition_season_id, []), layout
                     ).model_dump(),
                 )
                 for row, competition, season in self.repo.season_stats(team_id)
             ],
             career=(
-                _totals(career, self.repo.career_counts(team_id)) if career else None
+                _totals(career, self.repo.career_counts(team_id), layout)
+                if career
+                else None
             ),
         )
 
@@ -103,10 +155,21 @@ class TeamService:
         summary = self.repo.match_summary(team_id, match_id)
         if summary is None:
             raise MatchStatsNotBuiltError
+        counts = self.repo.match_counts(team_id, match_id)
         return TeamMatchPublic(
             **summary.model_dump(),
-            stats=[
-                TeamStatLine(type_name=name, count=count)
-                for name, count in self.repo.match_counts(team_id, match_id)
+            key_stats=[
+                TeamMatchKeyStat(
+                    name=name,
+                    group=group,
+                    rated=name in RATED,
+                    count=count,
+                    pct=pct,
+                )
+                for name, group, count, pct in in_sections(
+                    key_stats(counts, team=True),
+                    StatGroupRepository(self.session).layout(),
+                )
             ],
+            stats=[_match_line(row, breakdown) for row, breakdown in by_type(counts)],
         )

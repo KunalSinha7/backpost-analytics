@@ -32,6 +32,8 @@ class LineupPublic(LineupBase):
     # Player and team names are resolved from the FKs rather than stored on
     # every appearance.
     id: uuid.UUID
+    # For links to the player's page for this match.
+    player_id: uuid.UUID
     team_name: str = Field(max_length=255)
     player_name: str = Field(max_length=255)
     player_nickname: str | None = Field(default=None, max_length=255)

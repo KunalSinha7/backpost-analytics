@@ -329,6 +329,18 @@
             ],
             "title": "Player"
           },
+          "player_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Player Id"
+          },
           "possession": {
             "anyOf": [
               {
@@ -656,6 +668,11 @@
             "title": "Match Id",
             "type": "string"
           },
+          "player_id": {
+            "format": "uuid",
+            "title": "Player Id",
+            "type": "string"
+          },
           "player_name": {
             "maxLength": 255,
             "title": "Player Name",
@@ -693,6 +710,7 @@
           "statsbomb_player_id",
           "jersey_number",
           "id",
+          "player_id",
           "team_name",
           "player_name"
         ],
@@ -768,6 +786,13 @@
             "title": "Competition Season Id",
             "type": "string"
           },
+          "key_stats": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerKeyStat"
+            },
+            "title": "Key Stats",
+            "type": "array"
+          },
           "minutes_played": {
             "title": "Minutes Played",
             "type": "number"
@@ -802,12 +827,109 @@
           "xg",
           "xg_per_90",
           "xg_per_match",
+          "key_stats",
           "stats",
           "competition_season_id",
           "competition_name",
           "season_name"
         ],
         "title": "PlayerCompetitionSeasonStatsPublic",
+        "type": "object"
+      },
+      "PlayerKeyStat": {
+        "description": "A named stat derived from the event counts, such as passes completed.",
+        "properties": {
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct"
+          },
+          "per_90": {
+            "title": "Per 90",
+            "type": "number"
+          },
+          "per_match": {
+            "title": "Per Match",
+            "type": "number"
+          },
+          "rated": {
+            "title": "Rated",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "rated",
+          "total",
+          "per_90",
+          "per_match",
+          "pct"
+        ],
+        "title": "PlayerKeyStat",
+        "type": "object"
+      },
+      "PlayerMatchKeyStat": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct"
+          },
+          "per_90": {
+            "title": "Per 90",
+            "type": "number"
+          },
+          "rated": {
+            "title": "Rated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "rated",
+          "count",
+          "per_90",
+          "pct"
+        ],
+        "title": "PlayerMatchKeyStat",
         "type": "object"
       },
       "PlayerMatchPublic": {
@@ -840,6 +962,13 @@
           "jersey_number": {
             "title": "Jersey Number",
             "type": "integer"
+          },
+          "key_stats": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerMatchKeyStat"
+            },
+            "title": "Key Stats",
+            "type": "array"
           },
           "match_date": {
             "title": "Match Date",
@@ -952,6 +1081,7 @@
           "appeared",
           "stints",
           "events",
+          "key_stats",
           "stats"
         ],
         "title": "PlayerMatchPublic",
@@ -1135,8 +1265,15 @@
         "type": "object"
       },
       "PlayerStatLine": {
-        "description": "One event type in one match.",
+        "description": "One event type in one match, or one qualifier value of it.",
         "properties": {
+          "breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerStatLine"
+            },
+            "title": "Breakdown",
+            "type": "array"
+          },
           "count": {
             "title": "Count",
             "type": "integer"
@@ -1145,22 +1282,40 @@
             "title": "Per 90",
             "type": "number"
           },
+          "qualifier": {
+            "title": "Qualifier",
+            "type": "string"
+          },
           "type_name": {
             "title": "Type Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
             "type": "string"
           }
         },
         "required": [
           "type_name",
+          "qualifier",
+          "value",
           "count",
-          "per_90"
+          "per_90",
+          "breakdown"
         ],
         "title": "PlayerStatLine",
         "type": "object"
       },
       "PlayerStatTotal": {
-        "description": "One event type over a season or a career.",
+        "description": "One event type over a season or a career, or one qualifier value of\nit (in its `breakdown`).",
         "properties": {
+          "breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerStatTotal"
+            },
+            "title": "Breakdown",
+            "type": "array"
+          },
           "per_90": {
             "title": "Per 90",
             "type": "number"
@@ -1169,6 +1324,10 @@
             "title": "Per Match",
             "type": "number"
           },
+          "qualifier": {
+            "title": "Qualifier",
+            "type": "string"
+          },
           "total": {
             "title": "Total",
             "type": "integer"
@@ -1176,13 +1335,20 @@
           "type_name": {
             "title": "Type Name",
             "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
           }
         },
         "required": [
           "type_name",
+          "qualifier",
+          "value",
           "total",
           "per_90",
-          "per_match"
+          "per_match",
+          "breakdown"
         ],
         "title": "PlayerStatTotal",
         "type": "object"
@@ -1232,6 +1398,13 @@
             "title": "Appearances",
             "type": "integer"
           },
+          "key_stats": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerKeyStat"
+            },
+            "title": "Key Stats",
+            "type": "array"
+          },
           "minutes_played": {
             "title": "Minutes Played",
             "type": "number"
@@ -1262,6 +1435,7 @@
           "xg",
           "xg_per_90",
           "xg_per_match",
+          "key_stats",
           "stats"
         ],
         "title": "PlayerStatsTotals",
@@ -2022,6 +2196,13 @@
             "title": "Goals For Per Match",
             "type": "number"
           },
+          "key_stats": {
+            "items": {
+              "$ref": "#/components/schemas/TeamKeyStat"
+            },
+            "title": "Key Stats",
+            "type": "array"
+          },
           "losses": {
             "title": "Losses",
             "type": "integer"
@@ -2075,12 +2256,99 @@
           "goals_against_per_match",
           "xg_for_per_match",
           "xg_against_per_match",
+          "key_stats",
           "stats",
           "competition_season_id",
           "competition_name",
           "season_name"
         ],
         "title": "TeamCompetitionSeasonStatsPublic",
+        "type": "object"
+      },
+      "TeamKeyStat": {
+        "description": "A named stat derived from the event counts. See PlayerKeyStat.",
+        "properties": {
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct"
+          },
+          "per_match": {
+            "title": "Per Match",
+            "type": "number"
+          },
+          "rated": {
+            "title": "Rated",
+            "type": "boolean"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "rated",
+          "total",
+          "per_match",
+          "pct"
+        ],
+        "title": "TeamKeyStat",
+        "type": "object"
+      },
+      "TeamMatchKeyStat": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pct"
+          },
+          "rated": {
+            "title": "Rated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "group",
+          "rated",
+          "count",
+          "pct"
+        ],
+        "title": "TeamMatchKeyStat",
         "type": "object"
       },
       "TeamMatchPublic": {
@@ -2120,6 +2388,13 @@
           "is_home": {
             "title": "Is Home",
             "type": "boolean"
+          },
+          "key_stats": {
+            "items": {
+              "$ref": "#/components/schemas/TeamMatchKeyStat"
+            },
+            "title": "Key Stats",
+            "type": "array"
           },
           "match_date": {
             "title": "Match Date",
@@ -2195,6 +2470,7 @@
           "result",
           "xg_for",
           "xg_against",
+          "key_stats",
           "stats"
         ],
         "title": "TeamMatchPublic",
@@ -2330,31 +2606,103 @@
         "title": "TeamMatchesPublic",
         "type": "object"
       },
-      "TeamStatLine": {
-        "description": "One event type in one match.",
+      "TeamPublic": {
         "properties": {
+          "country_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Name"
+          },
+          "gender": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gender"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "gender",
+          "country_name"
+        ],
+        "title": "TeamPublic",
+        "type": "object"
+      },
+      "TeamStatLine": {
+        "description": "One event type in one match, or one qualifier value of it.",
+        "properties": {
+          "breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/TeamStatLine"
+            },
+            "title": "Breakdown",
+            "type": "array"
+          },
           "count": {
             "title": "Count",
             "type": "integer"
           },
+          "qualifier": {
+            "title": "Qualifier",
+            "type": "string"
+          },
           "type_name": {
             "title": "Type Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
             "type": "string"
           }
         },
         "required": [
           "type_name",
-          "count"
+          "qualifier",
+          "value",
+          "count",
+          "breakdown"
         ],
         "title": "TeamStatLine",
         "type": "object"
       },
       "TeamStatTotal": {
-        "description": "One event type over a season or a career.",
+        "description": "One event type over a season or a career, or one qualifier value of\nit (in its `breakdown`). See PlayerStatTotal.",
         "properties": {
+          "breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/TeamStatTotal"
+            },
+            "title": "Breakdown",
+            "type": "array"
+          },
           "per_match": {
             "title": "Per Match",
             "type": "number"
+          },
+          "qualifier": {
+            "title": "Qualifier",
+            "type": "string"
           },
           "total": {
             "title": "Total",
@@ -2363,12 +2711,19 @@
           "type_name": {
             "title": "Type Name",
             "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
           }
         },
         "required": [
           "type_name",
+          "qualifier",
+          "value",
           "total",
-          "per_match"
+          "per_match",
+          "breakdown"
         ],
         "title": "TeamStatTotal",
         "type": "object"
@@ -2434,6 +2789,13 @@
             "title": "Goals For Per Match",
             "type": "number"
           },
+          "key_stats": {
+            "items": {
+              "$ref": "#/components/schemas/TeamKeyStat"
+            },
+            "title": "Key Stats",
+            "type": "array"
+          },
           "losses": {
             "title": "Losses",
             "type": "integer"
@@ -2483,6 +2845,7 @@
           "goals_against_per_match",
           "xg_for_per_match",
           "xg_against_per_match",
+          "key_stats",
           "stats"
         ],
         "title": "TeamStatsTotals",
@@ -4263,7 +4626,7 @@
     },
     "/api/v1/soccer/players/{player_id}/matches/{match_id}": {
       "get": {
-        "description": "Everything one player did in one match: match context, stints,\nminutes, their events in order, and event counts with per-90. An unused\nsubstitute has 0 minutes and no stints. 404 until the match's stats job\nhas run.",
+        "description": "Everything one player did in one match: match context, stints,\nminutes, their events in order, key stats, and event counts with per-90\nand qualifier values. An unused\nsubstitute has 0 minutes and no stints. 404 until the match's stats job\nhas run.",
         "operationId": "readPlayerMatch",
         "parameters": [
           {
@@ -4322,7 +4685,7 @@
     },
     "/api/v1/soccer/players/{player_id}/stats": {
       "get": {
-        "description": "A player's stats per competition season, newest first, and over their\ncareer: appearances, minutes, and each event type's total, per-90 and\nper-match. Read from the rows the stats jobs keep current; `career` is\nnull until they've run for the player.",
+        "description": "A player's stats per competition season, newest first, and over their\ncareer: appearances, minutes, key stats such as passes completed, and each\nevent type's total, per-90 and per-match with its qualifier values\n(`breakdown`). Read from the rows the stats jobs keep current; `career` is\nnull until they've run for the player.",
         "operationId": "readPlayerSeasonStats",
         "parameters": [
           {
@@ -4364,6 +4727,54 @@
           }
         ],
         "summary": "Read Player Season Stats",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/teams/{team_id}": {
+      "get": {
+        "operationId": "readTeam",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Team Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Team",
         "tags": [
           "soccer"
         ]
@@ -4460,7 +4871,7 @@
     },
     "/api/v1/soccer/teams/{team_id}/matches/{match_id}": {
       "get": {
-        "description": "One team in one match: match context, goals, result, and its event\ncounts by type. 404 until the match's stats job has run.",
+        "description": "One team in one match: match context, goals, result, key stats, and\nits event counts by type and qualifier value. 404 until the match's stats\njob has run.",
         "operationId": "readTeamMatch",
         "parameters": [
           {
@@ -4519,7 +4930,7 @@
     },
     "/api/v1/soccer/teams/{team_id}/stats": {
       "get": {
-        "description": "A team's stats per competition season, newest first, and over all its\nmatches: matches played, wins, draws, losses, goals for and against\n(penalty shootouts excluded), and each event type's total and per-match.\nRead from the rows the stats jobs keep current; `career` is null until\nthey've run for the team.",
+        "description": "A team's stats per competition season, newest first, and over all its\nmatches: matches played, wins, draws, losses, goals for and against\n(penalty shootouts excluded), key stats such as passes completed, and each\nevent type's total and per-match with its qualifier values (`breakdown`).\nRead from the rows the stats jobs keep current; `career` is null until\nthey've run for the team.",
         "operationId": "readTeamSeasonStats",
         "parameters": [
           {

@@ -24,11 +24,14 @@ import { Route as LayoutSoccerIndexRouteImport } from './routes/_layout/soccer/i
 import { Route as LayoutSoccerIngestRouteImport } from './routes/_layout/soccer/ingest'
 import { Route as LayoutSoccerMatchesRouteImport } from './routes/_layout/soccer/matches'
 import { Route as LayoutSoccerPlayersRouteImport } from './routes/_layout/soccer/players'
+import { Route as LayoutTeamTeamIdRouteImport } from './routes/_layout/team/$teamId'
 import { Route as LayoutMatchMatchIdIndexRouteImport } from './routes/_layout/match/$matchId/index'
 import { Route as LayoutMatchMatchIdEventsRouteImport } from './routes/_layout/match/$matchId/events'
 import { Route as LayoutMatchMatchIdVisualizeRouteImport } from './routes/_layout/match/$matchId/visualize'
 import { Route as LayoutPlayerPlayerIdIndexRouteImport } from './routes/_layout/player/$playerId/index'
+import { Route as LayoutTeamTeamIdIndexRouteImport } from './routes/_layout/team/$teamId/index'
 import { Route as LayoutPlayerPlayerIdMatchMatchIdRouteImport } from './routes/_layout/player/$playerId/match/$matchId'
+import { Route as LayoutTeamTeamIdMatchMatchIdRouteImport } from './routes/_layout/team/$teamId/match/$matchId'
 
 const LayoutRoute = LayoutRouteImport.update({
   id: '/_layout',
@@ -104,6 +107,11 @@ const LayoutSoccerPlayersRoute = LayoutSoccerPlayersRouteImport.update({
   path: '/players',
   getParentRoute: () => LayoutSoccerRoute,
 } as any)
+const LayoutTeamTeamIdRoute = LayoutTeamTeamIdRouteImport.update({
+  id: '/team/$teamId',
+  path: '/team/$teamId',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutMatchMatchIdIndexRoute = LayoutMatchMatchIdIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -127,11 +135,22 @@ const LayoutPlayerPlayerIdIndexRoute =
     path: '/',
     getParentRoute: () => LayoutPlayerPlayerIdRoute,
   } as any)
+const LayoutTeamTeamIdIndexRoute = LayoutTeamTeamIdIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => LayoutTeamTeamIdRoute,
+} as any)
 const LayoutPlayerPlayerIdMatchMatchIdRoute =
   LayoutPlayerPlayerIdMatchMatchIdRouteImport.update({
     id: '/match/$matchId',
     path: '/match/$matchId',
     getParentRoute: () => LayoutPlayerPlayerIdRoute,
+  } as any)
+const LayoutTeamTeamIdMatchMatchIdRoute =
+  LayoutTeamTeamIdMatchMatchIdRouteImport.update({
+    id: '/match/$matchId',
+    path: '/match/$matchId',
+    getParentRoute: () => LayoutTeamTeamIdRoute,
   } as any)
 
 export interface FileRoutesByFullPath {
@@ -148,12 +167,15 @@ export interface FileRoutesByFullPath {
   '/soccer/ingest': typeof LayoutSoccerIngestRoute
   '/soccer/matches': typeof LayoutSoccerMatchesRoute
   '/soccer/players': typeof LayoutSoccerPlayersRoute
+  '/team/$teamId': typeof LayoutTeamTeamIdRouteWithChildren
   '/soccer/': typeof LayoutSoccerIndexRoute
   '/match/$matchId/events': typeof LayoutMatchMatchIdEventsRoute
   '/match/$matchId/visualize': typeof LayoutMatchMatchIdVisualizeRoute
   '/match/$matchId/': typeof LayoutMatchMatchIdIndexRoute
   '/player/$playerId/': typeof LayoutPlayerPlayerIdIndexRoute
+  '/team/$teamId/': typeof LayoutTeamTeamIdIndexRoute
   '/player/$playerId/match/$matchId': typeof LayoutPlayerPlayerIdMatchMatchIdRoute
+  '/team/$teamId/match/$matchId': typeof LayoutTeamTeamIdMatchMatchIdRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -171,7 +193,9 @@ export interface FileRoutesByTo {
   '/match/$matchId/visualize': typeof LayoutMatchMatchIdVisualizeRoute
   '/match/$matchId': typeof LayoutMatchMatchIdIndexRoute
   '/player/$playerId': typeof LayoutPlayerPlayerIdIndexRoute
+  '/team/$teamId': typeof LayoutTeamTeamIdIndexRoute
   '/player/$playerId/match/$matchId': typeof LayoutPlayerPlayerIdMatchMatchIdRoute
+  '/team/$teamId/match/$matchId': typeof LayoutTeamTeamIdMatchMatchIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -189,12 +213,15 @@ export interface FileRoutesById {
   '/_layout/soccer/ingest': typeof LayoutSoccerIngestRoute
   '/_layout/soccer/matches': typeof LayoutSoccerMatchesRoute
   '/_layout/soccer/players': typeof LayoutSoccerPlayersRoute
+  '/_layout/team/$teamId': typeof LayoutTeamTeamIdRouteWithChildren
   '/_layout/soccer/': typeof LayoutSoccerIndexRoute
   '/_layout/match/$matchId/events': typeof LayoutMatchMatchIdEventsRoute
   '/_layout/match/$matchId/visualize': typeof LayoutMatchMatchIdVisualizeRoute
   '/_layout/match/$matchId/': typeof LayoutMatchMatchIdIndexRoute
   '/_layout/player/$playerId/': typeof LayoutPlayerPlayerIdIndexRoute
+  '/_layout/team/$teamId/': typeof LayoutTeamTeamIdIndexRoute
   '/_layout/player/$playerId/match/$matchId': typeof LayoutPlayerPlayerIdMatchMatchIdRoute
+  '/_layout/team/$teamId/match/$matchId': typeof LayoutTeamTeamIdMatchMatchIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -212,12 +239,15 @@ export interface FileRouteTypes {
     | '/soccer/ingest'
     | '/soccer/matches'
     | '/soccer/players'
+    | '/team/$teamId'
     | '/soccer/'
     | '/match/$matchId/events'
     | '/match/$matchId/visualize'
     | '/match/$matchId/'
     | '/player/$playerId/'
+    | '/team/$teamId/'
     | '/player/$playerId/match/$matchId'
+    | '/team/$teamId/match/$matchId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -235,7 +265,9 @@ export interface FileRouteTypes {
     | '/match/$matchId/visualize'
     | '/match/$matchId'
     | '/player/$playerId'
+    | '/team/$teamId'
     | '/player/$playerId/match/$matchId'
+    | '/team/$teamId/match/$matchId'
   id:
     | '__root__'
     | '/_layout'
@@ -252,12 +284,15 @@ export interface FileRouteTypes {
     | '/_layout/soccer/ingest'
     | '/_layout/soccer/matches'
     | '/_layout/soccer/players'
+    | '/_layout/team/$teamId'
     | '/_layout/soccer/'
     | '/_layout/match/$matchId/events'
     | '/_layout/match/$matchId/visualize'
     | '/_layout/match/$matchId/'
     | '/_layout/player/$playerId/'
+    | '/_layout/team/$teamId/'
     | '/_layout/player/$playerId/match/$matchId'
+    | '/_layout/team/$teamId/match/$matchId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -375,6 +410,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutSoccerPlayersRouteImport
       parentRoute: typeof LayoutSoccerRoute
     }
+    '/_layout/team/$teamId': {
+      id: '/_layout/team/$teamId'
+      path: '/team/$teamId'
+      fullPath: '/team/$teamId'
+      preLoaderRoute: typeof LayoutTeamTeamIdRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/match/$matchId/': {
       id: '/_layout/match/$matchId/'
       path: '/'
@@ -403,12 +445,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutPlayerPlayerIdIndexRouteImport
       parentRoute: typeof LayoutPlayerPlayerIdRoute
     }
+    '/_layout/team/$teamId/': {
+      id: '/_layout/team/$teamId/'
+      path: '/'
+      fullPath: '/team/$teamId/'
+      preLoaderRoute: typeof LayoutTeamTeamIdIndexRouteImport
+      parentRoute: typeof LayoutTeamTeamIdRoute
+    }
     '/_layout/player/$playerId/match/$matchId': {
       id: '/_layout/player/$playerId/match/$matchId'
       path: '/match/$matchId'
       fullPath: '/player/$playerId/match/$matchId'
       preLoaderRoute: typeof LayoutPlayerPlayerIdMatchMatchIdRouteImport
       parentRoute: typeof LayoutPlayerPlayerIdRoute
+    }
+    '/_layout/team/$teamId/match/$matchId': {
+      id: '/_layout/team/$teamId/match/$matchId'
+      path: '/match/$matchId'
+      fullPath: '/team/$teamId/match/$matchId'
+      preLoaderRoute: typeof LayoutTeamTeamIdMatchMatchIdRouteImport
+      parentRoute: typeof LayoutTeamTeamIdRoute
     }
   }
 }
@@ -459,6 +515,19 @@ const LayoutPlayerPlayerIdRouteChildren: LayoutPlayerPlayerIdRouteChildren = {
 const LayoutPlayerPlayerIdRouteWithChildren =
   LayoutPlayerPlayerIdRoute._addFileChildren(LayoutPlayerPlayerIdRouteChildren)
 
+interface LayoutTeamTeamIdRouteChildren {
+  LayoutTeamTeamIdIndexRoute: typeof LayoutTeamTeamIdIndexRoute
+  LayoutTeamTeamIdMatchMatchIdRoute: typeof LayoutTeamTeamIdMatchMatchIdRoute
+}
+
+const LayoutTeamTeamIdRouteChildren: LayoutTeamTeamIdRouteChildren = {
+  LayoutTeamTeamIdIndexRoute: LayoutTeamTeamIdIndexRoute,
+  LayoutTeamTeamIdMatchMatchIdRoute: LayoutTeamTeamIdMatchMatchIdRoute,
+}
+
+const LayoutTeamTeamIdRouteWithChildren =
+  LayoutTeamTeamIdRoute._addFileChildren(LayoutTeamTeamIdRouteChildren)
+
 interface LayoutRouteChildren {
   LayoutAdminRoute: typeof LayoutAdminRoute
   LayoutSettingsRoute: typeof LayoutSettingsRoute
@@ -466,6 +535,7 @@ interface LayoutRouteChildren {
   LayoutIndexRoute: typeof LayoutIndexRoute
   LayoutMatchMatchIdRoute: typeof LayoutMatchMatchIdRouteWithChildren
   LayoutPlayerPlayerIdRoute: typeof LayoutPlayerPlayerIdRouteWithChildren
+  LayoutTeamTeamIdRoute: typeof LayoutTeamTeamIdRouteWithChildren
 }
 
 const LayoutRouteChildren: LayoutRouteChildren = {
@@ -475,6 +545,7 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutIndexRoute: LayoutIndexRoute,
   LayoutMatchMatchIdRoute: LayoutMatchMatchIdRouteWithChildren,
   LayoutPlayerPlayerIdRoute: LayoutPlayerPlayerIdRouteWithChildren,
+  LayoutTeamTeamIdRoute: LayoutTeamTeamIdRouteWithChildren,
 }
 
 const LayoutRouteWithChildren =

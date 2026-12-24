@@ -11,6 +11,7 @@ from app.api.exceptions.team import (
     TeamNotInMatchError,
 )
 from app.api.services.team import TeamService
+from app.core.models.team import TeamPublic
 from app.core.models.team_stats import (
     TeamMatchesPublic,
     TeamMatchPublic,
@@ -18,6 +19,14 @@ from app.core.models.team_stats import (
 )
 
 router = APIRouter(prefix="/teams", tags=["soccer"])
+
+
+@router.get("/{team_id}", response_model=TeamPublic, operation_id="readTeam")
+def read_team(session: SessionDep, team_id: uuid.UUID) -> Any:
+    team = TeamService(session).get_team(team_id)
+    if team is None:
+        raise HTTPException(status_code=404, detail="Team not found")
+    return team
 
 
 @router.get(
@@ -28,7 +37,8 @@ router = APIRouter(prefix="/teams", tags=["soccer"])
 def read_team_season_stats(session: SessionDep, team_id: uuid.UUID) -> Any:
     """A team's stats per competition season, newest first, and over all its
     matches: matches played, wins, draws, losses, goals for and against
-    (penalty shootouts excluded), and each event type's total and per-match.
+    (penalty shootouts excluded), key stats such as passes completed, and each
+    event type's total and per-match with its qualifier values (`breakdown`).
     Read from the rows the stats jobs keep current; `career` is null until
     they've run for the team."""
     stats = TeamService(session).get_stats(team_id)
@@ -67,8 +77,9 @@ def read_team_matches(
 def read_team_match(
     session: SessionDep, team_id: uuid.UUID, match_id: uuid.UUID
 ) -> Any:
-    """One team in one match: match context, goals, result, and its event
-    counts by type. 404 until the match's stats job has run."""
+    """One team in one match: match context, goals, result, key stats, and
+    its event counts by type and qualifier value. 404 until the match's stats
+    job has run."""
     try:
         return TeamService(session).get_match(team_id, match_id)
     except TeamNotFoundError:
