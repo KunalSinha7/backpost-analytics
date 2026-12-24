@@ -460,6 +460,10 @@ export type PlayerCompetitionSeasonStatsPublic = {
      */
     xg_per_match: number;
     /**
+     * Key Stats
+     */
+    key_stats: Array<PlayerKeyStat>;
+    /**
      * Stats
      */
     stats: Array<PlayerStatTotal>;
@@ -475,6 +479,56 @@ export type PlayerCompetitionSeasonStatsPublic = {
      * Season Name
      */
     season_name: string;
+};
+
+/**
+ * PlayerKeyStat
+ *
+ * A named stat derived from the event counts, such as passes completed.
+ */
+export type PlayerKeyStat = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Per 90
+     */
+    per_90: number;
+    /**
+     * Per Match
+     */
+    per_match: number;
+    /**
+     * Pct
+     */
+    pct: number | null;
+};
+
+/**
+ * PlayerMatchKeyStat
+ */
+export type PlayerMatchKeyStat = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Per 90
+     */
+    per_90: number;
+    /**
+     * Pct
+     */
+    pct: number | null;
 };
 
 /**
@@ -567,6 +621,10 @@ export type PlayerMatchPublic = {
      * Events
      */
     events: Array<EventPublic>;
+    /**
+     * Key Stats
+     */
+    key_stats: Array<PlayerMatchKeyStat>;
     /**
      * Stats
      */
@@ -688,13 +746,21 @@ export type PlayerPublic = {
 /**
  * PlayerStatLine
  *
- * One event type in one match.
+ * One event type in one match, or one qualifier value of it.
  */
 export type PlayerStatLine = {
     /**
      * Type Name
      */
     type_name: string;
+    /**
+     * Qualifier
+     */
+    qualifier: string;
+    /**
+     * Value
+     */
+    value: string;
     /**
      * Count
      */
@@ -703,18 +769,31 @@ export type PlayerStatLine = {
      * Per 90
      */
     per_90: number;
+    /**
+     * Breakdown
+     */
+    breakdown: Array<PlayerStatLine>;
 };
 
 /**
  * PlayerStatTotal
  *
- * One event type over a season or a career.
+ * One event type over a season or a career, or one qualifier value of
+ * it (in its `breakdown`).
  */
 export type PlayerStatTotal = {
     /**
      * Type Name
      */
     type_name: string;
+    /**
+     * Qualifier
+     */
+    qualifier: string;
+    /**
+     * Value
+     */
+    value: string;
     /**
      * Total
      */
@@ -727,6 +806,10 @@ export type PlayerStatTotal = {
      * Per Match
      */
     per_match: number;
+    /**
+     * Breakdown
+     */
+    breakdown: Array<PlayerStatTotal>;
 };
 
 /**
@@ -774,6 +857,10 @@ export type PlayerStatsTotals = {
      * Xg Per Match
      */
     xg_per_match: number;
+    /**
+     * Key Stats
+     */
+    key_stats: Array<PlayerKeyStat>;
     /**
      * Stats
      */
@@ -1193,6 +1280,10 @@ export type TeamCompetitionSeasonStatsPublic = {
      */
     xg_against_per_match: number;
     /**
+     * Key Stats
+     */
+    key_stats: Array<TeamKeyStat>;
+    /**
      * Stats
      */
     stats: Array<TeamStatTotal>;
@@ -1208,6 +1299,48 @@ export type TeamCompetitionSeasonStatsPublic = {
      * Season Name
      */
     season_name: string;
+};
+
+/**
+ * TeamKeyStat
+ *
+ * A named stat derived from the event counts. See PlayerKeyStat.
+ */
+export type TeamKeyStat = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Total
+     */
+    total: number;
+    /**
+     * Per Match
+     */
+    per_match: number;
+    /**
+     * Pct
+     */
+    pct: number | null;
+};
+
+/**
+ * TeamMatchKeyStat
+ */
+export type TeamMatchKeyStat = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Count
+     */
+    count: number;
+    /**
+     * Pct
+     */
+    pct: number | null;
 };
 
 /**
@@ -1276,6 +1409,10 @@ export type TeamMatchPublic = {
      * Xg Against
      */
     xg_against: number;
+    /**
+     * Key Stats
+     */
+    key_stats: Array<TeamMatchKeyStat>;
     /**
      * Stats
      */
@@ -1365,9 +1502,31 @@ export type TeamMatchesPublic = {
 };
 
 /**
+ * TeamPublic
+ */
+export type TeamPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Gender
+     */
+    gender: string | null;
+    /**
+     * Country Name
+     */
+    country_name: string | null;
+};
+
+/**
  * TeamStatLine
  *
- * One event type in one match.
+ * One event type in one match, or one qualifier value of it.
  */
 export type TeamStatLine = {
     /**
@@ -1375,21 +1534,42 @@ export type TeamStatLine = {
      */
     type_name: string;
     /**
+     * Qualifier
+     */
+    qualifier: string;
+    /**
+     * Value
+     */
+    value: string;
+    /**
      * Count
      */
     count: number;
+    /**
+     * Breakdown
+     */
+    breakdown: Array<TeamStatLine>;
 };
 
 /**
  * TeamStatTotal
  *
- * One event type over a season or a career.
+ * One event type over a season or a career, or one qualifier value of
+ * it (in its `breakdown`). See PlayerStatTotal.
  */
 export type TeamStatTotal = {
     /**
      * Type Name
      */
     type_name: string;
+    /**
+     * Qualifier
+     */
+    qualifier: string;
+    /**
+     * Value
+     */
+    value: string;
     /**
      * Total
      */
@@ -1398,6 +1578,10 @@ export type TeamStatTotal = {
      * Per Match
      */
     per_match: number;
+    /**
+     * Breakdown
+     */
+    breakdown: Array<TeamStatTotal>;
 };
 
 /**
@@ -1473,6 +1657,10 @@ export type TeamStatsTotals = {
      * Xg Against Per Match
      */
     xg_against_per_match: number;
+    /**
+     * Key Stats
+     */
+    key_stats: Array<TeamKeyStat>;
     /**
      * Stats
      */
@@ -2627,6 +2815,36 @@ export type ReadPlayerMatchResponses = {
 };
 
 export type ReadPlayerMatchResponse = ReadPlayerMatchResponses[keyof ReadPlayerMatchResponses];
+
+export type ReadTeamData = {
+    body?: never;
+    path: {
+        /**
+         * Team Id
+         */
+        team_id: string;
+    };
+    query?: never;
+    url: '/api/v1/soccer/teams/{team_id}';
+};
+
+export type ReadTeamErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadTeamError = ReadTeamErrors[keyof ReadTeamErrors];
+
+export type ReadTeamResponses = {
+    /**
+     * Successful Response
+     */
+    200: TeamPublic;
+};
+
+export type ReadTeamResponse = ReadTeamResponses[keyof ReadTeamResponses];
 
 export type ReadTeamSeasonStatsData = {
     body?: never;

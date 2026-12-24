@@ -1,12 +1,13 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import type { ColumnDef } from "@tanstack/react-table"
 import { useState } from "react"
-import type { PlayerStatsTotals, PlayerStatTotal } from "@/client"
+import type { PlayerStatsTotals } from "@/client"
 import { SoccerService } from "@/client"
 import {
   DataTable,
   type DataTableFeatures,
 } from "@/components/Common/DataTable"
+import { EventTypesTable, KeyStatsTable } from "@/components/Stats/StatTables"
 import {
   Select,
   SelectContent,
@@ -59,24 +60,7 @@ const summaryColumns: ColumnDef<DataTableFeatures, StatsRow>[] = [
   },
 ]
 
-const breakdownColumns: ColumnDef<DataTableFeatures, PlayerStatTotal>[] = [
-  { accessorKey: "type_name", header: "Event type" },
-  {
-    accessorKey: "total",
-    header: "Total",
-    cell: ({ row }) => mono(row.original.total),
-  },
-  {
-    accessorKey: "per_90",
-    header: "Per 90",
-    cell: ({ row }) => mono(row.original.per_90.toFixed(2)),
-  },
-  {
-    accessorKey: "per_match",
-    header: "Per match",
-    cell: ({ row }) => mono(row.original.per_match.toFixed(2)),
-  },
-]
+const RATES = ["per_90", "per_match"] as const
 
 export function PlayerSeasonStats({ playerId }: { playerId: string }) {
   const { data } = useSuspenseQuery({
@@ -113,11 +97,11 @@ export function PlayerSeasonStats({ playerId }: { playerId: string }) {
       />
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h3 className="font-semibold text-sm">Events by type</h3>
+          <h3 className="font-semibold text-sm">Key stats and events</h3>
           <Select value={shown.key} onValueChange={setSelected}>
             <SelectTrigger
               className="w-72 h-8 text-sm"
-              aria-label="Season for events by type"
+              aria-label="Season for key stats and events"
             >
               <SelectValue />
             </SelectTrigger>
@@ -130,15 +114,16 @@ export function PlayerSeasonStats({ playerId }: { playerId: string }) {
             </SelectContent>
           </Select>
         </div>
-        {shown.stats.length ? (
-          <DataTable
-            columns={breakdownColumns}
-            data={shown.stats}
-            pageSize={shown.stats.length}
-          />
-        ) : (
-          <p className="text-sm text-muted-foreground">No events recorded.</p>
-        )}
+        <KeyStatsTable
+          stats={shown.key_stats}
+          countHeader="Total"
+          rates={RATES}
+        />
+        <EventTypesTable
+          stats={shown.stats}
+          countHeader="Total"
+          rates={RATES}
+        />
       </div>
     </div>
   )

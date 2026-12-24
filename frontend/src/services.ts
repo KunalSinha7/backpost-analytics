@@ -20,6 +20,10 @@ import {
   readPlayerMatches,
   readPlayerSeasonStats,
   readPlayers,
+  readTeam,
+  readTeamMatch,
+  readTeamMatches,
+  readTeamSeasonStats,
   refreshAvailableCompetitions,
   usersCreateUser,
   usersDeleteUser,
@@ -56,6 +60,10 @@ import type {
   SoccerMatchDetailPublic,
   SoccerMatchesPublic,
   StatsBombCompetition,
+  TeamMatchesPublic,
+  TeamMatchPublic,
+  TeamPublic,
+  TeamStatsPublic,
   Token,
   UpdatePassword,
   UserCreate,
@@ -473,6 +481,40 @@ export class SoccerService {
     const player_id =
       options.path?.player_id || options.player_id || options.playerId!
     const res = await readPlayerSeasonStats({ path: { player_id } })
+    return res.data
+  }
+
+  public static async readTeam(teamId: string): Promise<TeamPublic> {
+    const res = await readTeam({ path: { team_id: teamId } })
+    return res.data
+  }
+
+  public static async readTeamSeasonStats(
+    teamId: string,
+  ): Promise<TeamStatsPublic> {
+    const res = await readTeamSeasonStats({ path: { team_id: teamId } })
+    return res.data
+  }
+
+  public static async readTeamMatches(options: {
+    teamId: string
+    skip?: number
+    limit?: number
+  }): Promise<TeamMatchesPublic> {
+    const res = await readTeamMatches({
+      path: { team_id: options.teamId },
+      query: { skip: options.skip, limit: options.limit },
+    })
+    return res.data
+  }
+
+  public static async readTeamMatch(
+    teamId: string,
+    matchId: string,
+  ): Promise<TeamMatchPublic> {
+    const res = await readTeamMatch({
+      path: { team_id: teamId, match_id: matchId },
+    })
     return res.data
   }
 }

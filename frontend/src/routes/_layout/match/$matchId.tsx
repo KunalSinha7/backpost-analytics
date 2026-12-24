@@ -65,11 +65,23 @@ function MatchLayout() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">
-          {match.home_team}{" "}
+          <Link
+            to="/team/$teamId"
+            params={{ teamId: match.home_team_id }}
+            className="hover:underline"
+          >
+            {match.home_team}
+          </Link>{" "}
           <span className="font-mono">
             {hasScore ? `${match.home_score} – ${match.away_score}` : "vs"}
           </span>{" "}
-          {match.away_team}
+          <Link
+            to="/team/$teamId"
+            params={{ teamId: match.away_team_id }}
+            className="hover:underline"
+          >
+            {match.away_team}
+          </Link>
         </h1>
         <p className="text-muted-foreground">
           {match.competition_name} — {match.season_name} · {match.match_date}

@@ -31,6 +31,13 @@ class Team(SQLModel, table=True):
     )
 
 
+class TeamPublic(SQLModel):
+    id: uuid.UUID
+    name: str
+    gender: str | None
+    country_name: str | None
+
+
 class TeamAlias(SQLModel, table=True):
     """Every distinct name a source has used for a team.
 

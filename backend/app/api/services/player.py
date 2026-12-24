@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Sequence
 
 from sqlmodel import Session
 
@@ -10,12 +11,15 @@ from app.api.exceptions.player import (
 )
 from app.api.repositories.event import EventRepository
 from app.api.repositories.player import PlayerRepository
+from app.api.services.event_counts import CountRow, by_type, key_stats
 from app.api.sorting import PlayerSort, SortOrder
 from app.core.models.event import EventPublic
 from app.core.models.player import Player, PlayerPublic
 from app.core.models.player_stats import (
     PlayerCompetitionSeasonStatsPublic,
+    PlayerKeyStat,
     PlayerMatchesPublic,
+    PlayerMatchKeyStat,
     PlayerMatchPublic,
     PlayerStatLine,
     PlayerStatsPublic,
@@ -29,23 +33,54 @@ def _per_90(value: float, minutes: float) -> float:
 
 
 def _totals(
-    appearances: int, minutes: float, xg: float, counts: list[tuple[str, int]]
+    appearances: int, minutes: float, xg: float, counts: list[CountRow]
 ) -> PlayerStatsTotals:
+    def per_match(total: float) -> float:
+        return round(total / appearances, 2) if appearances else 0.0
+
+    def line(row: CountRow, breakdown: Sequence[CountRow] = ()) -> PlayerStatTotal:
+        type_name, qualifier, value, total = row
+        return PlayerStatTotal(
+            type_name=type_name,
+            qualifier=qualifier,
+            value=value,
+            total=total,
+            per_90=_per_90(total, minutes),
+            per_match=per_match(total),
+            breakdown=[line(r) for r in breakdown],
+        )
+
     return PlayerStatsTotals(
         appearances=appearances,
         minutes_played=round(minutes, 2),
         xg=round(xg, 2),
         xg_per_90=_per_90(xg, minutes),
-        xg_per_match=round(xg / appearances, 2) if appearances else 0.0,
-        stats=[
-            PlayerStatTotal(
-                type_name=name,
+        xg_per_match=per_match(xg),
+        key_stats=[
+            PlayerKeyStat(
+                name=name,
                 total=total,
                 per_90=_per_90(total, minutes),
-                per_match=round(total / appearances, 2) if appearances else 0.0,
+                per_match=per_match(total),
+                pct=pct,
             )
-            for name, total in counts
+            for name, total, pct in key_stats(counts)
         ],
+        stats=[line(row, breakdown) for row, breakdown in by_type(counts)],
+    )
+
+
+def _match_line(
+    row: CountRow, minutes: float, breakdown: Sequence[CountRow] = ()
+) -> PlayerStatLine:
+    type_name, qualifier, value, count = row
+    return PlayerStatLine(
+        type_name=type_name,
+        qualifier=qualifier,
+        value=value,
+        count=count,
+        per_90=_per_90(count, minutes),
+        breakdown=[_match_line(r, minutes) for r in breakdown],
     )
 
 
@@ -139,6 +174,7 @@ class PlayerService:
         if found is None:
             raise MatchStatsNotBuiltError
         stats, summary = found
+        counts = self.repo.match_counts(player_id, match_id)
         events, names = EventRepository(self.session).list_by_player_in_match(
             player_id, match_id
         )
@@ -150,12 +186,17 @@ class PlayerService:
             appeared=stats.appeared,
             stints=self.repo.stints(lineup.id),
             events=[EventPublic.from_row(event, names) for event in events],
-            stats=[
-                PlayerStatLine(
-                    type_name=name,
+            key_stats=[
+                PlayerMatchKeyStat(
+                    name=name,
                     count=count,
                     per_90=_per_90(count, stats.minutes_played),
+                    pct=pct,
                 )
-                for name, count in self.repo.match_counts(player_id, match_id)
+                for name, count, pct in key_stats(counts)
+            ],
+            stats=[
+                _match_line(row, stats.minutes_played, breakdown)
+                for row, breakdown in by_type(counts)
             ],
         )

@@ -31,8 +31,10 @@ from app.core.models.team_stats import (
 )
 from app.core.queue import procrastinate_app
 from app.core.services.job import JobService
+from app.stats.repositories.qualifiers import FLAGS, QUALIFIERS
 from app.stats.services.stats import StatsService
 from app.stats.tasks import rollup, rollup_career, stats, stats_all
+from app.transform.statsbomb import METRIC_FIELDS
 from app.transform.tasks import transform, transform_all
 from tests.utils.soccer import create_team
 from tests.utils.stats import run_stats_jobs
@@ -158,7 +160,7 @@ def _match_counts(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, dict]:
     rows = db.execute(
         text(
             "SELECT player_id, type_name, count FROM player_match_event_count"
-            " WHERE match_id = :m"
+            " WHERE match_id = :m AND qualifier = ''"
         ),
         {"m": match_id},
     ).all()
@@ -185,11 +187,12 @@ def _assert_sums(db: Session) -> None:
             " round(sum(xg)::numeric, 6) FROM player_match_stats GROUP BY 1, 2",
         ),
         "season counts": (
-            "SELECT player_id, competition_season_id, type_name, count"
-            " FROM player_competition_season_event_count",
-            "SELECT s.player_id, s.competition_season_id, c.type_name, sum(c.count)"
+            "SELECT player_id, competition_season_id, type_name, qualifier, value,"
+            " count FROM player_competition_season_event_count",
+            "SELECT s.player_id, s.competition_season_id, c.type_name, c.qualifier,"
+            " c.value, sum(c.count)"
             " FROM player_match_stats s JOIN player_match_event_count c"
-            " USING (player_id, match_id) GROUP BY 1, 2, 3",
+            " USING (player_id, match_id) GROUP BY 1, 2, 3, 4, 5",
         ),
         "career rows": (
             "SELECT player_id, appearances, round(minutes_played::numeric, 6),"
@@ -199,9 +202,10 @@ def _assert_sums(db: Session) -> None:
             " GROUP BY 1",
         ),
         "career counts": (
-            "SELECT player_id, type_name, count FROM player_career_event_count",
-            "SELECT player_id, type_name, sum(count)"
-            " FROM player_competition_season_event_count GROUP BY 1, 2",
+            "SELECT player_id, type_name, qualifier, value, count"
+            " FROM player_career_event_count",
+            "SELECT player_id, type_name, qualifier, value, sum(count)"
+            " FROM player_competition_season_event_count GROUP BY 1, 2, 3, 4",
         ),
         "team season rows": (
             f"SELECT team_id, competition_season_id, {_TEAM_TOTALS}, {_TEAM_XG}"
@@ -215,11 +219,12 @@ def _assert_sums(db: Session) -> None:
             " FROM team_match_stats GROUP BY 1, 2",
         ),
         "team season counts": (
-            "SELECT team_id, competition_season_id, type_name, count"
-            " FROM team_competition_season_event_count",
-            "SELECT s.team_id, s.competition_season_id, c.type_name, sum(c.count)"
+            "SELECT team_id, competition_season_id, type_name, qualifier, value,"
+            " count FROM team_competition_season_event_count",
+            "SELECT s.team_id, s.competition_season_id, c.type_name, c.qualifier,"
+            " c.value, sum(c.count)"
             " FROM team_match_stats s JOIN team_match_event_count c"
-            " USING (team_id, match_id) GROUP BY 1, 2, 3",
+            " USING (team_id, match_id) GROUP BY 1, 2, 3, 4, 5",
         ),
         "team career rows": (
             f"SELECT team_id, {_TEAM_TOTALS}, {_TEAM_XG} FROM team_career_stats",
@@ -229,9 +234,10 @@ def _assert_sums(db: Session) -> None:
             " FROM team_competition_season_stats GROUP BY 1",
         ),
         "team career counts": (
-            "SELECT team_id, type_name, count FROM team_career_event_count",
-            "SELECT team_id, type_name, sum(count)"
-            " FROM team_competition_season_event_count GROUP BY 1, 2",
+            "SELECT team_id, type_name, qualifier, value, count"
+            " FROM team_career_event_count",
+            "SELECT team_id, type_name, qualifier, value, sum(count)"
+            " FROM team_competition_season_event_count GROUP BY 1, 2, 3, 4",
         ),
     }
     for name, (stored, expected) in checks.items():
@@ -407,7 +413,7 @@ def test_shootout_events_are_not_counted_for_players(db: Session) -> None:
     ):
         shots = db.execute(
             text(
-                f"SELECT count FROM {table} WHERE player_id = :p AND type_name = 'Shot'"
+                f"SELECT count FROM {table} WHERE player_id = :p AND type_name = 'Shot' AND qualifier = ''"
             ),
             {"p": player_id},
         ).scalar_one()
@@ -642,7 +648,7 @@ def _team_counts(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, dict]:
     rows = db.execute(
         text(
             "SELECT team_id, type_name, count FROM team_match_event_count"
-            " WHERE match_id = :m"
+            " WHERE match_id = :m AND qualifier = ''"
         ),
         {"m": match_id},
     ).all()
@@ -737,7 +743,7 @@ def test_a_shootout_does_not_add_goals(db: Session) -> None:
     for table in ("team_competition_season_event_count", "team_career_event_count"):
         shots = db.execute(
             text(
-                f"SELECT count FROM {table} WHERE team_id = :t AND type_name = 'Shot'"
+                f"SELECT count FROM {table} WHERE team_id = :t AND type_name = 'Shot' AND qualifier = ''"
             ),
             {"t": home_id},
         ).scalar_one()
@@ -844,7 +850,7 @@ def test_team_season_and_career_rows_are_sums_of_the_rows_below(
     career_shots = db.execute(
         text(
             "SELECT count FROM team_career_event_count"
-            " WHERE team_id = :t AND type_name = 'Shot'"
+            " WHERE team_id = :t AND type_name = 'Shot' AND qualifier = ''"
         ),
         {"t": team_id},
     ).scalar_one()
@@ -1545,3 +1551,78 @@ def test_two_copies_of_one_stats_job_at_once_give_the_same_rows(
     run_stats_jobs(db)
     assert _rows(db, player_ids, team_ids) == expected
     _assert_sums(db)
+
+
+# ── Qualifier breakdowns (#166) ─────────────────────────────────────────────
+
+
+def _breakdown(db: Session, table: str, key: str, entity_id: uuid.UUID) -> dict:
+    rows = db.execute(
+        text(
+            f"SELECT type_name, qualifier, value, count FROM {table}"
+            f" WHERE {key} = :e AND qualifier <> ''"
+        ),
+        {"e": entity_id},
+    ).all()
+    return {(t, q, v): n for t, q, v, n in rows}
+
+
+def test_counts_by_qualifier_value_for_players_and_teams(db: Session) -> None:
+    """Each qualifier value set on an event is counted under its type, flags
+    only when true; season and career rows sum them like the type totals."""
+    home = _team(160)
+    player = _player(160)
+    incomplete = {"outcome": {"id": 9, "name": "Incomplete"}}
+    match_id = _store_match(
+        db,
+        94160,
+        [lineup_player(*player)],
+        [
+            {"player": player, "pass": {**incomplete, "cross": True}},
+            {"player": player, "pass": incomplete, "under_pressure": True},
+            {"player": player, "pass": {"cross": False}},
+            {
+                "player": player,
+                "type_name": "Shot",
+                "shot": {"outcome": {"id": 97, "name": "Goal"}},
+            },
+            # A shootout kick isn't counted, its qualifiers neither.
+            {
+                "player": player,
+                "type_name": "Shot",
+                "period": 5,
+                "shot": {"outcome": {"id": 97, "name": "Goal"}},
+            },
+        ],
+        competition_id=94160,
+        home=home,
+    )
+    run_stats_jobs(db)
+
+    expected = {
+        ("Pass", "pass_outcome", "Incomplete"): 2,
+        ("Pass", "pass_cross", "true"): 1,
+        ("Pass", "under_pressure", "true"): 1,
+        ("Shot", "shot_outcome", "Goal"): 1,
+    }
+    player_id = _player_id(db, player)
+    assert (
+        _breakdown(db, "player_match_event_count", "player_id", player_id) == expected
+    )
+    assert _match_counts(db, match_id) == {player_id: {"Pass": 3, "Shot": 1}}
+    assert (
+        _breakdown(db, "player_career_event_count", "player_id", player_id) == expected
+    )
+    team_id = _team_id(db, home)
+    assert _breakdown(db, "team_career_event_count", "team_id", team_id) == expected
+    _assert_sums(db)
+
+
+def test_every_promoted_event_qualifier_is_counted() -> None:
+    """A qualifier column added to the transform is counted too, or the
+    breakdowns silently miss it."""
+    numeric = {"shot_statsbomb_xg", "pass_length", "pass_angle"}
+    assert set(QUALIFIERS) | set(FLAGS) == (set(METRIC_FIELDS) - numeric) | {
+        "under_pressure"
+    }
+    assert not set(QUALIFIERS) & set(FLAGS)

@@ -79,8 +79,16 @@ test("a player opens from the Players table, then one of their matches", async (
   await expect(
     page.getByRole("columnheader", { name: "Position" }),
   ).toBeVisible()
-  await expect(page.getByRole("heading", { name: "Stats" })).toBeVisible()
-  await expect(page.getByRole("columnheader", { name: "Per 90" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Key stats" })).toBeVisible()
+  await expect(
+    page.getByRole("cell", { name: "Passes completed" }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole("heading", { name: "Events by type" }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole("columnheader", { name: "Per 90" }).first(),
+  ).toBeVisible()
 
   await page.getByRole("link", { name: "Full match page" }).click()
   await expect(page).toHaveURL(new RegExp(`/match/${matches[0].match_id}$`))

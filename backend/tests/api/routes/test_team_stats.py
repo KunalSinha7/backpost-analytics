@@ -421,5 +421,37 @@ def test_shootout_kicks_are_listed_but_not_counted(
     assert response.status_code == 200, response.text
     assert [e["period"] for e in response.json()["data"]] == [3, 5, 5]
     body = _get(client, headers, f"/{_team_id(db, team)}/matches/{match_id}")
-    assert body["stats"] == [{"type_name": "Shot", "count": 1}]
+    assert body["stats"] == [
+        {"type_name": "Shot", "qualifier": "", "value": "", "count": 1, "breakdown": []}
+    ]
     assert (body["xg_for"], body["xg_against"]) == (0.15, 0.0)
+
+
+def test_key_stats(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    """Key stats come from the team's counts, at match, season and career
+    level. The seeded passes have no outcome, so they're all complete."""
+    home_id = seeded["teams"][HOME]
+    match = _get(client, headers, f"/{home_id}/matches/{seeded['first']}")
+    passes = Counter(name for name, t in FIRST_EVENTS if t == HOME)["Pass"]
+    key = {s["name"]: (s["count"], s["pct"]) for s in match["key_stats"]}
+    assert key["Passes"] == (passes, None)
+    assert key["Passes completed"] == (passes, 100.0)
+    assert key["Shots on target"] == (0, 0.0)
+
+    career = _get(client, headers, f"/{home_id}/stats")["career"]
+    shots = next(s for s in career["key_stats"] if s["name"] == "Shots")
+    total = next(s for s in career["stats"] if s["type_name"] == "Shot")
+    assert (shots["total"], shots["per_match"]) == (total["total"], total["per_match"])
+
+
+def test_one_team(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    body = _get(client, headers, f"/{seeded['teams'][HOME]}")
+    assert body["name"] == "Team Endpoint FC"
+    response = client.get(
+        f"{settings.API_V1_STR}/soccer/teams/{uuid.uuid4()}", headers=headers
+    )
+    assert response.status_code == 404

@@ -2,8 +2,12 @@
 sums per competition season and per career. Written only by the `stats`
 module; see "Change propagation" in docs/data-architecture.md.
 
-Event counts by type live in child tables, so a rollup is a plain
-SUM … GROUP BY. Children cascade with their parent row. Every other foreign
+Event counts live in child tables, so a rollup is a plain SUM … GROUP BY.
+Each row counts one event type (`qualifier` and `value` empty), or the events
+of that type with one qualifier value, such as Pass / pass_outcome /
+Incomplete or Pass / pass_cross / true (#166). The qualifiers counted are the
+stats module's `QUALIFIERS` and `FLAGS`. Children cascade with their parent
+row. Every other foreign
 key is RESTRICT: deleting a player, match, team or competition season must go
 through the stats jobs, which roll the change up, instead of silently dropping
 per-match rows that season and career rows still count.
@@ -62,6 +66,18 @@ class PlayerMatchEventCount(SQLModel, table=True):
     player_id: uuid.UUID = Field(primary_key=True)
     match_id: uuid.UUID = Field(primary_key=True)
     type_name: str = Field(max_length=100, primary_key=True)
+    qualifier: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
+    value: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
     count: int
 
 
@@ -93,6 +109,18 @@ class PlayerCompetitionSeasonEventCount(SQLModel, table=True):
     player_id: uuid.UUID = Field(primary_key=True)
     competition_season_id: uuid.UUID = Field(primary_key=True)
     type_name: str = Field(max_length=100, primary_key=True)
+    qualifier: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
+    value: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
     count: int
 
 
@@ -114,6 +142,18 @@ class PlayerCareerEventCount(SQLModel, table=True):
         ondelete="CASCADE",
     )
     type_name: str = Field(max_length=100, primary_key=True)
+    qualifier: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
+    value: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
     count: int
 
 
@@ -121,14 +161,33 @@ class PlayerCareerEventCount(SQLModel, table=True):
 
 
 class PlayerStatTotal(SQLModel):
-    """One event type over a season or a career."""
+    """One event type over a season or a career, or one qualifier value of
+    it (in its `breakdown`)."""
 
     type_name: str
+    # Empty on the type's row. Else the event column, such as pass_outcome,
+    # and its value ('true' for a flag such as pass_cross).
+    qualifier: str
+    value: str
     total: int
     # total × 90 / minutes, 0 when minutes are 0.
     per_90: float
     # total ÷ appearances, 0 when appearances are 0.
     per_match: float
+    # The type's qualifier values, by qualifier then most frequent first.
+    breakdown: list["PlayerStatTotal"]
+
+
+class PlayerKeyStat(SQLModel):
+    """A named stat derived from the event counts, such as passes completed."""
+
+    name: str
+    total: int
+    per_90: float
+    per_match: float
+    # total as a percentage of a related stat (passes completed of passes);
+    # None when there's none, or it's 0.
+    pct: float | None
 
 
 class PlayerStatsTotals(SQLModel):
@@ -139,6 +198,7 @@ class PlayerStatsTotals(SQLModel):
     xg_per_90: float
     # xg ÷ appearances, 0 when appearances are 0.
     xg_per_match: float
+    key_stats: list[PlayerKeyStat]
     stats: list[PlayerStatTotal]
 
 
@@ -159,12 +219,22 @@ class PlayerStatsPublic(SQLModel):
 
 
 class PlayerStatLine(SQLModel):
-    """One event type in one match."""
+    """One event type in one match, or one qualifier value of it."""
 
     type_name: str
+    qualifier: str
+    value: str
     count: int
     # count × 90 / minutes, 0 when minutes are 0.
     per_90: float
+    breakdown: list["PlayerStatLine"]
+
+
+class PlayerMatchKeyStat(SQLModel):
+    name: str
+    count: int
+    per_90: float
+    pct: float | None
 
 
 class PlayerMatchSummary(SQLModel):
@@ -212,4 +282,5 @@ class PlayerMatchPublic(PlayerMatchSummary):
     stints: list[PlayerStint]
     # The player's events, in match order.
     events: list[EventPublic]
+    key_stats: list[PlayerMatchKeyStat]
     stats: list[PlayerStatLine]

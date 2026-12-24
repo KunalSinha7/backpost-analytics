@@ -56,35 +56,39 @@ class TeamRepository:
 
     def season_counts(
         self, team_id: uuid.UUID
-    ) -> dict[uuid.UUID, list[tuple[str, int]]]:
-        """Event counts by competition season, most frequent first."""
-        counts: dict[uuid.UUID, list[tuple[str, int]]] = {}
+    ) -> dict[uuid.UUID, list[tuple[str, str, str, int]]]:
+        """Event count rows by competition season, most frequent first."""
+        counts: dict[uuid.UUID, list[tuple[str, str, str, int]]] = {}
         for row in self.session.exec(
             select(TeamCompetitionSeasonEventCount)
             .where(col(TeamCompetitionSeasonEventCount.team_id) == team_id)
             .order_by(
                 col(TeamCompetitionSeasonEventCount.count).desc(),
                 col(TeamCompetitionSeasonEventCount.type_name),
+                col(TeamCompetitionSeasonEventCount.qualifier),
+                col(TeamCompetitionSeasonEventCount.value),
             )
         ).all():
             counts.setdefault(row.competition_season_id, []).append(
-                (row.type_name, row.count)
+                (row.type_name, row.qualifier, row.value, row.count)
             )
         return counts
 
     def career_stats(self, team_id: uuid.UUID) -> TeamCareerStats | None:
         return self.session.get(TeamCareerStats, team_id)
 
-    def career_counts(self, team_id: uuid.UUID) -> list[tuple[str, int]]:
+    def career_counts(self, team_id: uuid.UUID) -> list[tuple[str, str, str, int]]:
         rows = self.session.exec(
             select(TeamCareerEventCount)
             .where(col(TeamCareerEventCount.team_id) == team_id)
             .order_by(
                 col(TeamCareerEventCount.count).desc(),
                 col(TeamCareerEventCount.type_name),
+                col(TeamCareerEventCount.qualifier),
+                col(TeamCareerEventCount.value),
             )
         ).all()
-        return [(row.type_name, row.count) for row in rows]
+        return [(row.type_name, row.qualifier, row.value, row.count) for row in rows]
 
     def list_matches(
         self,
@@ -131,7 +135,7 @@ class TeamRepository:
 
     def match_counts(
         self, team_id: uuid.UUID, match_id: uuid.UUID
-    ) -> list[tuple[str, int]]:
+    ) -> list[tuple[str, str, str, int]]:
         rows = self.session.exec(
             select(TeamMatchEventCount)
             .where(
@@ -141,9 +145,11 @@ class TeamRepository:
             .order_by(
                 col(TeamMatchEventCount.count).desc(),
                 col(TeamMatchEventCount.type_name),
+                col(TeamMatchEventCount.qualifier),
+                col(TeamMatchEventCount.value),
             )
         ).all()
-        return [(row.type_name, row.count) for row in rows]
+        return [(row.type_name, row.qualifier, row.value, row.count) for row in rows]
 
     def _matches(self) -> Any:
         """Stats rows joined to their match, competition, season and teams."""

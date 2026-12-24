@@ -1,7 +1,7 @@
 """Calculated layer for teams (#132): per-match rows, and their sums per
 competition season and per career. Written only by the `stats` module, like
-the player tables (core.models.player_stats), with the same foreign keys:
-event-count children cascade with their parent row, every other key is
+the player tables (core.models.player_stats), with the same foreign keys and the same event-count key (type, qualifier,
+value): event-count children cascade with their parent row, every other key is
 RESTRICT.
 
 Goals are the match score, which StatsBomb records without penalty shootout
@@ -61,6 +61,18 @@ class TeamMatchEventCount(SQLModel, table=True):
     team_id: uuid.UUID = Field(primary_key=True)
     match_id: uuid.UUID = Field(primary_key=True)
     type_name: str = Field(max_length=100, primary_key=True)
+    qualifier: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
+    value: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
     count: int
 
 
@@ -103,6 +115,18 @@ class TeamCompetitionSeasonEventCount(SQLModel, table=True):
     team_id: uuid.UUID = Field(primary_key=True)
     competition_season_id: uuid.UUID = Field(primary_key=True)
     type_name: str = Field(max_length=100, primary_key=True)
+    qualifier: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
+    value: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
     count: int
 
 
@@ -121,6 +145,18 @@ class TeamCareerEventCount(SQLModel, table=True):
         ondelete="CASCADE",
     )
     type_name: str = Field(max_length=100, primary_key=True)
+    qualifier: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
+    value: str = Field(
+        default="",
+        max_length=50,
+        primary_key=True,
+        sa_column_kwargs={"server_default": ""},
+    )
     count: int
 
 
@@ -128,12 +164,25 @@ class TeamCareerEventCount(SQLModel, table=True):
 
 
 class TeamStatTotal(SQLModel):
-    """One event type over a season or a career."""
+    """One event type over a season or a career, or one qualifier value of
+    it (in its `breakdown`). See PlayerStatTotal."""
 
     type_name: str
+    qualifier: str
+    value: str
     total: int
     # total ÷ matches played, 0 when none.
     per_match: float
+    breakdown: list["TeamStatTotal"]
+
+
+class TeamKeyStat(SQLModel):
+    """A named stat derived from the event counts. See PlayerKeyStat."""
+
+    name: str
+    total: int
+    per_match: float
+    pct: float | None
 
 
 class TeamStatsTotals(TeamTotalsBase):
@@ -143,6 +192,7 @@ class TeamStatsTotals(TeamTotalsBase):
     # xG ÷ matches played, 0 when none.
     xg_for_per_match: float
     xg_against_per_match: float
+    key_stats: list[TeamKeyStat]
     stats: list[TeamStatTotal]
 
 
@@ -163,10 +213,19 @@ class TeamStatsPublic(SQLModel):
 
 
 class TeamStatLine(SQLModel):
-    """One event type in one match."""
+    """One event type in one match, or one qualifier value of it."""
 
     type_name: str
+    qualifier: str
+    value: str
     count: int
+    breakdown: list["TeamStatLine"]
+
+
+class TeamMatchKeyStat(SQLModel):
+    name: str
+    count: int
+    pct: float | None
 
 
 class TeamMatchSummary(SQLModel):
@@ -197,4 +256,5 @@ class TeamMatchesPublic(SQLModel):
 class TeamMatchPublic(TeamMatchSummary):
     """One team's event counts in one match, most frequent first."""
 
+    key_stats: list[TeamMatchKeyStat]
     stats: list[TeamStatLine]

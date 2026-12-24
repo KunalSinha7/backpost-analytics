@@ -115,35 +115,39 @@ class PlayerRepository:
 
     def season_counts(
         self, player_id: uuid.UUID
-    ) -> dict[uuid.UUID, list[tuple[str, int]]]:
-        """Event counts by competition season, most frequent first."""
-        counts: dict[uuid.UUID, list[tuple[str, int]]] = {}
+    ) -> dict[uuid.UUID, list[tuple[str, str, str, int]]]:
+        """Event count rows by competition season, most frequent first."""
+        counts: dict[uuid.UUID, list[tuple[str, str, str, int]]] = {}
         for row in self.session.exec(
             select(PlayerCompetitionSeasonEventCount)
             .where(col(PlayerCompetitionSeasonEventCount.player_id) == player_id)
             .order_by(
                 col(PlayerCompetitionSeasonEventCount.count).desc(),
                 col(PlayerCompetitionSeasonEventCount.type_name),
+                col(PlayerCompetitionSeasonEventCount.qualifier),
+                col(PlayerCompetitionSeasonEventCount.value),
             )
         ).all():
             counts.setdefault(row.competition_season_id, []).append(
-                (row.type_name, row.count)
+                (row.type_name, row.qualifier, row.value, row.count)
             )
         return counts
 
     def career_stats(self, player_id: uuid.UUID) -> PlayerCareerStats | None:
         return self.session.get(PlayerCareerStats, player_id)
 
-    def career_counts(self, player_id: uuid.UUID) -> list[tuple[str, int]]:
+    def career_counts(self, player_id: uuid.UUID) -> list[tuple[str, str, str, int]]:
         rows = self.session.exec(
             select(PlayerCareerEventCount)
             .where(col(PlayerCareerEventCount.player_id) == player_id)
             .order_by(
                 col(PlayerCareerEventCount.count).desc(),
                 col(PlayerCareerEventCount.type_name),
+                col(PlayerCareerEventCount.qualifier),
+                col(PlayerCareerEventCount.value),
             )
         ).all()
-        return [(row.type_name, row.count) for row in rows]
+        return [(row.type_name, row.qualifier, row.value, row.count) for row in rows]
 
     def list_matches(
         self,
@@ -190,7 +194,7 @@ class PlayerRepository:
 
     def match_counts(
         self, player_id: uuid.UUID, match_id: uuid.UUID
-    ) -> list[tuple[str, int]]:
+    ) -> list[tuple[str, str, str, int]]:
         rows = self.session.exec(
             select(PlayerMatchEventCount)
             .where(
@@ -200,9 +204,11 @@ class PlayerRepository:
             .order_by(
                 col(PlayerMatchEventCount.count).desc(),
                 col(PlayerMatchEventCount.type_name),
+                col(PlayerMatchEventCount.qualifier),
+                col(PlayerMatchEventCount.value),
             )
         ).all()
-        return [(row.type_name, row.count) for row in rows]
+        return [(row.type_name, row.qualifier, row.value, row.count) for row in rows]
 
     # ── Clean layer ──────────────────────────────────────────────────────────
 

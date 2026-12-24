@@ -45,7 +45,14 @@ def seeded(db: Session) -> dict[str, Any]:
     """Two matches of one competition season and one of another, stats jobs
     run. The first match has every kind of participation."""
     events = [
-        event_payload(1, type_name="Pass", team=HOME, player=STARTER, minute=1),
+        event_payload(
+            1,
+            type_name="Pass",
+            team=HOME,
+            player=STARTER,
+            minute=1,
+            **{"pass": {"outcome": {"id": 9, "name": "Incomplete"}}},
+        ),
         event_payload(2, type_name="Pass", team=HOME, player=SUB, minute=61),
         event_payload(
             3,
@@ -53,7 +60,7 @@ def seeded(db: Session) -> dict[str, Any]:
             team=HOME,
             player=STARTER,
             minute=70,
-            shot={"statsbomb_xg": 0.124},
+            shot={"statsbomb_xg": 0.124, "outcome": {"id": 97, "name": "Goal"}},
         ),
         event_payload(4, type_name="Pass", team=AWAY, player=AWAY_PLAYER, minute=71),
         event_payload(
@@ -199,6 +206,22 @@ def test_one_player_rejects_a_non_uuid(
 # ── One match (#125) ────────────────────────────────────────────────────────
 
 
+def _line(type_name: str, count: int, per_90: float) -> dict[str, Any]:
+    """A match stat line without qualifier values."""
+    return {
+        "type_name": type_name,
+        "qualifier": "",
+        "value": "",
+        "count": count,
+        "per_90": per_90,
+        "breakdown": [],
+    }
+
+
+def _key(stats: list[dict[str, Any]]) -> dict[str, tuple[Any, ...]]:
+    return {s["name"]: (s.get("count", s.get("total")), s["pct"]) for s in stats}
+
+
 def test_a_full_match_starter(
     client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
 ) -> None:
@@ -242,9 +265,7 @@ def test_a_substitute(
     assert (body["started"], body["appeared"]) == (False, True)
     assert body["minutes_played"] == 32.5
     assert body["stints"][0]["start_reason"] == "Substitution - On"
-    assert body["stats"] == [
-        {"type_name": "Pass", "count": 1, "per_90": round(90 / 32.5, 2)}
-    ]
+    assert body["stats"] == [_line("Pass", 1, round(90 / 32.5, 2))]
 
 
 def test_an_unused_substitute(
@@ -259,7 +280,7 @@ def test_an_unused_substitute(
     )
     # Bench cards are still returned and counted, at 0 per 90.
     assert [e["type_name"] for e in body["events"]] == ["Bad Behaviour"]
-    assert body["stats"] == [{"type_name": "Bad Behaviour", "count": 1, "per_90": 0.0}]
+    assert body["stats"] == [_line("Bad Behaviour", 1, 0.0)]
 
 
 def test_xg_rates_without_minutes_or_appearances_are_0(
@@ -611,5 +632,56 @@ def test_shootout_kicks_are_listed_but_not_counted(
         ("Shot", 3),
         ("Shot", 5),
     ]
-    assert body["stats"] == [{"type_name": "Shot", "count": 1, "per_90": 0.75}]
+    assert body["stats"] == [_line("Shot", 1, 0.75)]
     assert body["xg"] == 0.2
+
+
+def test_match_breakdowns_and_key_stats(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    """Each type lists its qualifier values; key stats are derived from them."""
+    player_id = seeded["players"][STARTER]
+    body = _get(client, headers, f"/{player_id}/matches/{seeded['first']}")
+    stats = {s["type_name"]: s for s in body["stats"]}
+    per_90 = round(90 / 92.5, 2)
+    assert stats["Pass"]["breakdown"] == [
+        {
+            "type_name": "Pass",
+            "qualifier": "pass_outcome",
+            "value": "Incomplete",
+            "count": 1,
+            "per_90": per_90,
+            "breakdown": [],
+        }
+    ]
+    assert [(b["qualifier"], b["value"]) for b in stats["Shot"]["breakdown"]] == [
+        ("shot_outcome", "Goal")
+    ]
+    key = _key(body["key_stats"])
+    # One of two passes incomplete; the one shot scored.
+    assert key["Passes"] == (2, None)
+    assert key["Passes completed"] == (1, 50.0)
+    assert key["Goals"] == (1, None)
+    assert key["Shots on target"] == (1, 100.0)
+    # No dribbles: no percentage rather than a division by 0.
+    assert key["Dribbles completed"] == (0, None)
+    goals = next(s for s in body["key_stats"] if s["name"] == "Goals")
+    assert goals["per_90"] == per_90
+
+
+def test_season_breakdowns_and_key_stats(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    player_id = seeded["players"][STARTER]
+    career = _get(client, headers, f"/{player_id}/stats")["career"]
+    passes = next(s for s in career["stats"] if s["type_name"] == "Pass")
+    incomplete = passes["breakdown"][0]
+    assert (incomplete["qualifier"], incomplete["value"], incomplete["total"]) == (
+        "pass_outcome",
+        "Incomplete",
+        1,
+    )
+    assert incomplete["per_match"] == round(1 / 3, 2)
+    key = _key(career["key_stats"])
+    assert key["Passes completed"] == (3, 75.0)
+    assert key["Goals"] == (1, None)

@@ -61,8 +61,9 @@ def read_player(session: SessionDep, player_id: uuid.UUID) -> Any:
 )
 def read_player_season_stats(session: SessionDep, player_id: uuid.UUID) -> Any:
     """A player's stats per competition season, newest first, and over their
-    career: appearances, minutes, and each event type's total, per-90 and
-    per-match. Read from the rows the stats jobs keep current; `career` is
+    career: appearances, minutes, key stats such as passes completed, and each
+    event type's total, per-90 and per-match with its qualifier values
+    (`breakdown`). Read from the rows the stats jobs keep current; `career` is
     null until they've run for the player."""
     stats = PlayerService(session).get_stats(player_id)
     if stats is None:
@@ -101,7 +102,8 @@ def read_player_match(
     session: SessionDep, player_id: uuid.UUID, match_id: uuid.UUID
 ) -> Any:
     """Everything one player did in one match: match context, stints,
-    minutes, their events in order, and event counts with per-90. An unused
+    minutes, their events in order, key stats, and event counts with per-90
+    and qualifier values. An unused
     substitute has 0 minutes and no stints. 404 until the match's stats job
     has run."""
     try:

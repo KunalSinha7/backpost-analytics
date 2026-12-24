@@ -46,7 +46,20 @@ export function PlayerMatchTable({
         </span>
       ),
     },
-    { accessorKey: "team_name", header: "Team" },
+    {
+      accessorKey: "team_name",
+      header: "Team",
+      cell: ({ row }) => (
+        <Link
+          to="/team/$teamId"
+          params={{ teamId: row.original.team_id }}
+          onClick={(e) => e.stopPropagation()}
+          className="hover:underline"
+        >
+          {row.original.team_name}
+        </Link>
+      ),
+    },
     {
       id: "opponent",
       header: "Opponent",
