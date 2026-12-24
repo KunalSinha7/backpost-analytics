@@ -94,7 +94,7 @@ def _events() -> dict:
             for i in range(1, 4)
         ),
         shot(4, STRIKER, 0.35),
-        shot(5, WINGER, 0.12),
+        shot(5, WINGER, 0.12, period=2),
         event_payload(
             6,
             type_name="Bad Behaviour",
@@ -102,10 +102,11 @@ def _events() -> dict:
             minute=50,
             event_id="00000000-0000-4000-8000-000000000006",
         ),
-        shot(7, DEFENDER, 0.05, team=AWAY),
+        shot(7, DEFENDER, 0.05, team=AWAY, period=2),
         event_payload(
             8,
             type_name="Half End",
+            period=2,
             minute=92,
             second=30,
             event_id="00000000-0000-4000-8000-000000000008",
