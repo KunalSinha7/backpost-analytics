@@ -26,23 +26,29 @@ from tests.utils.statsbomb_raw import (
     store_and_transform,
 )
 
-# Ids no real StatsBomb row uses, so seeding the dev database can't attach
-# fixtures to real teams, players, stadiums or referees.
-HOME = (99147, "Seed Home FC")
-AWAY = (99200, "Seed Away FC")
+# Provider ids in one block above any StatsBomb id (they stay below 2^31, the
+# int column limit), so seeding the dev database can't attach fixtures to real
+# teams, players, stadiums, referees, matches or competitions.
+HOME = (2_099_000_001, "Seed Home FC")
+AWAY = (2_099_000_002, "Seed Away FC")
 
-STRIKER = (99201, "Ada Striker")
-WINGER = (99202, "Bea Winger")
-BENCH = (99203, "Cal Bench")
-KEEPER = (99204, "Dee Keeper")
-DEFENDER = (99205, "Eli Defender")
+STRIKER = (2_099_000_011, "Ada Striker")
+WINGER = (2_099_000_012, "Bea Winger")
+BENCH = (2_099_000_013, "Cal Bench")
+KEEPER = (2_099_000_014, "Dee Keeper")
+DEFENDER = (2_099_000_015, "Eli Defender")
 
-WITH_EVENTS = 99100
-WITHOUT_EVENTS = 99101
+WITH_EVENTS = 2_099_000_021
+WITHOUT_EVENTS = 2_099_000_022
+
+COMPETITION = 2_099_000_041
+SEASON = 2_099_000_042
 
 CATALOG = {
-    "stadium": {"id": 9901, "name": "Test Stadium"},
-    "referee": {"id": 9902, "name": "Test Referee"},
+    "competition_id": COMPETITION,
+    "season_id": SEASON,
+    "stadium": {"id": 2_099_000_031, "name": "Test Stadium"},
+    "referee": {"id": 2_099_000_032, "name": "Test Referee"},
 }
 
 
@@ -56,7 +62,7 @@ def _lineups() -> dict:
                     *WINGER,
                     positions=[
                         stint(
-                            (22, "Right Wing"),
+                            (17, "Right Wing"),
                             start="60:00",
                             start_reason="Substitution - On",
                         )
@@ -69,7 +75,7 @@ def _lineups() -> dict:
             AWAY,
             [
                 lineup_player(*KEEPER, positions=[stint((1, "Goalkeeper"))]),
-                lineup_player(*DEFENDER, positions=[stint((3, "Center Back"))]),
+                lineup_player(*DEFENDER, positions=[stint((4, "Center Back"))]),
             ],
         ),
     )
