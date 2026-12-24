@@ -162,6 +162,19 @@ def db() -> Generator[Session, None, None]:
         session.commit()
 
 
+@pytest.fixture(scope="module", autouse=True)
+def _clean_soccer_data(db: Session) -> Generator[None, None, None]:
+    """Wipe the soccer data a module wrote once it finishes.
+
+    Tests read whole tables (the raw catalog, the first page of matches, every
+    lineup stint), so rows left by one module, such as a partial `competitions`
+    payload from the transform tests, break another that expects only its own.
+    """
+    yield
+    db.rollback()
+    _wipe_soccer_data(db)
+
+
 @pytest.fixture(scope="module")
 def client() -> Generator[TestClient, None, None]:
     with TestClient(app) as c:

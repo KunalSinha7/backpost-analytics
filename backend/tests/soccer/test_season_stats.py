@@ -9,6 +9,7 @@ from sqlmodel import Session, col, select
 
 from app.api.services.player import PlayerService
 from app.core.models.competition import Competition, CompetitionSeason
+from app.core.models.lineup import Lineup
 from app.core.models.lineup_position import LineupPosition
 from app.core.models.player import Player
 from app.core.models.player_stats import PlayerCompetitionSeasonStatsPublic
@@ -158,7 +159,9 @@ def test_open_ended_stint_resolves_to_the_final_whistle(db: Session) -> None:
     )
 
     lineup_positions = db.exec(
-        select(LineupPosition).where(LineupPosition.from_seconds == 0)
+        select(LineupPosition)
+        .join(Lineup, col(LineupPosition.lineup_id) == Lineup.id)
+        .where(Lineup.player_id == player_id, LineupPosition.from_seconds == 0)
     ).all()
     stint = next(lp for lp in lineup_positions if lp.end_reason == "Final Whistle")
     assert stint.to_seconds == MATCH_END_SECONDS, (
