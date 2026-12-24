@@ -1,7 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, UniqueConstraint
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, SQLModel
 
 from app.core.models.player import Player
@@ -27,14 +26,6 @@ class Lineup(LineupBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     team_id: uuid.UUID = Field(foreign_key="team.id", index=True)
     player_id: uuid.UUID = Field(foreign_key="player.id", index=True)
-    # On the table class, not the Base, to keep it out of LineupPublic.
-    #
-    # none_as_null makes SQL NULL mean "never captured": without it SQLAlchemy
-    # writes Python None as the JSON `null` literal, which IS NOT NULL matches,
-    # making an uncaptured payload indistinguishable from a captured empty one.
-    raw: dict | None = Field(
-        default=None, sa_column=Column(JSONB(none_as_null=True), nullable=True)
-    )
 
 
 class LineupPublic(LineupBase):
@@ -51,7 +42,7 @@ class LineupPublic(LineupBase):
         cls, lineup: "Lineup", team_name: str, player: "Player"
     ) -> "LineupPublic":
         return cls(
-            **lineup.model_dump(exclude={"raw"}),
+            **lineup.model_dump(),
             team_name=team_name,
             player_name=player.name,
             player_nickname=player.nickname,

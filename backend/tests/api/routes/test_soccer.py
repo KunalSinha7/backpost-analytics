@@ -280,7 +280,6 @@ def test_read_match(
         "2098/2099",
     )
     assert body["has_events"] is True
-    assert "raw" not in body
 
     response = client.get(
         f"{BASE}/matches/{without_events.id}", headers=superuser_token_headers

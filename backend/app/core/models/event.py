@@ -1,7 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, Index, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import Index, text
 from sqlmodel import Field, SQLModel
 
 
@@ -47,12 +46,6 @@ class Event(EventBase, table=True):
         ),
     )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    # The flattened statsbombpy row the event was parsed from. Nothing reads
-    # it since transforms parse raw_payload (#130), and they leave it NULL;
-    # it is dropped in cutover step 4. none_as_null: see the note on Lineup.raw.
-    raw_event: dict | None = Field(
-        default=None, sa_column=Column(JSONB(none_as_null=True), nullable=True)
-    )
     # Not index=True: these are the leading columns of composite indexes
     # declared in the migrations, which single-column indexes would duplicate.
     #
@@ -170,7 +163,6 @@ class EventPublic(EventBase):
         return cls(
             **event.model_dump(
                 exclude={
-                    "raw_event",
                     "team_id",
                     "possession_team_id",
                     "player_id",

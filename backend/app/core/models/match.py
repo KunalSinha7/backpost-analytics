@@ -1,7 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, UniqueConstraint
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import UniqueConstraint
 from sqlmodel import Field, Relationship, SQLModel
 
 from app.core.models.competition import CompetitionSeason
@@ -40,7 +39,6 @@ class SoccerMatchBase(SQLModel):
 # Fields dropped from `SoccerMatchPublic.from_row`'s dump — kept off
 # `SoccerMatchBase` deliberately, see the comment on `SoccerMatch` below.
 _TABLE_ONLY_FIELDS = {
-    "raw",
     "source_id",
     "external_id",
     "referee_id",
@@ -58,22 +56,17 @@ class SoccerMatch(SoccerMatchBase, table=True):
     )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     # The provider's identity of the match (#130): a transform upserts on it,
-    # so the row and its id survive reprocessing. Table-only, like `raw`.
+    # so the row and its id survive reprocessing. Table-only.
     source_id: uuid.UUID = Field(foreign_key="data_source.id")
     external_id: str = Field(max_length=64)
     competition_season: CompetitionSeason | None = Relationship(
         back_populates="matches"
     )
-    # On the table class, not the Base, to keep it out of SoccerMatchPublic.
-    # none_as_null: see the note on Lineup.raw.
-    raw: dict | None = Field(
-        default=None, sa_column=Column(JSONB(none_as_null=True), nullable=True)
-    )
     # Deferred entities (issue #30): nullable FKs alongside the free-text
     # columns above (`referee`, `stadium`, `home_manager_name`,
     # `away_manager_name`, `competition_stage_name`), which the API still
-    # returns. No endpoint reads the FKs, so, like `raw`, they stay off the
-    # Base/Public contract.
+    # returns. No endpoint reads the FKs, so they stay off the Base/Public
+    # contract.
     referee_id: uuid.UUID | None = Field(
         default=None, foreign_key="referee.id", index=True
     )
@@ -113,8 +106,8 @@ class SoccerMatchPublic(SoccerMatchBase):
 
         Explicit rather than `model_validate(match)`: the names are no longer
         attributes of the row, so validation would fail on two required fields.
-        `raw` is excluded because it is table-only — it holds the whole source
-        payload and has never been part of the contract.
+        `_TABLE_ONLY_FIELDS` are excluded: they have never been part of the
+        contract.
         """
         return cls(
             **match.model_dump(exclude=_TABLE_ONLY_FIELDS),
