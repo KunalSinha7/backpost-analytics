@@ -7,6 +7,7 @@ import { SoccerService } from "@/client"
 import {
   DataTable,
   type DataTableFeatures,
+  sortableOnly,
 } from "@/components/Common/DataTable"
 import {
   Select,
@@ -17,6 +18,17 @@ import {
 } from "@/components/ui/select"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
 import { type SortOrder, toSortingState } from "@/lib/search"
+
+// The columns the events endpoint can order by.
+export const EVENT_SORT_COLUMNS = [
+  "index",
+  "period",
+  "time",
+  "possession",
+  "play_pattern_name",
+  "type_name",
+  "duration",
+] as const
 
 function formatLocation(
   x: number | null | undefined,
@@ -116,14 +128,7 @@ export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
   },
 ]
 
-// What the server can't order by: the rest of `eventColumns` is sortable.
-const serverEventColumns: ColumnDef<DataTableFeatures, EventPublic>[] =
-  eventColumns.map((column) =>
-    "accessorKey" in column &&
-    (column.accessorKey === "team" || column.accessorKey === "player")
-      ? { ...column, enableSorting: false }
-      : column,
-  )
+const serverEventColumns = sortableOnly(eventColumns, EVENT_SORT_COLUMNS)
 
 // Where a click on an event row goes: its possession on the Visualize tab.
 export const visualizeEvent = (matchId: string, event: EventPublic) => ({
@@ -134,17 +139,6 @@ export const visualizeEvent = (matchId: string, event: EventPublic) => ({
       ? { sequence: "possession" as const, possession: event.possession }
       : {},
 })
-
-// The columns the events endpoint can order by.
-export const EVENT_SORT_COLUMNS = [
-  "index",
-  "period",
-  "time",
-  "possession",
-  "play_pattern_name",
-  "type_name",
-  "duration",
-] as const
 
 export interface EventTableFilters {
   type?: string

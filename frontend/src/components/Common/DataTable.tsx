@@ -72,6 +72,20 @@ const dataTableFeatures = tableFeatures({
 
 export type DataTableFeatures = typeof dataTableFeatures
 
+// For a server-paged table: only the columns in the endpoint's `sort`
+// allowlist are sortable, so a header can't send a value the API rejects.
+export function sortableOnly<TData extends RowData>(
+  columns: ColumnDef<DataTableFeatures, TData>[],
+  allowed: readonly string[],
+): ColumnDef<DataTableFeatures, TData>[] {
+  return columns.map((column) => ({
+    ...column,
+    enableSorting: allowed.includes(
+      String(column.id ?? ("accessorKey" in column ? column.accessorKey : "")),
+    ),
+  }))
+}
+
 interface DataTableProps<TData extends RowData> {
   columns: ColumnDef<DataTableFeatures, TData>[]
   data: TData[]

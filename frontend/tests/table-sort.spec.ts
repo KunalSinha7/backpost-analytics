@@ -32,13 +32,17 @@ test("sorting the Players table orders the whole set, not just the page", async 
   const header = page.getByRole("button", { name: "Name", exact: true })
   const ascended = page.waitForResponse(
     (r) =>
-      r.url().includes("/soccer/players/?") && r.url().includes("order=asc"),
+      r.url().includes("/soccer/players/?") &&
+      r.url().includes("sort=name") &&
+      r.url().includes("order=asc"),
   )
   await header.click()
   await ascended
   const sorted = page.waitForResponse(
     (r) =>
-      r.url().includes("/soccer/players/?") && r.url().includes("order=desc"),
+      r.url().includes("/soccer/players/?") &&
+      r.url().includes("sort=name") &&
+      r.url().includes("order=desc"),
   )
   await header.click()
   await sorted

@@ -7,6 +7,7 @@ import { SoccerService } from "@/client"
 import {
   DataTable,
   type DataTableFeatures,
+  sortableOnly,
 } from "@/components/Common/DataTable"
 import { EventDataBadge } from "@/components/Common/EventDataBadge"
 import { EventsOnlyFilter } from "@/components/Common/EventsOnlyFilter"
@@ -133,7 +134,6 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
     {
       id: "score",
       header: "Score",
-      enableSorting: false,
       cell: ({ row }) => {
         const { home_score, away_score } = row.original
         if (home_score == null || away_score == null) return "—"
@@ -147,7 +147,6 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
     {
       id: "managers",
       header: "Managers",
-      enableSorting: false,
       cell: ({ row }) => {
         const home = row.original.home_manager_name
         const away = row.original.away_manager_name
@@ -219,7 +218,7 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
         </span>
       </div>
       <DataTable
-        columns={columns}
+        columns={sortableOnly(columns, SORTABLE_COLUMNS)}
         data={data.data}
         onRowClick={(match) =>
           navigate({ to: "/match/$matchId", params: { matchId: match.id } })

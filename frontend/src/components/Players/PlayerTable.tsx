@@ -7,6 +7,7 @@ import { SoccerService } from "@/client"
 import {
   DataTable,
   type DataTableFeatures,
+  sortableOnly,
 } from "@/components/Common/DataTable"
 import { SearchInput } from "@/components/Common/SearchInput"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
@@ -111,7 +112,7 @@ export function PlayerTable() {
         </span>
       </div>
       <DataTable
-        columns={columns}
+        columns={sortableOnly(columns, SORTABLE_COLUMNS)}
         data={data.data}
         onRowClick={(player) =>
           navigate({ to: "/player/$playerId", params: { playerId: player.id } })
