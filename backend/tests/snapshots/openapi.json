@@ -872,7 +872,7 @@
           },
           "total": {
             "title": "Total",
-            "type": "integer"
+            "type": "number"
           }
         },
         "required": [
@@ -891,7 +891,7 @@
         "properties": {
           "count": {
             "title": "Count",
-            "type": "integer"
+            "type": "number"
           },
           "group": {
             "title": "Group",
@@ -2297,7 +2297,7 @@
           },
           "total": {
             "title": "Total",
-            "type": "integer"
+            "type": "number"
           }
         },
         "required": [
@@ -2315,7 +2315,7 @@
         "properties": {
           "count": {
             "title": "Count",
-            "type": "integer"
+            "type": "number"
           },
           "group": {
             "title": "Group",

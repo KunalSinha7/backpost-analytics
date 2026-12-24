@@ -187,7 +187,8 @@ class PlayerKeyStat(SQLModel):
     group: str
     # Has a percentage, though pct is null when its base is 0.
     rated: bool
-    total: int
+    # A count, or xG.
+    total: float
     per_90: float
     per_match: float
     # total as a percentage of a related stat (passes completed of passes);
@@ -242,7 +243,8 @@ class PlayerMatchKeyStat(SQLModel):
     group: str
     # Has a percentage, though pct is null when its base is 0.
     rated: bool
-    count: int
+    # A count, or xG.
+    count: float
     per_90: float
     pct: float | None
 

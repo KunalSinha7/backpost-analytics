@@ -17,6 +17,7 @@ from app.api.services.event_counts import (
     by_type,
     in_sections,
     key_stats,
+    with_values,
 )
 from app.core.key_stats import CountRow
 from app.core.models.team import Team
@@ -77,7 +78,11 @@ def _totals(
                 pct=pct,
             )
             for name, group, total, pct in in_sections(
-                key_stats(stored, team=True), layout
+                with_values(
+                    key_stats(stored, team=True),
+                    {"xG": row.xg_for, "xGA": row.xg_against},
+                ),
+                layout,
             )
         ],
         stats=[line(count, breakdown) for count, breakdown in by_type(counts)],
@@ -179,7 +184,12 @@ class TeamService:
                     pct=pct,
                 )
                 for name, group, count, pct in in_sections(
-                    key_stats(self.repo.match_key_stats(team_id, match_id), team=True),
+                    with_values(
+                        key_stats(
+                            self.repo.match_key_stats(team_id, match_id), team=True
+                        ),
+                        {"xG": summary.xg_for, "xGA": summary.xg_against},
+                    ),
                     StatGroupRepository(self.session).layout(),
                 )
             ],

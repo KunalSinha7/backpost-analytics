@@ -18,6 +18,7 @@ from app.api.services.event_counts import (
     by_type,
     in_sections,
     key_stats,
+    with_values,
 )
 from app.api.sorting import PlayerSort, SortOrder
 from app.core.key_stats import CountRow
@@ -79,7 +80,9 @@ def _totals(
                 per_match=per_match(total),
                 pct=pct,
             )
-            for name, group, total, pct in in_sections(key_stats(stored), layout)
+            for name, group, total, pct in in_sections(
+                with_values(key_stats(stored), {"xG": xg}), layout
+            )
         ],
         stats=[line(row, breakdown) for row, breakdown in by_type(counts)],
     )
@@ -217,7 +220,10 @@ class PlayerService:
                     pct=pct,
                 )
                 for name, group, count, pct in in_sections(
-                    key_stats(self.repo.match_key_stats(player_id, match_id)),
+                    with_values(
+                        key_stats(self.repo.match_key_stats(player_id, match_id)),
+                        {"xG": stats.xg},
+                    ),
                     StatGroupRepository(self.session).layout(),
                 )
             ],

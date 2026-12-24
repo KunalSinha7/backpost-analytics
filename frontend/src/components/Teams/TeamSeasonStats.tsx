@@ -23,12 +23,9 @@ type Row = TeamStatsTotals & StatsRow
 const perMatch = (
   total: (r: Row) => number,
   perMatchValue: (r: Row) => number,
-  digits = 0,
 ) => ({
   value: (r: Row, mode: Mode) =>
-    mode === "per_match"
-      ? perMatchValue(r).toFixed(2)
-      : total(r).toFixed(digits),
+    mode === "per_match" ? perMatchValue(r).toFixed(2) : total(r).toFixed(0),
 })
 
 const overview: ExtraColumn<Row>[] = [
@@ -48,22 +45,6 @@ const overview: ExtraColumn<Row>[] = [
     ...perMatch(
       (r) => r.goals_against,
       (r) => r.goals_against_per_match,
-    ),
-  },
-  {
-    header: "xG",
-    ...perMatch(
-      (r) => r.xg_for,
-      (r) => r.xg_for_per_match,
-      2,
-    ),
-  },
-  {
-    header: "xGA",
-    ...perMatch(
-      (r) => r.xg_against,
-      (r) => r.xg_against_per_match,
-      2,
     ),
   },
 ]

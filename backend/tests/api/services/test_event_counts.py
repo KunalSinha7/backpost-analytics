@@ -11,6 +11,7 @@ from app.api.services.event_counts import (
     by_type,
     in_sections,
     key_stats,
+    with_values,
 )
 from app.core.key_stats import totals
 from app.core.models.stat_group import StatGroupMember
@@ -124,10 +125,15 @@ def test_by_type_groups_qualifiers_under_their_type() -> None:
 
 
 def test_in_sections_orders_by_section_then_position() -> None:
-    layout = {"Tackles": ("Defense", 2, 0), "Goals": ("Overview", 0, 1)}
+    layout = {
+        "Tackles": [("Defense", 2, 0)],
+        "Goals": [("Overview", 0, 1), ("Attacking", 1, 0)],
+    }
     stats = [("Goals", 3, None), ("Mystery", 1, None), ("Tackles", 2, 50.0)]
     assert in_sections(stats, layout) == [
         ("Goals", "Overview", 3, None),
+        # In two sections: once in each.
+        ("Goals", "Attacking", 3, None),
         ("Tackles", "Defense", 2, 50.0),
         # Not in the stat_group tables: shown last, not hidden.
         ("Mystery", OTHER, 1, None),
@@ -138,15 +144,16 @@ def test_every_key_stat_is_placed_in_a_section(db: Session) -> None:
     """The migration's seed covers the catalog; a stat added later without a
     row would land in "Other"."""
     placed = set(db.exec(select(StatGroupMember.stat_name)).all())
-    assert placed == {s.name for s in KEY_STATS}
+    # Plus the values from the stats rows placed like key stats.
+    assert placed == {s.name for s in KEY_STATS} | {"xG", "xGA"}
 
 
 def test_sections_sharing_a_position_stay_apart() -> None:
     layout = {
-        "A1": ("Beta", 1, 0),
-        "B1": ("Alpha", 1, 0),
-        "A2": ("Beta", 1, 1),
-        "B2": ("Alpha", 1, 1),
+        "A1": [("Beta", 1, 0)],
+        "B1": [("Alpha", 1, 0)],
+        "A2": [("Beta", 1, 1)],
+        "B2": [("Alpha", 1, 1)],
     }
     stats = [(n, 0, None) for n in ("A1", "B1", "A2", "B2")]
     assert [g for _, g, _, _ in in_sections(stats, layout)] == [
@@ -167,3 +174,8 @@ def test_stored_totals_missing_a_stat_read_as_zero() -> None:
     assert stats["Passes"] == (4, None)
     # No completed passes stored: 0 of 4.
     assert stats["Passes completed"] == (0, 0.0)
+
+
+def test_with_values_adds_xg_first_without_a_percentage() -> None:
+    stats = with_values([("Goals", 2, None)], {"xG": 1.234})
+    assert stats == [("xG", 1.23, None), ("Goals", 2, None)]

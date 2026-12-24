@@ -665,12 +665,12 @@ def test_match_breakdowns_and_key_stats(
     assert key["Shots on target"] == (1, 100.0)
     # No dribbles: no percentage rather than a division by 0.
     assert key["Dribbles completed"] == (0, None)
-    sections = {s["name"]: s["group"] for s in body["key_stats"]}
-    assert (sections["Goals"], sections["Shots"], sections["Tackles"]) == (
-        "Overview",
-        "Attacking",
-        "Defense",
-    )
+    sections: dict[str, set[str]] = {}
+    for s in body["key_stats"]:
+        sections.setdefault(s["name"], set()).add(s["group"])
+    assert sections["Goals"] == sections["xG"] == {"Overview", "Attacking"}
+    assert sections["Tackles"] == {"Defense"}
+    assert "xGA" not in sections  # a team's only
     goals = next(s for s in body["key_stats"] if s["name"] == "Goals")
     assert goals["per_90"] == per_90
 

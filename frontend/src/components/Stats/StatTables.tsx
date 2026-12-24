@@ -143,7 +143,11 @@ export interface ExtraColumn<R> {
 }
 
 const keyStatValue = (stat: KeyStatLine, mode: Mode) => {
-  if (mode === "total") return stat.total ?? stat.count ?? 0
+  if (mode === "total") {
+    // Counts are whole; xG isn't.
+    const total = stat.total ?? stat.count ?? 0
+    return Number.isInteger(total) ? total : total.toFixed(2)
+  }
   return (stat[mode] ?? 0).toFixed(2)
 }
 
