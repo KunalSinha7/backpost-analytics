@@ -189,7 +189,11 @@ def test_read_matches(
 ) -> None:
     comp = create_competition(db, statsbomb_id=8010, season_id=8010)
     create_match(db, comp.id, statsbomb_id=80010, home_team="Alpha", away_team="Beta")
-    response = client.get(f"{BASE}/matches/", headers=superuser_token_headers)
+    response = client.get(
+        f"{BASE}/matches/",
+        params={"competition_season_id": str(comp.id)},
+        headers=superuser_token_headers,
+    )
     assert response.status_code == 200
     body = response.json()
     assert body["count"] >= 1
