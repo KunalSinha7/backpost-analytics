@@ -54,11 +54,7 @@ Everything lives in one Postgres database: the three data layers and the job que
 | Clean | One canonical model of matches, events, lineups, players, teams, … | `transform` | raw |
 | Calculated | Precomputed stats per player and team, at match, competition season and career level | `stats` | clean |
 
-**Raw.**
-- **Grain:** one row per match and kind (matches, events, lineups, 360 frames), plus one per competition season for the catalog, so a change can be traced to a single match.
-- **Latest only:** rows are upserted, so the layer holds the latest payload, not a history.
-- **Hash:** a hash of canonical JSON decides whether anything changed. Ingestion uses the provider's own version fields (StatsBomb's `last_updated`) to decide what to fetch again.
-- **No reads from downstream:** ingestion never reads the clean layer. For example, it discovers a season's matches from its own raw rows, so it doesn't depend on transform having run.
+**Raw.** There's one row per match and kind (matches, events, lineups, 360 frames), plus one per competition season for the catalog, so a change can be traced to a single match. Rows are upserted, so the layer holds the latest payload rather than a history. A hash of canonical JSON decides whether anything changed, and the provider's own version fields (StatsBomb's `last_updated`) decide what to fetch again. Ingestion never reads the clean layer: it finds a season's matches from its own raw rows, so it doesn't depend on transform having run.
 
 **Clean.** A transform treats three kinds of rows differently:
 - **The match itself** is upserted on its provider id, and its id never changes. URLs and stats foreign keys stay valid.
@@ -67,10 +63,7 @@ Everything lives in one Postgres database: the three data layers and the job que
 
 A source adapter turns a provider's payloads into the canonical model, so a new provider adds an adapter, not a new pipeline. A kind with no raw row means "not fetched", not "empty": the transform leaves that kind's clean rows alone. That makes the order of ingests and transforms irrelevant.
 
-**Calculated.**
-- **Per-match rows** are derived from the clean layer.
-- **Season rows** are sums of per-match rows, and **career rows** are sums of season rows. No level is ever computed independently of the one below.
-- **Additive stats** (counts, minutes, goals, xG) fit this shape. Rates such as per 90 are computed at read time from the totals.
+**Calculated.** Per-match rows come from the clean layer. Season rows are sums of per-match rows, and career rows are sums of season rows; no level is computed independently of the one below. Additive stats (counts, minutes, goals, xG) fit this shape, and rates such as per 90 are computed from the totals when they're read.
 
 ## Change propagation
 
@@ -136,7 +129,7 @@ These cases are tested concurrently: stats for two matches of one team, rollups 
 - **Retention.** Succeeded jobs are deleted after 30 days. Failed ones are kept.
 - **Size.** Transform, stats and rollup jobs each cover one match or one entity, so a retry repeats a small piece of work.
 - **Monitoring.** A job-stats endpoint reports counts per status and the age of the oldest waiting job. Without it, a stuck pipeline looks like stale data with no error.
-- **Triggers.** The competition catalog syncs daily and when a worker starts. Ingesting matches and events is started from the Ingest page until #151 schedules it.
+- **Triggers.** The competition catalog syncs daily and when a worker starts. Match and event ingests start from the Ingest page until #151 schedules them.
 
 ## Modules and processes (modular monolith)
 
