@@ -61,11 +61,13 @@ test("a team page shows its stats, then one of its matches", async ({
   await expect(
     page.getByRole("columnheader", { name: "Passes completed %" }),
   ).toBeVisible()
+  await page.getByRole("tab", { name: "Events by type" }).click()
   await expect(
     page.getByRole("columnheader", { name: "Event type" }),
   ).toBeVisible()
 
-  // The newest match is the first row.
+  // The newest match is the first row of the Matches tab.
+  await page.getByRole("tab", { name: "Matches" }).click()
   await page
     .getByRole("row")
     .filter({ hasText: matches[0].opponent_name })
@@ -93,6 +95,7 @@ test("a player's match list links to their team", async ({ page }) => {
   expect(team).toBeDefined()
 
   await page.goto(`/player/${team!.player_id}`)
+  await page.getByRole("tab", { name: "Matches" }).click()
   await page
     .getByRole("link", { name: team!.team_name, exact: true })
     .first()

@@ -58,9 +58,10 @@ test("a player opens from the Players table, then one of their matches", async (
   await expect(page).toHaveURL(new RegExp(`/player/${player!.id}$`))
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(player!.name)
-  await expect(
-    page.getByRole("heading", { name: "Season and career stats" }),
-  ).toBeVisible()
+  await expect(page.getByRole("tab", { name: "Stats" })).toHaveAttribute(
+    "data-state",
+    "active",
+  )
   await expect(page.getByRole("cell", { name: "Career" }).first()).toBeVisible()
   // A column per stat; "Per 90" switches every section's cells.
   await expect(
@@ -71,8 +72,13 @@ test("a player opens from the Players table, then one of their matches", async (
     "data-state",
     "active",
   )
+  await page.getByRole("tab", { name: "Events by type" }).click()
+  await expect(
+    page.getByRole("columnheader", { name: "Event type" }),
+  ).toBeVisible()
 
-  // The newest match is the first row.
+  // The newest match is the first row of the Matches tab.
+  await page.getByRole("tab", { name: "Matches" }).click()
   await page
     .getByRole("row")
     .filter({ hasText: matches[0].opponent_name })

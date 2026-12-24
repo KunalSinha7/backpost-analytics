@@ -70,7 +70,15 @@ const overview: ExtraColumn<Row>[] = [
 
 const RATES = ["per_match"] as const
 
-export function TeamSeasonStats({ teamId }: { teamId: string }) {
+// One part of the page, which shows each under its own tab: the season
+// tables, or the events by type of one season.
+export function TeamSeasonStats({
+  teamId,
+  part,
+}: {
+  teamId: string
+  part: "stats" | "events"
+}) {
   const { data } = useSuspenseQuery({
     queryKey: ["team", teamId, "stats"],
     queryFn: () => SoccerService.readTeamSeasonStats(teamId),
@@ -95,38 +103,35 @@ export function TeamSeasonStats({ teamId }: { teamId: string }) {
   ]
   const shown = rows.find((r) => r.id === selected) ?? rows[rows.length - 1]
 
-  return (
-    <div className="flex flex-col gap-6">
+  if (part === "stats")
+    return (
       <StatSections
         rows={rows}
         modes={["total", "per_match"]}
         overview={overview}
       />
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h3 className="font-semibold text-sm">Events by type</h3>
-          <Select value={shown.id} onValueChange={setSelected}>
-            <SelectTrigger
-              className="w-72 h-8 text-sm"
-              aria-label="Season for events by type"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {rows.map((r) => (
-                <SelectItem key={r.id} value={r.id}>
-                  {r.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <EventTypesTable
-          stats={shown.stats}
-          countHeader="Total"
-          rates={RATES}
-        />
+    )
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="font-semibold text-sm">Events by type</h3>
+        <Select value={shown.id} onValueChange={setSelected}>
+          <SelectTrigger
+            className="w-72 h-8 text-sm"
+            aria-label="Season for events by type"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {rows.map((r) => (
+              <SelectItem key={r.id} value={r.id}>
+                {r.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
+      <EventTypesTable stats={shown.stats} countHeader="Total" rates={RATES} />
     </div>
   )
 }
