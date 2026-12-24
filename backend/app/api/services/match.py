@@ -44,12 +44,3 @@ class MatchService:
             competition_name=competition_name,
             season_name=season_name,
         )
-
-    def list_teams(
-        self,
-        competition_season_id: uuid.UUID | None = None,
-        has_events: bool = False,
-    ) -> list[str]:
-        return self.repo.list_distinct_teams(
-            competition_season_id=competition_season_id, has_events=has_events
-        )

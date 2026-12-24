@@ -1104,16 +1104,6 @@ export type SoccerMatchesPublic = {
 };
 
 /**
- * SoccerTeamsPublic
- */
-export type SoccerTeamsPublic = {
-    /**
-     * Data
-     */
-    data: Array<string>;
-};
-
-/**
  * StatsBombCompetition
  */
 export type StatsBombCompetition = {
@@ -2244,40 +2234,6 @@ export type ReadMatchesResponses = {
 };
 
 export type ReadMatchesResponse = ReadMatchesResponses[keyof ReadMatchesResponses];
-
-export type ReadMatchTeamsData = {
-    body?: never;
-    path?: never;
-    query?: {
-        /**
-         * Competition Season Id
-         */
-        competition_season_id?: string | null;
-        /**
-         * Has Events
-         */
-        has_events?: boolean;
-    };
-    url: '/api/v1/soccer/matches/teams';
-};
-
-export type ReadMatchTeamsErrors = {
-    /**
-     * Validation Error
-     */
-    422: HttpValidationError;
-};
-
-export type ReadMatchTeamsError = ReadMatchTeamsErrors[keyof ReadMatchTeamsErrors];
-
-export type ReadMatchTeamsResponses = {
-    /**
-     * Successful Response
-     */
-    200: SoccerTeamsPublic;
-};
-
-export type ReadMatchTeamsResponse = ReadMatchTeamsResponses[keyof ReadMatchTeamsResponses];
 
 export type ReadMatchData = {
     body?: never;

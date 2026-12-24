@@ -10,7 +10,6 @@ from app.core.models.match import (
     SoccerMatchDetailPublic,
     SoccerMatchesPublic,
     SoccerMatchPublic,
-    SoccerTeamsPublic,
 )
 
 router = APIRouter(prefix="/matches", tags=["soccer"])
@@ -47,18 +46,6 @@ def read_matches(
         ],
         count=count,
     )
-
-
-@router.get("/teams", response_model=SoccerTeamsPublic, operation_id="readMatchTeams")
-def read_match_teams(
-    session: SessionDep,
-    competition_season_id: uuid.UUID | None = None,
-    has_events: bool = False,
-) -> Any:
-    teams = MatchService(session).list_teams(
-        competition_season_id=competition_season_id, has_events=has_events
-    )
-    return SoccerTeamsPublic(data=teams)
 
 
 @router.get(
