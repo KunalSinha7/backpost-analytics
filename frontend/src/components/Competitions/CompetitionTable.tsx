@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import type { ColumnDef, SortingState } from "@tanstack/react-table"
+import type { ColumnDef } from "@tanstack/react-table"
 import { useState } from "react"
 import type { CompetitionPublic } from "@/client"
 import { SoccerService } from "@/client"
@@ -18,36 +18,17 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
-import { toSortParams } from "@/lib/search"
-
-const SORTABLE_COLUMNS = [
-  "competition_name",
-  "country_name",
-  "season_name",
-  "competition_gender",
-  "competition_youth",
-  "competition_international",
-] as const
 
 export function CompetitionTable() {
-  const [sorting, setSorting] = useState<SortingState>([])
-  // The whole catalog is loaded and filtered below, so the server orders it
-  // once and the filters keep that order.
   const { data } = useSuspenseQuery({
-    queryKey: ["competitions", sorting],
-    queryFn: () =>
-      SoccerService.readCompetitions({
-        skip: 0,
-        limit: 500,
-        ...toSortParams<(typeof SORTABLE_COLUMNS)[number]>(sorting),
-      }),
+    queryKey: ["competitions"],
+    queryFn: () => SoccerService.readCompetitions({ skip: 0, limit: 500 }),
   })
 
   const navigate = useNavigate()
   const [countryFilter, setCountryFilter] = useState("all")
   const [genderFilter, setGenderFilter] = useState("all")
   const [eventsOnly, setEventsOnly] = useState(false)
-  const [page, setPage] = useState(0)
   const [pageSize, setPageSize] = useTablePageSize()
 
   if (data.count === 0) return null
@@ -68,7 +49,6 @@ export function CompetitionTable() {
       (genderFilter === "all" || c.competition_gender === genderFilter) &&
       (!eventsOnly || c.has_events),
   )
-  const pageData = filtered.slice(page * pageSize, (page + 1) * pageSize)
 
   const columns: ColumnDef<DataTableFeatures, CompetitionPublic>[] = [
     {
@@ -138,13 +118,7 @@ export function CompetitionTable() {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap gap-3 items-center">
-        <Select
-          value={countryFilter}
-          onValueChange={(v) => {
-            setCountryFilter(v)
-            setPage(0)
-          }}
-        >
+        <Select value={countryFilter} onValueChange={setCountryFilter}>
           <SelectTrigger className="w-44">
             <SelectValue placeholder="Country" />
           </SelectTrigger>
@@ -157,13 +131,7 @@ export function CompetitionTable() {
             ))}
           </SelectContent>
         </Select>
-        <Select
-          value={genderFilter}
-          onValueChange={(v) => {
-            setGenderFilter(v)
-            setPage(0)
-          }}
-        >
+        <Select value={genderFilter} onValueChange={setGenderFilter}>
           <SelectTrigger className="w-36">
             <SelectValue placeholder="Gender" />
           </SelectTrigger>
@@ -179,10 +147,7 @@ export function CompetitionTable() {
         <EventsOnlyFilter
           id="competitions-events-only"
           checked={eventsOnly}
-          onCheckedChange={(v) => {
-            setEventsOnly(v)
-            setPage(0)
-          }}
+          onCheckedChange={setEventsOnly}
         />
       </div>
       {filtered.length === 0 && data.count > 0 ? (
@@ -192,25 +157,9 @@ export function CompetitionTable() {
       ) : (
         <DataTable
           columns={columns}
-          data={pageData}
-          serverPagination={{
-            totalCount: filtered.length,
-            page,
-            pageSize,
-            onPageChange: setPage,
-            sorting: {
-              columns: SORTABLE_COLUMNS,
-              state: sorting,
-              onChange: (s) => {
-                setSorting(s)
-                setPage(0)
-              },
-            },
-            onPageSizeChange: (s) => {
-              setPageSize(s)
-              setPage(0)
-            },
-          }}
+          data={filtered}
+          pageSize={pageSize}
+          onPageSizeChange={setPageSize}
         />
       )}
     </div>

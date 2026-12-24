@@ -3119,50 +3119,6 @@
               "title": "Has Events",
               "type": "boolean"
             }
-          },
-          {
-            "in": "query",
-            "name": "sort",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "competition_name",
-                    "country_name",
-                    "season_name",
-                    "competition_gender",
-                    "competition_youth",
-                    "competition_international"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Sort"
-            }
-          },
-          {
-            "in": "query",
-            "name": "order",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "asc",
-                    "desc"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Order"
-            }
           }
         ],
         "responses": {

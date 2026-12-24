@@ -63,7 +63,7 @@ class PlayerRepository:
                     sort,
                     order,
                     default=[col(Player.name)],
-                    tiebreaker=col(Player.id),
+                    tiebreakers=[col(Player.id)],
                 )
             )
             .offset(skip)

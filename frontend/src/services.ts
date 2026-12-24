@@ -50,7 +50,6 @@ import type {
   PlayerStatsPublic,
   PlayersPublic,
   PrivateUserCreate,
-  ReadCompetitionsData,
   ReadEventsData,
   ReadMatchesData,
   ReadPlayersData,
@@ -216,15 +215,11 @@ export class SoccerService {
     hasEvents?: boolean
     has_matches?: boolean
     has_events?: boolean
-    sort?: Sort<ReadCompetitionsData>
-    order?: Order<ReadCompetitionsData>
     query?: {
       skip?: number
       limit?: number
       has_matches?: boolean
       has_events?: boolean
-      sort?: Sort<ReadCompetitionsData>
-      order?: Order<ReadCompetitionsData>
     }
   }): Promise<CompetitionsPublic> {
     const raw = options && "query" in options ? options.query : options
@@ -234,8 +229,6 @@ export class SoccerService {
           limit: raw.limit,
           has_matches: raw.has_matches ?? (raw as any)?.hasMatches,
           has_events: raw.has_events ?? (raw as any)?.hasEvents,
-          sort: raw.sort,
-          order: raw.order,
         }
       : undefined
     const res = await readCompetitions({ query })

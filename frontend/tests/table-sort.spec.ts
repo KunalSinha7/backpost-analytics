@@ -28,15 +28,23 @@ test("sorting the Players table orders the whole set, not just the page", async 
   const firstRow = page.getByRole("row").nth(1)
   await expect(firstRow).toContainText(ascending.data[0].name)
 
+  // A first click on a text column sorts ascending; the second, descending.
+  const header = page.getByRole("button", { name: "Name", exact: true })
+  const ascended = page.waitForResponse(
+    (r) =>
+      r.url().includes("/soccer/players/?") &&
+      r.url().includes("sort=name") &&
+      r.url().includes("order=asc"),
+  )
+  await header.click()
+  await ascended
   const sorted = page.waitForResponse(
     (r) =>
       r.url().includes("/soccer/players/?") &&
       r.url().includes("sort=name") &&
       r.url().includes("order=desc"),
   )
-  // A first click on a text column sorts ascending; the second, descending.
-  await page.getByRole("button", { name: "Name" }).click()
-  await page.getByRole("button", { name: "Name" }).click()
+  await header.click()
   await sorted
   await expect(firstRow).toContainText(descending.data[0].name)
 })

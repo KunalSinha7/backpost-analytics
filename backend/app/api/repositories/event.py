@@ -73,12 +73,14 @@ class EventRepository:
             both(Event.possession == possession)
 
         count = self.session.exec(count_stmt).one()
+        index = col(Event.index)
         order_by = sort_clauses(
             {
-                "index": col(Event.index),
+                "index": index,
                 "period": col(Event.period),
-                # `minute` runs on from period to period, so it orders the match.
-                "time": col(Event.minute) * 60 + col(Event.second),
+                # Stoppage time overlaps the next period's minutes; the index
+                # is the match's own chronology.
+                "time": index,
                 "possession": col(Event.possession),
                 "play_pattern_name": col(Event.play_pattern_name),
                 "type_name": col(Event.type_name),
@@ -86,8 +88,8 @@ class EventRepository:
             },
             sort,
             order,
-            default=[col(Event.index)],
-            tiebreaker=col(Event.id),
+            default=[index],
+            tiebreakers=[index, col(Event.id)],
         )
         events = list(
             self.session.exec(stmt.order_by(*order_by).offset(skip).limit(limit)).all()

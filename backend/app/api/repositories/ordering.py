@@ -28,16 +28,24 @@ def sort_clauses(
     sort: str | None,
     order: SortOrder | None,
     default: Sequence[Any],
-    tiebreaker: Any,
+    tiebreakers: Sequence[Any],
 ) -> list[Any]:
     """ORDER BY for a list endpoint's `sort` / `order` params.
 
     `columns` is the allowlist: it maps each sortable name to its SQL
-    expression. The routes type `sort` as a Literal of those names, so an
-    unknown one is a 422 before it gets here. Without `sort` the endpoint's
-    `default` order stays. The unique `tiebreaker` goes last, so pages never
-    overlap or skip rows. NULLs sort last in either direction."""
+    expression, or a tuple of them (ordered one after the other). The routes
+    type `sort` as a Literal of those names, so an unknown one is a 422 before
+    it gets here. Without `sort` the endpoint's `default` order stays. The
+    `tiebreakers` go last, ending in a unique column, so pages never overlap or
+    skip rows; one that is already sorted on is left out. NULLs sort last in
+    either direction."""
     if sort is None:
-        return [*default, tiebreaker]
-    direction = (lambda e: e.desc()) if order == "desc" else (lambda e: e.asc())
-    return [direction(columns[sort]).nulls_last(), tiebreaker]
+        leading = list(default)
+        sorted_on = default
+    else:
+        direction = (lambda e: e.desc()) if order == "desc" else (lambda e: e.asc())
+        expr = columns[sort]
+        exprs = expr if isinstance(expr, tuple) else (expr,)
+        leading = [direction(e).nulls_last() for e in exprs]
+        sorted_on = exprs
+    return [*leading, *[t for t in tiebreakers if all(t is not e for e in sorted_on)]]

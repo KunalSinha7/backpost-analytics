@@ -7,6 +7,7 @@ import { SoccerService } from "@/client"
 import {
   DataTable,
   type DataTableFeatures,
+  sortableOnly,
 } from "@/components/Common/DataTable"
 import {
   Select,
@@ -17,6 +18,17 @@ import {
 } from "@/components/ui/select"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
 import { type SortOrder, toSortingState } from "@/lib/search"
+
+// The columns the events endpoint can order by.
+export const EVENT_SORT_COLUMNS = [
+  "index",
+  "period",
+  "time",
+  "possession",
+  "play_pattern_name",
+  "type_name",
+  "duration",
+] as const
 
 function formatLocation(
   x: number | null | undefined,
@@ -43,6 +55,9 @@ export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
   },
   {
     id: "time",
+    // The server orders by the event's index, which is match order; an
+    // accessor is what makes the column sortable at all.
+    accessorFn: (row) => row.index,
     header: "Time",
     cell: ({ row }) => (
       <span className="font-mono text-xs">
@@ -113,6 +128,8 @@ export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
   },
 ]
 
+const serverEventColumns = sortableOnly(eventColumns, EVENT_SORT_COLUMNS)
+
 // Where a click on an event row goes: its possession on the Visualize tab.
 export const visualizeEvent = (matchId: string, event: EventPublic) => ({
   to: "/match/$matchId/visualize" as const,
@@ -122,17 +139,6 @@ export const visualizeEvent = (matchId: string, event: EventPublic) => ({
       ? { sequence: "possession" as const, possession: event.possession }
       : {},
 })
-
-// The columns the events endpoint can order by.
-export const EVENT_SORT_COLUMNS = [
-  "index",
-  "period",
-  "time",
-  "possession",
-  "play_pattern_name",
-  "type_name",
-  "duration",
-] as const
 
 export interface EventTableFilters {
   type?: string
@@ -278,7 +284,7 @@ export function EventTable({
       </div>
 
       <DataTable
-        columns={eventColumns}
+        columns={serverEventColumns}
         data={data.data}
         onRowClick={(event) => navigate(visualizeEvent(matchId, event))}
         serverPagination={{
@@ -287,7 +293,6 @@ export function EventTable({
           pageSize,
           onPageChange: setPage,
           sorting: {
-            columns: EVENT_SORT_COLUMNS,
             state: toSortingState(filters.sort, filters.order),
             onChange: ([next]) =>
               setFilter({

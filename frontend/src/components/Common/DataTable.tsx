@@ -47,10 +47,10 @@ interface ServerPaginationProps {
   pageSize: number
   onPageChange: (page: number) => void
   onPageSizeChange: (size: number) => void
-  // The server orders the whole result set, so only the columns it can order
-  // by are sortable. Without this, none are: sorting one page would be wrong.
+  // The server orders the whole result set. Columns it can't order by need
+  // `enableSorting: false`, and a table without this should turn sorting off:
+  // sorting one page would be wrong.
   sorting?: {
-    columns: readonly string[]
     state: SortingState
     onChange: (sorting: SortingState) => void
   }
@@ -72,10 +72,26 @@ const dataTableFeatures = tableFeatures({
 
 export type DataTableFeatures = typeof dataTableFeatures
 
+// For a server-paged table: only the columns in the endpoint's `sort`
+// allowlist are sortable, so a header can't send a value the API rejects.
+export function sortableOnly<TData extends RowData>(
+  columns: ColumnDef<DataTableFeatures, TData>[],
+  allowed: readonly string[],
+): ColumnDef<DataTableFeatures, TData>[] {
+  return columns.map((column) => ({
+    ...column,
+    enableSorting: allowed.includes(
+      String(column.id ?? ("accessorKey" in column ? column.accessorKey : "")),
+    ),
+  }))
+}
+
 interface DataTableProps<TData extends RowData> {
   columns: ColumnDef<DataTableFeatures, TData>[]
   data: TData[]
   pageSize?: number
+  // Client mode only: told when the user picks another page size.
+  onPageSizeChange?: (size: number) => void
   enableSorting?: boolean
   serverPagination?: ServerPaginationProps
   onRowClick?: (row: TData) => void
@@ -85,6 +101,7 @@ export function DataTable<TData extends RowData>({
   columns,
   data,
   pageSize,
+  onPageSizeChange,
   enableSorting = true,
   serverPagination,
   onRowClick,
@@ -95,16 +112,7 @@ export function DataTable<TData extends RowData>({
   const table = useTable({
     features: dataTableFeatures,
     data,
-    columns: serverPagination
-      ? (columns.map((column) => {
-          const id =
-            column.id ?? ("accessorKey" in column ? column.accessorKey : "")
-          return {
-            ...column,
-            enableSorting: serverSorting?.columns.includes(String(id)) ?? false,
-          }
-        }) as typeof columns)
-      : columns,
+    columns,
     enableSorting,
     ...(serverPagination
       ? {
@@ -208,6 +216,7 @@ export function DataTable<TData extends RowData>({
       serverPagination.onPageChange(0)
     } else {
       table.setPageSize(Number(value))
+      onPageSizeChange?.(Number(value))
     }
   }
 

@@ -7,6 +7,7 @@ import { SoccerService } from "@/client"
 import {
   DataTable,
   type DataTableFeatures,
+  sortableOnly,
 } from "@/components/Common/DataTable"
 import { EventDataBadge } from "@/components/Common/EventDataBadge"
 import { EventsOnlyFilter } from "@/components/Common/EventsOnlyFilter"
@@ -108,6 +109,9 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
     },
     {
       id: "fixture",
+      // The server orders by home team, then away team; an accessor is what
+      // makes the column sortable at all.
+      accessorFn: (row) => `${row.home_team} ${row.away_team}`,
       header: "Fixture",
       cell: ({ row }) => (
         <span className="flex items-center gap-2">
@@ -214,7 +218,7 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
         </span>
       </div>
       <DataTable
-        columns={columns}
+        columns={sortableOnly(columns, SORTABLE_COLUMNS)}
         data={data.data}
         onRowClick={(match) =>
           navigate({ to: "/match/$matchId", params: { matchId: match.id } })
@@ -225,7 +229,6 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
           pageSize,
           onPageChange: setPage,
           sorting: {
-            columns: SORTABLE_COLUMNS,
             state: sorting,
             onChange: (s) => {
               setSorting(s)
