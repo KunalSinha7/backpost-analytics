@@ -130,6 +130,7 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
     {
       id: "score",
       header: "Score",
+      enableSorting: false,
       cell: ({ row }) => {
         const { home_score, away_score } = row.original
         if (home_score == null || away_score == null) return "—"
@@ -143,6 +144,7 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
     {
       id: "managers",
       header: "Managers",
+      enableSorting: false,
       cell: ({ row }) => {
         const home = row.original.home_manager_name
         const away = row.original.away_manager_name
@@ -225,7 +227,6 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
           pageSize,
           onPageChange: setPage,
           sorting: {
-            columns: SORTABLE_COLUMNS,
             state: sorting,
             onChange: (s) => {
               setSorting(s)

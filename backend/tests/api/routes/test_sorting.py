@@ -1,11 +1,12 @@
 """`sort` / `order` on the list endpoints the paged tables read (#153)."""
 
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
+from app.api.sorting import EventSort, MatchSort, PlayerSort
 from app.core.config import settings
 from tests.utils.soccer import (
     create_competition,
@@ -128,42 +129,6 @@ def test_players_sort_across_pages(
 
 
 @pytest.fixture
-def competitions(db: Session) -> None:
-    for i, (name, country) in enumerate(
-        [("Gamma Cup", "Peru"), ("Alpha Cup", "Chad"), ("Beta Cup", "Oman")]
-    ):
-        create_competition(
-            db,
-            statsbomb_id=9320 + i,
-            season_id=9320 + i,
-            competition_name=name,
-            country_name=country,
-            season_name=f"20{30 - i}",
-        )
-
-
-@pytest.mark.usefixtures("competitions")
-def test_competitions_sort_across_pages(
-    client: TestClient, superuser_token_headers: dict
-) -> None:
-    def names(**params: str) -> list[str]:
-        rows = _all_pages(client, superuser_token_headers, "/competitions/", params)
-        return [
-            r["competition_name"]
-            for r in rows
-            if r["competition_name"].endswith(" Cup")
-        ]
-
-    assert names(sort="competition_name", order="desc") == [
-        "Gamma Cup", "Beta Cup", "Alpha Cup",
-    ]  # fmt: skip
-    assert names(sort="country_name") == ["Alpha Cup", "Beta Cup", "Gamma Cup"]
-    assert names(sort="season_name") == ["Beta Cup", "Alpha Cup", "Gamma Cup"]
-    # No sort: by competition name, as before.
-    assert names() == ["Alpha Cup", "Beta Cup", "Gamma Cup"]
-
-
-@pytest.fixture
 def events(db: Session) -> str:
     comp = create_competition(db, statsbomb_id=9330, season_id=9330)
     match = create_match(db, comp.id, statsbomb_id=93300)
@@ -201,7 +166,9 @@ def test_events_sort_across_pages(
     assert types(sort="type_name", order="desc") == [
         "Shot", "Pass", "Duel", "Carry", "Block",
     ]  # fmt: skip
-    assert types(sort="time") == ["Shot", "Duel", "Pass", "Block", "Carry"]
+    assert types(sort="time", order="desc") == [
+        "Block", "Duel", "Carry", "Shot", "Pass",
+    ]  # fmt: skip
     assert types(sort="possession", order="desc") == [
         "Carry", "Block", "Pass", "Duel", "Shot",
     ]  # fmt: skip
@@ -212,20 +179,83 @@ def test_events_sort_across_pages(
     assert types() == ["Pass", "Shot", "Carry", "Duel", "Block"]
 
 
-def test_events_ties_page_deterministically(
+def test_events_ties_break_by_index(
     client: TestClient, superuser_token_headers: dict, db: Session
 ) -> None:
     comp = create_competition(db, statsbomb_id=9331, season_id=9331)
     match = create_match(db, comp.id, statsbomb_id=93310)
-    for index in range(1, 6):
+    for index in (3, 1, 5, 2, 4):
         create_event(db, match.id, index=index, type_name="Pass")
+    for order in ("asc", "desc"):
+        rows = _all_pages(
+            client,
+            superuser_token_headers,
+            "/events/",
+            {"match_id": str(match.id), "sort": "type_name", "order": order},
+        )
+        assert [r["index"] for r in rows] == [1, 2, 3, 4, 5]
+
+
+def test_events_time_is_match_order_across_stoppage_time(
+    client: TestClient, superuser_token_headers: dict, db: Session
+) -> None:
+    comp = create_competition(db, statsbomb_id=9332, season_id=9332)
+    match = create_match(db, comp.id, statsbomb_id=93320)
+    # First-half stoppage time (minute 46) comes before the second half's
+    # minute 45.
+    create_event(db, match.id, index=1, period=1, minute=46)
+    create_event(db, match.id, index=2, period=2, minute=45)
     rows = _all_pages(
         client,
         superuser_token_headers,
         "/events/",
-        {"match_id": str(match.id), "sort": "type_name"},
+        {"match_id": str(match.id), "sort": "time"},
     )
-    assert len({r["id"] for r in rows}) == 5
+    assert [r["index"] for r in rows] == [1, 2]
+
+
+def test_fixture_orders_by_home_then_away_team(
+    client: TestClient, superuser_token_headers: dict, db: Session
+) -> None:
+    comp = create_competition(db, statsbomb_id=9333, season_id=9333)
+    for i, away in enumerate(["Zulu", "Yankee", "Xray"]):
+        create_match(
+            db, comp.id, statsbomb_id=93330 + i, home_team="Same", away_team=away
+        )
+    rows = _all_pages(
+        client,
+        superuser_token_headers,
+        "/matches/",
+        {"competition_season_id": str(comp.id), "sort": "fixture"},
+    )
+    assert [r["away_team"] for r in rows] == ["Xray", "Yankee", "Zulu"]
+
+
+@pytest.mark.parametrize(
+    ("path", "extra", "sort"),
+    [
+        *[("/matches/", {}, s) for s in get_args(MatchSort)],
+        *[("/players/", {}, s) for s in get_args(PlayerSort)],
+        *[
+            ("/events/", {"match_id": "00000000-0000-0000-0000-000000000000"}, s)
+            for s in get_args(EventSort)
+        ],
+    ],
+)
+def test_every_sort_name_has_a_column(
+    client: TestClient,
+    superuser_token_headers: dict,
+    path: str,
+    extra: dict[str, str],
+    sort: str,
+) -> None:
+    """A name added to a Literal without a column mapping would be a 500."""
+    response = client.get(
+        f"{BASE}{path}",
+        params={**extra, "sort": sort},
+        headers=superuser_token_headers,
+    )
+    assert response.status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -233,7 +263,6 @@ def test_events_ties_page_deterministically(
     [
         ("/matches/", {}),
         ("/players/", {}),
-        ("/competitions/", {}),
         ("/events/", {"match_id": "00000000-0000-0000-0000-000000000000"}),
     ],
 )

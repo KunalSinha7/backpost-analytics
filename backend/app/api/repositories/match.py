@@ -92,13 +92,13 @@ class MatchRepository:
                 "match_week": col(SoccerMatch.match_week),
                 "match_date": col(SoccerMatch.match_date),
                 "competition_stage_name": col(SoccerMatch.competition_stage_name),
-                "fixture": home.name,
+                "fixture": (home.name, away.name),
                 "stadium": col(SoccerMatch.stadium),
             },
             sort,
             order,
             default=[col(SoccerMatch.match_date).desc()],
-            tiebreaker=col(SoccerMatch.id),
+            tiebreakers=[col(SoccerMatch.id)],
         )
         rows = self.session.exec(
             stmt.order_by(*order_by).offset(skip).limit(limit)

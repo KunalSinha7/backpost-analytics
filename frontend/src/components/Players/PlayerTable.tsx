@@ -122,7 +122,6 @@ export function PlayerTable() {
           pageSize,
           onPageChange: setPage,
           sorting: {
-            columns: SORTABLE_COLUMNS,
             state: sorting,
             onChange: (s) => {
               setSorting(s)

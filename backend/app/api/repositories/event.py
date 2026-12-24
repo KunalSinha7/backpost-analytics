@@ -77,8 +77,9 @@ class EventRepository:
             {
                 "index": col(Event.index),
                 "period": col(Event.period),
-                # `minute` runs on from period to period, so it orders the match.
-                "time": col(Event.minute) * 60 + col(Event.second),
+                # Stoppage time overlaps the next period's minutes; the index
+                # is the match's own chronology.
+                "time": col(Event.index),
                 "possession": col(Event.possession),
                 "play_pattern_name": col(Event.play_pattern_name),
                 "type_name": col(Event.type_name),
@@ -87,7 +88,7 @@ class EventRepository:
             sort,
             order,
             default=[col(Event.index)],
-            tiebreaker=col(Event.id),
+            tiebreakers=[col(Event.index), col(Event.id)],
         )
         events = list(
             self.session.exec(stmt.order_by(*order_by).offset(skip).limit(limit)).all()

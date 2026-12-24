@@ -6,14 +6,6 @@ from typing import Literal
 
 SortOrder = Literal["asc", "desc"]
 
-CompetitionSort = Literal[
-    "competition_name",
-    "country_name",
-    "season_name",
-    "competition_gender",
-    "competition_youth",
-    "competition_international",
-]
 EventSort = Literal[
     "index",
     "period",

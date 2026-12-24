@@ -47,10 +47,10 @@ interface ServerPaginationProps {
   pageSize: number
   onPageChange: (page: number) => void
   onPageSizeChange: (size: number) => void
-  // The server orders the whole result set, so only the columns it can order
-  // by are sortable. Without this, none are: sorting one page would be wrong.
+  // The server orders the whole result set. Columns it can't order by need
+  // `enableSorting: false`, and a table without this should turn sorting off:
+  // sorting one page would be wrong.
   sorting?: {
-    columns: readonly string[]
     state: SortingState
     onChange: (sorting: SortingState) => void
   }
@@ -95,16 +95,7 @@ export function DataTable<TData extends RowData>({
   const table = useTable({
     features: dataTableFeatures,
     data,
-    columns: serverPagination
-      ? (columns.map((column) => {
-          const id =
-            column.id ?? ("accessorKey" in column ? column.accessorKey : "")
-          return {
-            ...column,
-            enableSorting: serverSorting?.columns.includes(String(id)) ?? false,
-          }
-        }) as typeof columns)
-      : columns,
+    columns,
     enableSorting,
     ...(serverPagination
       ? {

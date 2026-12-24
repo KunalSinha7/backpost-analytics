@@ -43,6 +43,9 @@ export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
   },
   {
     id: "time",
+    // The server orders by the event's index, which is match order; an
+    // accessor is what makes the column sortable at all.
+    accessorFn: (row) => row.index,
     header: "Time",
     cell: ({ row }) => (
       <span className="font-mono text-xs">
@@ -112,6 +115,15 @@ export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
     },
   },
 ]
+
+// What the server can't order by: the rest of `eventColumns` is sortable.
+const serverEventColumns: ColumnDef<DataTableFeatures, EventPublic>[] =
+  eventColumns.map((column) =>
+    "accessorKey" in column &&
+    (column.accessorKey === "team" || column.accessorKey === "player")
+      ? { ...column, enableSorting: false }
+      : column,
+  )
 
 // Where a click on an event row goes: its possession on the Visualize tab.
 export const visualizeEvent = (matchId: string, event: EventPublic) => ({
@@ -278,7 +290,7 @@ export function EventTable({
       </div>
 
       <DataTable
-        columns={eventColumns}
+        columns={serverEventColumns}
         data={data.data}
         onRowClick={(event) => navigate(visualizeEvent(matchId, event))}
         serverPagination={{
@@ -287,7 +299,6 @@ export function EventTable({
           pageSize,
           onPageChange: setPage,
           sorting: {
-            columns: EVENT_SORT_COLUMNS,
             state: toSortingState(filters.sort, filters.order),
             onChange: ([next]) =>
               setFilter({

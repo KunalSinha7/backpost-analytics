@@ -2113,14 +2113,6 @@ export type ReadCompetitionsData = {
          * Has Events
          */
         has_events?: boolean;
-        /**
-         * Sort
-         */
-        sort?: 'competition_name' | 'country_name' | 'season_name' | 'competition_gender' | 'competition_youth' | 'competition_international' | null;
-        /**
-         * Order
-         */
-        order?: 'asc' | 'desc' | null;
     };
     url: '/api/v1/soccer/competitions/';
 };
