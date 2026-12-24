@@ -822,12 +822,6 @@
         "description": "A named stat derived from the event counts, such as passes completed.",
         "properties": {
           "group": {
-            "enum": [
-              "overview",
-              "attacking",
-              "midfield",
-              "defense"
-            ],
             "title": "Group",
             "type": "string"
           },
@@ -877,12 +871,6 @@
             "type": "integer"
           },
           "group": {
-            "enum": [
-              "overview",
-              "attacking",
-              "midfield",
-              "defense"
-            ],
             "title": "Group",
             "type": "string"
           },
@@ -2253,12 +2241,6 @@
         "description": "A named stat derived from the event counts. See PlayerKeyStat.",
         "properties": {
           "group": {
-            "enum": [
-              "overview",
-              "attacking",
-              "midfield",
-              "defense"
-            ],
             "title": "Group",
             "type": "string"
           },
@@ -2303,12 +2285,6 @@
             "type": "integer"
           },
           "group": {
-            "enum": [
-              "overview",
-              "attacking",
-              "midfield",
-              "defense"
-            ],
             "title": "Group",
             "type": "string"
           },

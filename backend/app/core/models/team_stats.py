@@ -9,7 +9,6 @@ goals, so a match decided by a shootout is a draw.
 """
 
 import uuid
-from typing import Literal
 
 from sqlalchemy import ForeignKeyConstraint, Index
 from sqlmodel import Field, SQLModel
@@ -181,9 +180,9 @@ class TeamKeyStat(SQLModel):
     """A named stat derived from the event counts. See PlayerKeyStat."""
 
     name: str
-    # The page section it belongs to: overview, attacking, midfield or
-    # defense.
-    group: Literal["overview", "attacking", "midfield", "defense"]
+    # Its page section (stat_group); "Other" when it has none. Key stats come
+    # ordered by section, then by their position in it.
+    group: str
     total: int
     per_match: float
     pct: float | None
@@ -228,9 +227,9 @@ class TeamStatLine(SQLModel):
 
 class TeamMatchKeyStat(SQLModel):
     name: str
-    # The page section it belongs to: overview, attacking, midfield or
-    # defense.
-    group: Literal["overview", "attacking", "midfield", "defense"]
+    # Its page section (stat_group); "Other" when it has none. Key stats come
+    # ordered by section, then by their position in it.
+    group: str
     count: int
     pct: float | None
 

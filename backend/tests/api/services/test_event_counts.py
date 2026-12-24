@@ -2,8 +2,16 @@
 definition's exact StatsBomb strings, `minus` terms and percentages."""
 
 import pytest
+from sqlmodel import Session, select
 
-from app.api.services.event_counts import KEY_STATS, by_type, key_stats
+from app.api.services.event_counts import (
+    KEY_STATS,
+    OTHER,
+    by_type,
+    in_sections,
+    key_stats,
+)
+from app.core.models.stat_group import StatGroupMember
 
 ROWS = [
     ("Pass", "", "", 10),
@@ -44,7 +52,7 @@ ROWS = [
 
 
 def test_key_stats() -> None:
-    stats = {name: (total, pct) for name, _, total, pct in key_stats(ROWS)}
+    stats = {name: (total, pct) for name, total, pct in key_stats(ROWS)}
     assert stats == {
         "Goals": (2, None),
         "Shots": (5, None),
@@ -78,14 +86,14 @@ def test_key_stats() -> None:
 
 
 def test_team_only_stats_are_for_teams() -> None:
-    team = {name: total for name, _, total, _ in key_stats(ROWS, team=True)}
+    team = {name: total for name, total, _ in key_stats(ROWS, team=True)}
     assert team["Opponent own goals"] == 1
     assert len(team) == len(KEY_STATS)
 
 
 @pytest.mark.parametrize("rows", [[], [("Shot", "", "", 0)]])
 def test_no_percentage_without_a_base(rows: list) -> None:
-    stats = {name: pct for name, _, _, pct in key_stats(rows)}
+    stats = {name: pct for name, _, pct in key_stats(rows)}
     assert stats["Shots on target"] is None
     assert stats["Passes completed"] is None
 
@@ -111,10 +119,19 @@ def test_by_type_groups_qualifiers_under_their_type() -> None:
     ]
 
 
-def test_every_key_stat_has_a_page_section() -> None:
-    assert {s.group for s in KEY_STATS} == {
-        "overview",
-        "attacking",
-        "midfield",
-        "defense",
-    }
+def test_in_sections_orders_by_section_then_position() -> None:
+    layout = {"Tackles": ("Defense", 2, 0), "Goals": ("Overview", 0, 1)}
+    stats = [("Goals", 3, None), ("Mystery", 1, None), ("Tackles", 2, 50.0)]
+    assert in_sections(stats, layout) == [
+        ("Goals", "Overview", 3, None),
+        ("Tackles", "Defense", 2, 50.0),
+        # Not in the stat_group tables: shown last, not hidden.
+        ("Mystery", OTHER, 1, None),
+    ]
+
+
+def test_every_key_stat_is_placed_in_a_section(db: Session) -> None:
+    """The migration's seed covers the catalog; a stat added later without a
+    row would land in "Other"."""
+    placed = set(db.exec(select(StatGroupMember.stat_name)).all())
+    assert placed == {s.name for s in KEY_STATS}

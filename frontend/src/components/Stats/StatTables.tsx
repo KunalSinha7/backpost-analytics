@@ -123,15 +123,6 @@ const MODE_LABELS: Record<Mode, string> = {
   per_match: "Per match",
 }
 
-type Group = "overview" | "attacking" | "midfield" | "defense"
-
-const GROUPS: [Group, string][] = [
-  ["overview", "Overview"],
-  ["attacking", "Attacking"],
-  ["midfield", "Midfield"],
-  ["defense", "Defense"],
-]
-
 // One row of the section tables: a competition season, the career, or a
 // single match.
 export interface StatsRow {
@@ -139,7 +130,8 @@ export interface StatsRow {
   label: string
   // The career (or all-time) row, shown last and in bold.
   summary?: boolean
-  key_stats: (KeyStatLine & { group: Group })[]
+  // Ordered by section, then by position in it (the stat_group tables).
+  key_stats: (KeyStatLine & { group: string })[]
 }
 
 // A column that isn't a key stat, such as minutes or xG.
@@ -155,7 +147,7 @@ const keyStatValue = (stat: KeyStatLine, mode: Mode) => {
 
 function sectionColumns<R extends StatsRow>(
   rows: R[],
-  group: Group,
+  group: string,
   mode: Mode,
   extra: ExtraColumn<R>[],
 ): ColumnDef<DataTableFeatures, R>[] {
@@ -218,10 +210,12 @@ export function StatSections<R extends StatsRow>({
   rows: R[]
   // The first is the default; a lone mode shows no switch.
   modes: Mode[]
-  // Columns before the overview's key stats.
+  // Columns before the first section's key stats, such as minutes.
   overview: ExtraColumn<R>[]
 }) {
   const [mode, setMode] = useState<Mode>(modes[0])
+  // The sections, in the order the API lists their stats.
+  const sections = [...new Set(rows[0].key_stats.map((s) => s.group))]
   return (
     <div className="flex flex-col gap-4">
       {modes.length > 1 && (
@@ -235,16 +229,11 @@ export function StatSections<R extends StatsRow>({
           </TabsList>
         </Tabs>
       )}
-      {GROUPS.map(([group, title]) => (
+      {sections.map((group, i) => (
         <section key={group} className="flex flex-col gap-2">
-          <h3 className="font-semibold text-sm">{title}</h3>
+          <h3 className="font-semibold text-sm">{group}</h3>
           <DataTable
-            columns={sectionColumns(
-              rows,
-              group,
-              mode,
-              group === "overview" ? overview : [],
-            )}
+            columns={sectionColumns(rows, group, mode, i === 0 ? overview : [])}
             data={rows}
             pageSize={rows.length}
             enableSorting={false}

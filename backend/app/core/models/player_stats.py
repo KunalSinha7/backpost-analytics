@@ -14,7 +14,6 @@ count.
 """
 
 import uuid
-from typing import Literal
 
 from sqlalchemy import ForeignKeyConstraint, Index
 from sqlmodel import Field, SQLModel
@@ -183,9 +182,9 @@ class PlayerKeyStat(SQLModel):
     """A named stat derived from the event counts, such as passes completed."""
 
     name: str
-    # The page section it belongs to: overview, attacking, midfield or
-    # defense.
-    group: Literal["overview", "attacking", "midfield", "defense"]
+    # Its page section (stat_group); "Other" when it has none. Key stats come
+    # ordered by section, then by their position in it.
+    group: str
     total: int
     per_90: float
     per_match: float
@@ -236,9 +235,9 @@ class PlayerStatLine(SQLModel):
 
 class PlayerMatchKeyStat(SQLModel):
     name: str
-    # The page section it belongs to: overview, attacking, midfield or
-    # defense.
-    group: Literal["overview", "attacking", "midfield", "defense"]
+    # Its page section (stat_group); "Other" when it has none. Key stats come
+    # ordered by section, then by their position in it.
+    group: str
     count: int
     per_90: float
     pct: float | None

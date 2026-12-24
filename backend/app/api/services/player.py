@@ -11,7 +11,14 @@ from app.api.exceptions.player import (
 )
 from app.api.repositories.event import EventRepository
 from app.api.repositories.player import PlayerRepository
-from app.api.services.event_counts import CountRow, by_type, key_stats
+from app.api.repositories.stat_group import StatGroupRepository
+from app.api.services.event_counts import (
+    CountRow,
+    Layout,
+    by_type,
+    in_sections,
+    key_stats,
+)
 from app.api.sorting import PlayerSort, SortOrder
 from app.core.models.event import EventPublic
 from app.core.models.player import Player, PlayerPublic
@@ -33,7 +40,11 @@ def _per_90(value: float, minutes: float) -> float:
 
 
 def _totals(
-    appearances: int, minutes: float, xg: float, counts: list[CountRow]
+    appearances: int,
+    minutes: float,
+    xg: float,
+    counts: list[CountRow],
+    layout: Layout,
 ) -> PlayerStatsTotals:
     def per_match(total: float) -> float:
         return round(total / appearances, 2) if appearances else 0.0
@@ -65,7 +76,7 @@ def _totals(
                 per_match=per_match(total),
                 pct=pct,
             )
-            for name, group, total, pct in key_stats(counts)
+            for name, group, total, pct in in_sections(key_stats(counts), layout)
         ],
         stats=[line(row, breakdown) for row, breakdown in by_type(counts)],
     )
@@ -117,6 +128,7 @@ class PlayerService:
             return None
         counts = self.repo.season_counts(player_id)
         career = self.repo.career_stats(player_id)
+        layout = StatGroupRepository(self.session).layout()
         return PlayerStatsPublic(
             player_id=player.id,
             player_name=player.name,
@@ -130,6 +142,7 @@ class PlayerService:
                         row.minutes_played,
                         row.xg,
                         counts.get(row.competition_season_id, []),
+                        layout,
                     ).model_dump(),
                 )
                 for row, competition, season in self.repo.season_stats(player_id)
@@ -140,6 +153,7 @@ class PlayerService:
                     career.minutes_played,
                     career.xg,
                     self.repo.career_counts(player_id),
+                    layout,
                 )
                 if career
                 else None
@@ -195,7 +209,9 @@ class PlayerService:
                     per_90=_per_90(count, stats.minutes_played),
                     pct=pct,
                 )
-                for name, group, count, pct in key_stats(counts)
+                for name, group, count, pct in in_sections(
+                    key_stats(counts), StatGroupRepository(self.session).layout()
+                )
             ],
             stats=[
                 _match_line(row, stats.minutes_played, breakdown)
