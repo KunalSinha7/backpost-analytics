@@ -11,7 +11,7 @@ class SoccerMatchBase(SQLModel):
     # Indexed: listing competitions correlates on this column, and without it
     # the planner seq-scans soccer_match once per competition.
     competition_season_id: uuid.UUID = Field(
-        foreign_key="competition_season.id", index=True
+        foreign_key="competition_season.id", index=True, ondelete="CASCADE"
     )
     match_date: str = Field(max_length=20)
     kick_off: str | None = Field(default=None, max_length=20)

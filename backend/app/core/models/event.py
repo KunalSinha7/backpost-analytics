@@ -32,6 +32,8 @@ class Event(EventBase, table=True):
     # would be redundant with this one.
     __table_args__ = (
         Index("ix_event_match_id_index", "match_id", "index"),
+        Index("ix_event_player_match", "player_id", "match_id"),
+        Index("ix_event_team_match", "team_id", "match_id"),
         # Deleting an event looks up the events linked to it (ON DELETE SET
         # NULL); a transform deletes thousands. Partial: links are rare.
         Index(
