@@ -23,16 +23,19 @@ from app.core.models.player_stats import (
 )
 
 
-def _per_90(count: int, minutes: float) -> float:
-    return round(count * 90.0 / minutes, 2) if minutes > 0 else 0.0
+def _per_90(value: float, minutes: float) -> float:
+    return round(value * 90.0 / minutes, 2) if minutes > 0 else 0.0
 
 
 def _totals(
-    appearances: int, minutes: float, counts: list[tuple[str, int]]
+    appearances: int, minutes: float, xg: float, counts: list[tuple[str, int]]
 ) -> PlayerStatsTotals:
     return PlayerStatsTotals(
         appearances=appearances,
         minutes_played=round(minutes, 2),
+        xg=round(xg, 2),
+        xg_per_90=_per_90(xg, minutes),
+        xg_per_match=round(xg / appearances, 2) if appearances else 0.0,
         stats=[
             PlayerStatTotal(
                 type_name=name,
@@ -76,6 +79,7 @@ class PlayerService:
                     **_totals(
                         row.appearances,
                         row.minutes_played,
+                        row.xg,
                         counts.get(row.competition_season_id, []),
                     ).model_dump(),
                 )
@@ -85,6 +89,7 @@ class PlayerService:
                 _totals(
                     career.appearances,
                     career.minutes_played,
+                    career.xg,
                     self.repo.career_counts(player_id),
                 )
                 if career

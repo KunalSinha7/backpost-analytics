@@ -41,15 +41,23 @@ def _store(
     home: tuple[int, str],
     away: tuple[int, str],
     events: Sequence[tuple[str, tuple[int, str]]] = (),
+    xg: dict[int, float] | None = None,
     **fields: Any,
 ) -> uuid.UUID:
+    """`xg` maps an event's position in `events` to its shot's xG."""
+    xg = xg or {}
     return store_and_transform(
         db,
         match_id,
         matches=match_payload(match_id, home=home, away=away, **fields),
         events=events_payload(
             *(
-                event_payload(i + 1, type_name=type_name, team=team)
+                event_payload(
+                    i + 1,
+                    type_name=type_name,
+                    team=team,
+                    **({"shot": {"statsbomb_xg": xg[i]}} if i in xg else {}),
+                )
                 for i, (type_name, team) in enumerate(events)
             )
         ),
@@ -85,6 +93,7 @@ def seeded(db: Session) -> dict[str, Any]:
             HOME,
             AWAY,
             FIRST_EVENTS,
+            xg={2: 0.314},
             match_date="2099-05-01",
             home_score=3,
             away_score=1,
@@ -95,7 +104,8 @@ def seeded(db: Session) -> dict[str, Any]:
             89002,
             AWAY,
             HOME,
-            [("Pass", HOME), ("Shot", AWAY)],
+            [("Pass", HOME), ("Shot", AWAY), ("Shot", HOME)],
+            xg={1: 0.4, 2: 0.238},
             match_date="2099-05-08",
             home_score=1,
             away_score=1,
@@ -166,6 +176,9 @@ def test_one_match_from_each_side(
         away["result"],
     ) == (False, 1, 3, "L")
     assert away["opponent_id"] == str(home_id)
+    # 0.314, to 2 decimals; one side's xG for is the other's against.
+    assert (home["xg_for"], home["xg_against"]) == (0.31, 0.0)
+    assert (away["xg_for"], away["xg_against"]) == (0.0, 0.31)
 
     for body, team in ((home, HOME), (away, AWAY)):
         expected = Counter(name for name, t in FIRST_EVENTS if t == team)
@@ -217,6 +230,11 @@ def test_the_match_index_is_newest_first(
         "Team Away FC",
         "D",
     )
+    assert [(m["xg_for"], m["xg_against"]) for m in body["data"]] == [
+        (0.24, 0.4),
+        (0.31, 0.0),
+        (0.0, 0.0),
+    ]
 
 
 def test_the_match_index_filters_by_competition_season(
@@ -274,6 +292,12 @@ def test_season_and_career_stats(
     assert {s["type_name"]: s["total"] for s in league["stats"]} == league_counts
     passes = next(s for s in league["stats"] if s["type_name"] == "Pass")
     assert (passes["total"], passes["per_match"]) == (3, 1.5)
+    # 0.314 + 0.238 for, 0.4 against, over 2 matches.
+    assert (league["xg_for"], league["xg_against"]) == (0.55, 0.4)
+    assert (league["xg_for_per_match"], league["xg_against_per_match"]) == (
+        0.28,
+        0.2,
+    )
 
     # The career row is the sum of the season rows.
     career = body["career"]
@@ -281,6 +305,11 @@ def test_season_and_career_stats(
         assert career[field] == league[field] + cup[field], field
     assert (career["goals_for"], career["goals_against"]) == (4, 4)
     assert career["goals_against_per_match"] == round(4 / 3, 2)
+    assert (career["xg_for"], career["xg_against"]) == (0.55, 0.4)
+    assert (career["xg_for_per_match"], career["xg_against_per_match"]) == (
+        round(0.552 / 3, 2),
+        round(0.4 / 3, 2),
+    )
     career_passes = next(s for s in career["stats"] if s["type_name"] == "Pass")
     assert (career_passes["total"], career_passes["per_match"]) == (4, round(4 / 3, 2))
 
@@ -361,9 +390,25 @@ def test_shootout_kicks_are_listed_but_not_counted(
                 89040, competition_id=89040, season_id=89040, home=team, away=AWAY
             ),
             events=events_payload(
-                event_payload(1, type_name="Shot", team=team, minute=100, period=3),
-                event_payload(2, type_name="Shot", team=team, minute=121, period=5),
-                event_payload(3, type_name="Shot", team=team, minute=123, period=5),
+                event_payload(
+                    1,
+                    type_name="Shot",
+                    team=team,
+                    minute=100,
+                    period=3,
+                    shot={"statsbomb_xg": 0.15},
+                ),
+                *(
+                    event_payload(
+                        n,
+                        type_name="Shot",
+                        team=t,
+                        minute=120 + n,
+                        period=5,
+                        shot={"statsbomb_xg": 0.76},
+                    )
+                    for n, t in ((2, team), (3, AWAY))
+                ),
             ),
             lineups=lineups_payload((team, [lineup_player(*PLAYER)])),
         )
@@ -377,3 +422,4 @@ def test_shootout_kicks_are_listed_but_not_counted(
     assert [e["period"] for e in response.json()["data"]] == [3, 5, 5]
     body = _get(client, headers, f"/{_team_id(db, team)}/matches/{match_id}")
     assert body["stats"] == [{"type_name": "Shot", "count": 1}]
+    assert (body["xg_for"], body["xg_against"]) == (0.15, 0.0)

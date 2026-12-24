@@ -43,6 +43,10 @@ class TeamMatchStats(SQLModel, table=True):
     goals_against: int | None = None
     # "W", "D" or "L" from the score; None without one.
     result: str | None = Field(default=None, max_length=1)
+    # StatsBomb xG of the team's shots and of the opponent's, penalty shootout
+    # kicks excluded. Shots by players not in a lineup count.
+    xg_for: float = Field(sa_column_kwargs={"server_default": "0"})
+    xg_against: float = Field(sa_column_kwargs={"server_default": "0"})
 
 
 class TeamMatchEventCount(SQLModel, table=True):
@@ -70,6 +74,8 @@ class TeamTotalsBase(SQLModel):
     losses: int
     goals_for: int
     goals_against: int
+    xg_for: float = Field(sa_column_kwargs={"server_default": "0"})
+    xg_against: float = Field(sa_column_kwargs={"server_default": "0"})
 
 
 class TeamCompetitionSeasonStats(TeamTotalsBase, table=True):
@@ -134,6 +140,9 @@ class TeamStatsTotals(TeamTotalsBase):
     # goals ÷ matches played, 0 when none.
     goals_for_per_match: float
     goals_against_per_match: float
+    # xG ÷ matches played, 0 when none.
+    xg_for_per_match: float
+    xg_against_per_match: float
     stats: list[TeamStatTotal]
 
 
@@ -176,6 +185,8 @@ class TeamMatchSummary(SQLModel):
     goals_for: int | None
     goals_against: int | None
     result: str | None
+    xg_for: float
+    xg_against: float
 
 
 class TeamMatchesPublic(SQLModel):

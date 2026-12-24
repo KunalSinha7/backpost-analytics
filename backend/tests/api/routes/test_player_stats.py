@@ -47,7 +47,14 @@ def seeded(db: Session) -> dict[str, Any]:
     events = [
         event_payload(1, type_name="Pass", team=HOME, player=STARTER, minute=1),
         event_payload(2, type_name="Pass", team=HOME, player=SUB, minute=61),
-        event_payload(3, type_name="Shot", team=HOME, player=STARTER, minute=70),
+        event_payload(
+            3,
+            type_name="Shot",
+            team=HOME,
+            player=STARTER,
+            minute=70,
+            shot={"statsbomb_xg": 0.124},
+        ),
         event_payload(4, type_name="Pass", team=AWAY, player=AWAY_PLAYER, minute=71),
         event_payload(
             5, type_name="Bad Behaviour", team=HOME, player=UNUSED, minute=80
@@ -111,7 +118,15 @@ def seeded(db: Session) -> dict[str, Any]:
             ),
             events=events_payload(
                 event_payload(1, team=HOME, player=STARTER, minute=5),
-                event_payload(2, type_name="Half End", team=HOME, minute=90),
+                event_payload(
+                    2,
+                    type_name="Shot",
+                    team=HOME,
+                    player=STARTER,
+                    minute=6,
+                    shot={"statsbomb_xg": 0.456},
+                ),
+                event_payload(3, type_name="Half End", team=HOME, minute=90),
             ),
             lineups=lineups_payload((HOME, [lineup_player(*STARTER)])),
         )
@@ -186,6 +201,8 @@ def test_a_full_match_starter(
     assert {s["type_name"]: s["count"] for s in body["stats"]} == counts
     passes = next(s for s in body["stats"] if s["type_name"] == "Pass")
     assert passes["per_90"] == round(2 * 90 / 92.5, 2)
+    # 0.124, to 2 decimals.
+    assert body["xg"] == 0.12
 
 
 def test_a_substitute(
@@ -214,6 +231,49 @@ def test_an_unused_substitute(
     # Bench cards are still returned and counted, at 0 per 90.
     assert [e["type_name"] for e in body["events"]] == ["Bad Behaviour"]
     assert body["stats"] == [{"type_name": "Bad Behaviour", "count": 1, "per_90": 0.0}]
+
+
+def test_xg_rates_without_minutes_or_appearances_are_0(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    """A shot by an unused substitute (no minutes, no appearance): its xG is
+    counted, its rates are 0."""
+    player = (92060, "Bench Shooter")
+    with procrastinate_app.open():
+        match_id = store_and_transform(
+            db,
+            92060,
+            matches=match_payload(
+                92060, competition_id=92060, season_id=92060, home=HOME, away=AWAY
+            ),
+            events=events_payload(
+                event_payload(
+                    1,
+                    type_name="Shot",
+                    team=HOME,
+                    player=player,
+                    minute=10,
+                    shot={"statsbomb_xg": 0.3},
+                ),
+            ),
+            lineups=lineups_payload((HOME, [lineup_player(*player, positions=[])])),
+        )
+        run_stats_jobs(db)
+    player_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92060)).one()
+    match = _get(client, headers, f"/{player_id}/matches/{match_id}")
+    assert (match["appeared"], match["minutes_played"], match["xg"]) == (
+        False,
+        0.0,
+        0.3,
+    )
+    body = _get(client, headers, f"/{player_id}/stats")
+    for totals in (body["seasons"][0], body["career"]):
+        assert (totals["appearances"], totals["minutes_played"]) == (0, 0.0)
+        assert (totals["xg"], totals["xg_per_90"], totals["xg_per_match"]) == (
+            0.3,
+            0.0,
+            0.0,
+        )
 
 
 def test_overlapping_stints_count_once(
@@ -282,6 +342,7 @@ def test_the_match_index_is_newest_first(
         True,
     )
     assert latest["minutes_played"] == 90.0
+    assert [m["xg"] for m in body["data"]] == [0.46, 0.12, 0.0]
 
 
 def test_the_match_index_filters_by_competition_season(
@@ -336,11 +397,23 @@ def test_season_and_career_stats(
     assert passes["total"] == 3
     assert passes["per_90"] == round(3 * 90 / 182.5, 2)
     assert passes["per_match"] == 1.5
+    # 0.124 + 0.456 over 182.5 minutes and 2 appearances.
+    assert (league["xg"], league["xg_per_90"], league["xg_per_match"]) == (
+        0.58,
+        round(0.58 * 90 / 182.5, 2),
+        0.29,
+    )
+    assert (cup["xg"], cup["xg_per_90"], cup["xg_per_match"]) == (0.0, 0.0, 0.0)
 
     # The career row is the sum of the season rows.
     career = body["career"]
     assert career["appearances"] == league["appearances"] + cup["appearances"]
     assert career["minutes_played"] == league["minutes_played"] + cup["minutes_played"]
+    assert (career["xg"], career["xg_per_90"], career["xg_per_match"]) == (
+        0.58,
+        round(0.58 * 90 / 272.5, 2),
+        round(0.58 / 3, 2),
+    )
     career_passes = next(s for s in career["stats"] if s["type_name"] == "Pass")
     assert career_passes["total"] == 4
     assert career_passes["per_match"] == round(4 / 3, 2)
@@ -481,11 +554,23 @@ def test_shootout_kicks_are_listed_but_not_counted(
             ),
             events=events_payload(
                 event_payload(
-                    1, type_name="Shot", team=HOME, player=player, minute=100, period=3
+                    1,
+                    type_name="Shot",
+                    team=HOME,
+                    player=player,
+                    minute=100,
+                    period=3,
+                    shot={"statsbomb_xg": 0.2},
                 ),
                 event_payload(2, type_name="Half End", team=HOME, minute=120, period=4),
                 event_payload(
-                    3, type_name="Shot", team=HOME, player=player, minute=121, period=5
+                    3,
+                    type_name="Shot",
+                    team=HOME,
+                    player=player,
+                    minute=121,
+                    period=5,
+                    shot={"statsbomb_xg": 0.76},
                 ),
             ),
             lineups=lineups_payload((HOME, [lineup_player(*player)])),
@@ -498,3 +583,4 @@ def test_shootout_kicks_are_listed_but_not_counted(
         ("Shot", 5),
     ]
     assert body["stats"] == [{"type_name": "Shot", "count": 1, "per_90": 0.75}]
+    assert body["xg"] == 0.2
