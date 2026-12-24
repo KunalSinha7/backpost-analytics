@@ -63,6 +63,13 @@ class PlayerRepository:
     def get_by_id(self, player_id: uuid.UUID) -> Player | None:
         return self.session.get(Player, player_id)
 
+    def match_count(self, player_id: uuid.UUID) -> int:
+        return self.session.exec(
+            select(func.count())
+            .select_from(Lineup)
+            .where(col(Lineup.player_id) == player_id)
+        ).one()
+
     def get_match(self, match_id: uuid.UUID) -> SoccerMatch | None:
         return self.session.get(SoccerMatch, match_id)
 

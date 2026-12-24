@@ -1,0 +1,125 @@
+import { expect, type Page, test } from "@playwright/test"
+
+// #121: a player's page, /player/{id}, with season and career stats and their
+// matches, and /player/{id}/match/{match_id} for one match. Specs share the
+// dev database, so players are picked through the API rather than by id.
+// The data-dependent tests run locally only: CI's database has no matches,
+// and the only way to add them is a StatsBomb ingest over the network.
+
+type Player = { id: string; name: string; match_count: number }
+type Stats = { career: { minutes_played: number } | null }
+type PlayerMatch = { match_id: string; opponent_name: string }
+
+async function api<T>(page: Page, path: string): Promise<T> {
+  const token = await page.evaluate(() => localStorage.getItem("access_token"))
+  const response = await page.request.get(`/api/v1/soccer${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  expect(response.ok()).toBe(true)
+  return (await response.json()) as T
+}
+
+// Players whose stats are checked before a test gives up and skips: one
+// request each, so this stays well inside the test timeout.
+const SEARCH_CAP = 40
+
+// The first player (by name) whose career stats match `wanted`.
+async function findPlayer(
+  page: Page,
+  wanted: (minutes: number) => boolean,
+): Promise<Player | undefined> {
+  await page.goto("/soccer/players")
+  const { data } = await api<{ data: Player[] }>(page, "/players/?limit=200")
+  const candidates = data.filter((p) => p.match_count > 0).slice(0, SEARCH_CAP)
+  for (const player of candidates) {
+    const { career } = await api<Stats>(page, `/players/${player.id}/stats`)
+    if (career && wanted(career.minutes_played)) return player
+  }
+  return undefined
+}
+
+test("a player opens from the Players table, then one of their matches", async ({
+  page,
+}) => {
+  const player = await findPlayer(page, (minutes) => minutes > 0)
+  test.skip(!player, "no player with minutes has been ingested")
+  const { data: matches } = await api<{ data: PlayerMatch[] }>(
+    page,
+    `/players/${player!.id}/matches?limit=1`,
+  )
+
+  await page.getByLabel("Search player").fill(player!.name)
+  await page.getByLabel("Search player").press("Enter")
+  await page.getByRole("link", { name: player!.name, exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/player/${player!.id}$`))
+
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(player!.name)
+  await expect(
+    page.getByRole("heading", { name: "Season and career stats" }),
+  ).toBeVisible()
+  await expect(page.getByRole("cell", { name: "Career" })).toBeVisible()
+  await expect(
+    page.getByRole("columnheader", { name: "xG / 90" }),
+  ).toBeVisible()
+
+  // The newest match is the first row.
+  await page
+    .getByRole("row")
+    .filter({ hasText: matches[0].opponent_name })
+    .first()
+    .click()
+  await expect(page).toHaveURL(
+    new RegExp(`/player/${player!.id}/match/${matches[0].match_id}$`),
+  )
+  await expect(page.getByRole("heading", { name: "Stints" })).toBeVisible()
+  await expect(
+    page.getByRole("columnheader", { name: "Position" }),
+  ).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Stats" })).toBeVisible()
+  await expect(page.getByRole("columnheader", { name: "Per 90" })).toBeVisible()
+
+  await page.getByRole("link", { name: "Full match page" }).click()
+  await expect(page).toHaveURL(new RegExp(`/match/${matches[0].match_id}$`))
+})
+
+test("a player with no minutes shows 0 minutes and 0 per-90", async ({
+  page,
+}) => {
+  const player = await findPlayer(page, (minutes) => minutes === 0)
+  test.skip(!player, "no player without minutes has been ingested")
+
+  await page.goto(`/player/${player!.id}`)
+  const cells = page
+    .getByRole("row")
+    .filter({ hasText: "Career" })
+    .getByRole("cell")
+  // Cells: season, apps, minutes, xG, xG / 90, xG / match.
+  await expect(cells.nth(2)).toHaveText("0")
+  await expect(cells.nth(4)).toHaveText("0.00")
+  await expect(cells.nth(5)).toHaveText("0.00")
+  await expect(page.getByTestId("error-component")).not.toBeVisible()
+})
+
+for (const id of ["00000000-0000-0000-0000-000000000000", "not-a-uuid"]) {
+  test(`an unknown player (${id}) is not found, inside the app shell`, async ({
+    page,
+  }) => {
+    await page.goto(`/player/${id}`)
+    await expect(page.getByTestId("not-found")).toBeVisible()
+    await expect(page.getByRole("link", { name: "Players" })).toBeVisible()
+  })
+}
+
+test("a match the player isn't in is not found, under the player's header", async ({
+  page,
+}) => {
+  await page.goto("/soccer/players")
+  const { data } = await api<{ data: Player[] }>(page, "/players/?limit=1")
+  test.skip(!data.length, "no player has been ingested")
+
+  await page.goto(
+    `/player/${data[0].id}/match/00000000-0000-0000-0000-000000000000`,
+  )
+  await expect(page.getByTestId("not-found")).toBeVisible()
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(data[0].name)
+})

@@ -11,7 +11,7 @@ from app.api.exceptions.player import (
 from app.api.repositories.event import EventRepository
 from app.api.repositories.player import PlayerRepository
 from app.core.models.event import EventPublic
-from app.core.models.player import Player
+from app.core.models.player import Player, PlayerPublic
 from app.core.models.player_stats import (
     PlayerCompetitionSeasonStatsPublic,
     PlayerMatchesPublic,
@@ -60,6 +60,14 @@ class PlayerService:
         name_search: str | None = None,
     ) -> tuple[list[tuple[Player, int]], int]:
         return self.repo.list_all(skip=skip, limit=limit, name_search=name_search)
+
+    def get_player(self, player_id: uuid.UUID) -> PlayerPublic | None:
+        player = self.repo.get_by_id(player_id)
+        if player is None:
+            return None
+        return PlayerPublic.model_validate(player).model_copy(
+            update={"match_count": self.repo.match_count(player_id)}
+        )
 
     def get_stats(self, player_id: uuid.UUID) -> PlayerStatsPublic | None:
         """Season and career rows, as the rollup jobs left them."""

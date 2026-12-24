@@ -15,6 +15,9 @@ import {
   readLineups,
   readMatch,
   readMatches,
+  readPlayer,
+  readPlayerMatch,
+  readPlayerMatches,
   readPlayerSeasonStats,
   readPlayers,
   refreshAvailableCompetitions,
@@ -41,6 +44,9 @@ import type {
   LineupsPublic,
   Message,
   NewPassword,
+  PlayerMatchesPublic,
+  PlayerMatchPublic,
+  PlayerPublic,
   PlayerStatsPublic,
   PlayersPublic,
   PrivateUserCreate,
@@ -400,6 +406,33 @@ export class SoccerService {
         }
       : undefined
     const res = await readPlayers({ query })
+    return res.data
+  }
+
+  public static async readPlayer(playerId: string): Promise<PlayerPublic> {
+    const res = await readPlayer({ path: { player_id: playerId } })
+    return res.data
+  }
+
+  public static async readPlayerMatches(options: {
+    playerId: string
+    skip?: number
+    limit?: number
+  }): Promise<PlayerMatchesPublic> {
+    const res = await readPlayerMatches({
+      path: { player_id: options.playerId },
+      query: { skip: options.skip, limit: options.limit },
+    })
+    return res.data
+  }
+
+  public static async readPlayerMatch(
+    playerId: string,
+    matchId: string,
+  ): Promise<PlayerMatchPublic> {
+    const res = await readPlayerMatch({
+      path: { player_id: playerId, match_id: matchId },
+    })
     return res.data
   }
 

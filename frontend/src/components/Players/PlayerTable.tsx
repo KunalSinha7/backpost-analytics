@@ -1,4 +1,5 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
 import { useState } from "react"
 import type { PlayerPublic } from "@/client"
@@ -11,6 +12,7 @@ import { SearchInput } from "@/components/Common/SearchInput"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
 
 export function PlayerTable() {
+  const navigate = useNavigate()
   const [search, setSearch] = useState("")
   const [committedSearch, setCommittedSearch] = useState("")
   const [page, setPage] = useState(0)
@@ -37,7 +39,16 @@ export function PlayerTable() {
       header: "Name",
       cell: ({ row }) => (
         <div>
-          <div className="font-medium">{row.original.name}</div>
+          {/* A real link, for new tabs and keyboard users. It stops the click
+              so the row's own handler doesn't also navigate this tab. */}
+          <Link
+            to="/player/$playerId"
+            params={{ playerId: row.original.id }}
+            onClick={(e) => e.stopPropagation()}
+            className="font-medium hover:underline"
+          >
+            {row.original.name}
+          </Link>
           {row.original.nickname && (
             <div className="text-xs text-muted-foreground">
               {row.original.nickname}
@@ -92,6 +103,9 @@ export function PlayerTable() {
       <DataTable
         columns={columns}
         data={data.data}
+        onRowClick={(player) =>
+          navigate({ to: "/player/$playerId", params: { playerId: player.id } })
+        }
         serverPagination={{
           totalCount: data.count,
           page,
