@@ -65,9 +65,11 @@ function TeamLayout() {
             {team.name}
           </Link>
         </h1>
-        <p className="text-muted-foreground">
-          {[team.country_name, team.gender].filter(Boolean).join(" · ") || "—"}
-        </p>
+        {(team.country_name || team.gender) && (
+          <p className="text-muted-foreground">
+            {[team.country_name, team.gender].filter(Boolean).join(" · ")}
+          </p>
+        )}
       </div>
       {/* Keyed so page state (paging, the chosen season) resets on
           team → team. */}

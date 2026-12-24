@@ -1,8 +1,8 @@
 """Calculated layer for teams (#132): per-match rows, and their sums per
 competition season and per career. Written only by the `stats` module, like
-the player tables (core.models.player_stats), with the same foreign keys and the same event-count key (type, qualifier,
-value): event-count children cascade with their parent row, every other key is
-RESTRICT.
+the player tables (core.models.player_stats), with the same foreign keys and
+the same event-count key (type, qualifier, value): event-count children
+cascade with their parent row, every other key is RESTRICT.
 
 Goals are the match score, which StatsBomb records without penalty shootout
 goals, so a match decided by a shootout is a draw.

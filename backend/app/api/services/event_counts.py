@@ -10,8 +10,9 @@ from dataclasses import dataclass
 
 CountRow = tuple[str, str, str, int]
 
-# Tackle and interception outcomes that win the ball.
-_WON = ("Won", "Success In Play", "Success Out")
+# Tackle and interception outcomes that win the ball. Plain "Success" is in
+# StatsBomb's spec though not in the open data seen so far.
+_WON = ("Won", "Success", "Success In Play", "Success Out")
 
 
 @dataclass(frozen=True)
@@ -35,9 +36,14 @@ class KeyStat:
     minus: tuple[Term, ...] = ()
     # Another key stat's name: `pct` is this one as a percentage of it.
     of: str | None = None
+    # Only meaningful for a team, such as own goals credited to it.
+    team_only: bool = False
 
 
 KEY_STATS = (
+    # Goals from the entity's own shots. A team's goals for also include the
+    # opponent's own goals ("Opponent own goals"), and both leave out
+    # penalty shootouts.
     KeyStat("Goals", (_is("Shot", "shot_outcome", "Goal"),)),
     KeyStat("Shots", (Term("Shot"),)),
     KeyStat(
@@ -69,6 +75,8 @@ KEY_STATS = (
         of="Dribbles",
     ),
     KeyStat("Tackles", (_is("Duel", "duel_type", "Tackle"),)),
+    # Counts can't combine two qualifiers, so this is every duel with a
+    # winning outcome. Only tackles have an outcome: aerial duels don't.
     KeyStat("Tackles won", (_is("Duel", "duel_outcome", *_WON),), of="Tackles"),
     KeyStat("Interceptions", (Term("Interception"),)),
     KeyStat(
@@ -82,6 +90,7 @@ KEY_STATS = (
     KeyStat("Blocks", (Term("Block"),)),
     KeyStat("Fouls committed", (Term("Foul Committed"),)),
     KeyStat("Fouls won", (Term("Foul Won"),)),
+    # A second yellow counts as a red card, not as a yellow.
     KeyStat(
         "Yellow cards",
         (
@@ -112,6 +121,8 @@ KEY_STATS = (
         ),
     ),
     KeyStat("Own goals", (Term("Own Goal Against"),)),
+    # StatsBomb credits these to the team that benefits, with no player.
+    KeyStat("Opponent own goals", (Term("Own Goal For"),), team_only=True),
 )
 
 
@@ -126,12 +137,16 @@ def _sum(rows: list[CountRow], terms: tuple[Term, ...]) -> int:
     )
 
 
-def key_stats(rows: list[CountRow]) -> list[tuple[str, int, float | None]]:
-    """(name, total, pct) for every key stat, in KEY_STATS order. pct is None
-    for a stat without `of`, or when that stat's total is 0."""
-    totals = {s.name: _sum(rows, s.plus) - _sum(rows, s.minus) for s in KEY_STATS}
+def key_stats(
+    rows: list[CountRow], *, team: bool = False
+) -> list[tuple[str, int, float | None]]:
+    """(name, total, pct) for every key stat, in KEY_STATS order; team-only
+    ones only for a team. pct is None for a stat without `of`, or when that
+    stat's total is 0."""
+    stats = [s for s in KEY_STATS if team or not s.team_only]
+    totals = {s.name: _sum(rows, s.plus) - _sum(rows, s.minus) for s in stats}
     result = []
-    for s in KEY_STATS:
+    for s in stats:
         base = totals[s.of] if s.of else 0
         pct = round(100.0 * totals[s.name] / base, 1) if base else None
         result.append((s.name, totals[s.name], pct))

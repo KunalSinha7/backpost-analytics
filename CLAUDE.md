@@ -30,7 +30,7 @@ To rebuild the stats tables from the clean layer (after changing a stats calcula
 ```bash
 docker compose exec worker python -m app.worker --app=app.worker.app.procrastinate_app defer stats_all
 ```
-Stop the worker while deploying the #130 migrations and `e2f3a4b5c6d7` (cutover step 4, which drops the legacy `raw` / `raw_event` columns) with `docker compose stop worker`: they validate foreign keys, build indexes and drop columns on `event` and `frame360`, which takes locks that running transforms would block, or wait for.
+Stop the worker while deploying the #130 migrations, `e2f3a4b5c6d7` (cutover step 4, which drops the legacy `raw` / `raw_event` columns) and `f3a4b5c6d7e8` (#166, which rebuilds the event-count tables' primary keys) with `docker compose stop worker`: they validate foreign keys, build indexes and drop columns on `event` and `frame360`, or rebuild the count tables' keys, which takes locks that running jobs would block, or wait for.
 The ingest endpoints return `202` with a job; poll `/api/v1/soccer/jobs/{id}` for its status and `last_error` (`/jobs/stats` for counts per status).
 procrastinate's schema is a second Alembic branch, so migrations run with `alembic upgrade heads` (plural).
 

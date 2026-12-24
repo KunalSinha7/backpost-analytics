@@ -413,7 +413,8 @@ def test_shootout_events_are_not_counted_for_players(db: Session) -> None:
     ):
         shots = db.execute(
             text(
-                f"SELECT count FROM {table} WHERE player_id = :p AND type_name = 'Shot' AND qualifier = ''"
+                f"SELECT count FROM {table} WHERE player_id = :p"
+                " AND type_name = 'Shot' AND qualifier = ''"
             ),
             {"p": player_id},
         ).scalar_one()
@@ -743,7 +744,8 @@ def test_a_shootout_does_not_add_goals(db: Session) -> None:
     for table in ("team_competition_season_event_count", "team_career_event_count"):
         shots = db.execute(
             text(
-                f"SELECT count FROM {table} WHERE team_id = :t AND type_name = 'Shot' AND qualifier = ''"
+                f"SELECT count FROM {table} WHERE team_id = :t"
+                " AND type_name = 'Shot' AND qualifier = ''"
             ),
             {"t": home_id},
         ).scalar_one()

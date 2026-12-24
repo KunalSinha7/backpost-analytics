@@ -58,7 +58,7 @@ def _totals(row: TeamTotalsBase, counts: list[CountRow]) -> TeamStatsTotals:
             TeamKeyStat(
                 name=name, total=total, per_match=_per_match(total, played), pct=pct
             )
-            for name, total, pct in key_stats(counts)
+            for name, total, pct in key_stats(counts, team=True)
         ],
         stats=[line(count, breakdown) for count, breakdown in by_type(counts)],
     )
@@ -140,7 +140,7 @@ class TeamService:
             **summary.model_dump(),
             key_stats=[
                 TeamMatchKeyStat(name=name, count=count, pct=pct)
-                for name, count, pct in key_stats(counts)
+                for name, count, pct in key_stats(counts, team=True)
             ],
             stats=[_match_line(row, breakdown) for row, breakdown in by_type(counts)],
         )

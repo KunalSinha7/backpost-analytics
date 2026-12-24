@@ -7,10 +7,10 @@ Each row counts one event type (`qualifier` and `value` empty), or the events
 of that type with one qualifier value, such as Pass / pass_outcome /
 Incomplete or Pass / pass_cross / true (#166). The qualifiers counted are the
 stats module's `QUALIFIERS` and `FLAGS`. Children cascade with their parent
-row. Every other foreign
-key is RESTRICT: deleting a player, match, team or competition season must go
-through the stats jobs, which roll the change up, instead of silently dropping
-per-match rows that season and career rows still count.
+row. Every other foreign key is RESTRICT: deleting a player, match, team or
+competition season must go through the stats jobs, which roll the change up,
+instead of silently dropping per-match rows that season and career rows still
+count.
 """
 
 import uuid
