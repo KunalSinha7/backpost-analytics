@@ -176,7 +176,7 @@ _TEAM_XG = "round(xg_for::numeric, 6), round(xg_against::numeric, 6)"
 
 def _assert_sums(db: Session) -> None:
     """Season rows are exactly the sums of their match rows, and career rows
-    the sums of their season rows, counts included."""
+    the sums of their season rows, counts and key stats included."""
     checks = {
         "season rows": (
             "SELECT player_id, competition_season_id, appearances,"
@@ -238,6 +238,30 @@ def _assert_sums(db: Session) -> None:
             " FROM team_career_event_count",
             "SELECT team_id, type_name, qualifier, value, sum(count)"
             " FROM team_competition_season_event_count GROUP BY 1, 2, 3, 4",
+        ),
+        "season key stats": (
+            "SELECT player_id, competition_season_id, name, total"
+            " FROM player_competition_season_key_stat",
+            "SELECT s.player_id, s.competition_season_id, k.name, sum(k.total)"
+            " FROM player_match_stats s JOIN player_match_key_stat k"
+            " USING (player_id, match_id) GROUP BY 1, 2, 3",
+        ),
+        "career key stats": (
+            "SELECT player_id, name, total FROM player_career_key_stat",
+            "SELECT player_id, name, sum(total)"
+            " FROM player_competition_season_key_stat GROUP BY 1, 2",
+        ),
+        "team season key stats": (
+            "SELECT team_id, competition_season_id, name, total"
+            " FROM team_competition_season_key_stat",
+            "SELECT s.team_id, s.competition_season_id, k.name, sum(k.total)"
+            " FROM team_match_stats s JOIN team_match_key_stat k"
+            " USING (team_id, match_id) GROUP BY 1, 2, 3",
+        ),
+        "team career key stats": (
+            "SELECT team_id, name, total FROM team_career_key_stat",
+            "SELECT team_id, name, sum(total)"
+            " FROM team_competition_season_key_stat GROUP BY 1, 2",
         ),
     }
     for name, (stored, expected) in checks.items():
@@ -1617,6 +1641,25 @@ def test_counts_by_qualifier_value_for_players_and_teams(db: Session) -> None:
     )
     team_id = _team_id(db, home)
     assert _breakdown(db, "team_career_event_count", "team_id", team_id) == expected
+
+    # Key stats are stored from the counts; zeros (tackles) get no row.
+    key_stats = {
+        "Passes": 3,
+        "Passes completed": 1,
+        "Crosses": 1,
+        "Shots": 1,
+        "Shots on target": 1,
+        "Goals": 1,
+    }
+    for table, key, entity_id in (
+        ("player_match_key_stat", "player_id", player_id),
+        ("team_career_key_stat", "team_id", team_id),
+    ):
+        stored = db.execute(
+            text(f"SELECT name, total FROM {table} WHERE {key} = :e"),
+            {"e": entity_id},
+        ).all()
+        assert dict(stored) == key_stats, table
     _assert_sums(db)
 
 

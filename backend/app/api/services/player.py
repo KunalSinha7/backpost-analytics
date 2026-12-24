@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from sqlmodel import Session
 
@@ -45,6 +45,7 @@ def _totals(
     minutes: float,
     xg: float,
     counts: list[CountRow],
+    stored: Mapping[str, int],
     layout: Layout,
 ) -> PlayerStatsTotals:
     def per_match(total: float) -> float:
@@ -78,7 +79,7 @@ def _totals(
                 per_match=per_match(total),
                 pct=pct,
             )
-            for name, group, total, pct in in_sections(key_stats(counts), layout)
+            for name, group, total, pct in in_sections(key_stats(stored), layout)
         ],
         stats=[line(row, breakdown) for row, breakdown in by_type(counts)],
     )
@@ -129,6 +130,7 @@ class PlayerService:
         if player is None:
             return None
         counts = self.repo.season_counts(player_id)
+        stored = self.repo.season_key_stats(player_id)
         career = self.repo.career_stats(player_id)
         layout = StatGroupRepository(self.session).layout()
         return PlayerStatsPublic(
@@ -144,6 +146,7 @@ class PlayerService:
                         row.minutes_played,
                         row.xg,
                         counts.get(row.competition_season_id, []),
+                        stored.get(row.competition_season_id, {}),
                         layout,
                     ).model_dump(),
                 )
@@ -155,6 +158,7 @@ class PlayerService:
                     career.minutes_played,
                     career.xg,
                     self.repo.career_counts(player_id),
+                    self.repo.career_key_stats(player_id),
                     layout,
                 )
                 if career
@@ -213,7 +217,8 @@ class PlayerService:
                     pct=pct,
                 )
                 for name, group, count, pct in in_sections(
-                    key_stats(counts), StatGroupRepository(self.session).layout()
+                    key_stats(self.repo.match_key_stats(player_id, match_id)),
+                    StatGroupRepository(self.session).layout(),
                 )
             ],
             stats=[

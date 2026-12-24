@@ -12,10 +12,13 @@ from app.core.models.match import SoccerMatch
 from app.core.models.team import Team
 from app.core.models.team_stats import (
     TeamCareerEventCount,
+    TeamCareerKeyStatValue,
     TeamCareerStats,
     TeamCompetitionSeasonEventCount,
+    TeamCompetitionSeasonKeyStatValue,
     TeamCompetitionSeasonStats,
     TeamMatchEventCount,
+    TeamMatchKeyStatValue,
     TeamMatchStats,
     TeamMatchSummary,
 )
@@ -73,6 +76,36 @@ class TeamRepository:
                 (row.type_name, row.qualifier, row.value, row.count)
             )
         return counts
+
+    def season_key_stats(self, team_id: uuid.UUID) -> dict[uuid.UUID, dict[str, int]]:
+        """Stored key stat totals by competition season."""
+        stored: dict[uuid.UUID, dict[str, int]] = {}
+        for row in self.session.exec(
+            select(TeamCompetitionSeasonKeyStatValue).where(
+                col(TeamCompetitionSeasonKeyStatValue.team_id) == team_id
+            )
+        ).all():
+            stored.setdefault(row.competition_season_id, {})[row.name] = row.total
+        return stored
+
+    def career_key_stats(self, team_id: uuid.UUID) -> dict[str, int]:
+        rows = self.session.exec(
+            select(TeamCareerKeyStatValue).where(
+                col(TeamCareerKeyStatValue.team_id) == team_id
+            )
+        ).all()
+        return {row.name: row.total for row in rows}
+
+    def match_key_stats(
+        self, team_id: uuid.UUID, match_id: uuid.UUID
+    ) -> dict[str, int]:
+        rows = self.session.exec(
+            select(TeamMatchKeyStatValue).where(
+                col(TeamMatchKeyStatValue.team_id) == team_id,
+                col(TeamMatchKeyStatValue.match_id) == match_id,
+            )
+        ).all()
+        return {row.name: row.total for row in rows}
 
     def career_stats(self, team_id: uuid.UUID) -> TeamCareerStats | None:
         return self.session.get(TeamCareerStats, team_id)
