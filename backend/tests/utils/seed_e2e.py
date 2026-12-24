@@ -12,6 +12,7 @@ Safe to run twice: raw rows are upserted and clean ids are stable.
 
 from sqlmodel import Session
 
+from app.core.config import settings
 from app.core.db import engine
 from app.core.queue import procrastinate_app
 from tests.utils.stats import run_stats_jobs
@@ -27,11 +28,11 @@ from tests.utils.statsbomb_raw import (
     store_and_transform,
 )
 
-STRIKER = (94101, "Ada Striker")
-WINGER = (94102, "Bea Winger")
-BENCH = (94103, "Cal Bench")
-KEEPER = (94104, "Dee Keeper")
-DEFENDER = (94105, "Eli Defender")
+STRIKER = (94201, "Ada Striker")
+WINGER = (94202, "Bea Winger")
+BENCH = (94203, "Cal Bench")
+KEEPER = (94204, "Dee Keeper")
+DEFENDER = (94205, "Eli Defender")
 
 WITH_EVENTS = 94100
 WITHOUT_EVENTS = 94101
@@ -116,6 +117,11 @@ def _events() -> dict:
 
 
 def seed() -> None:
+    if settings.ENVIRONMENT != "local":
+        raise SystemExit(
+            f"Refusing to seed: this writes fake 2099 matches, but ENVIRONMENT is "
+            f"{settings.ENVIRONMENT!r}, not 'local'."
+        )
     with procrastinate_app.open(), Session(engine) as db:
         store_and_transform(
             db,
