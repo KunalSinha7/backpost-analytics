@@ -1,5 +1,5 @@
-"""Raw → clean, one match per transaction (#130). See "Transform unit of
-work" in docs/data-architecture.md.
+"""Raw → clean, one match per transaction (#130). See "Clean layer" in
+docs/data-architecture.md.
 
 `transform_match` locks the match, reads its latest raw rows, resolves the
 shared entities they mention, upserts the match, replaces its match-owned rows

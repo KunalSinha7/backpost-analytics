@@ -1,5 +1,5 @@
 """The raw layer (#129): each payload as the provider sent it, so the clean
-tables can be rebuilt without fetching again. See "Raw format and grain" in
+tables can be rebuilt without fetching again. See "Raw layer" in
 docs/data-architecture.md."""
 
 import uuid
