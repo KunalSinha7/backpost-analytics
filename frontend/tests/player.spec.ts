@@ -3,8 +3,8 @@ import { expect, type Page, test } from "@playwright/test"
 // #121: a player's page, /player/{id}, with season and career stats and their
 // matches, and /player/{id}/match/{match_id} for one match. Specs share the
 // dev database, so players are picked through the API rather than by id.
-// The data-dependent tests run locally only: CI's database has no matches,
-// and the only way to add them is a StatsBomb ingest over the network.
+// CI seeds a match with players who played and one who didn't
+// (backend/tests/utils/seed_e2e.py, #154).
 
 type Player = { id: string; name: string; match_count: number }
 type Stats = { career: { minutes_played: number } | null }

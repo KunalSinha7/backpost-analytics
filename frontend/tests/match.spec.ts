@@ -3,8 +3,8 @@ import { expect, type Page, test } from "@playwright/test"
 // #124: a match is its own page, /match/{id}, with Overview, Events and
 // Visualize sections. Specs share the dev database, so matches are picked
 // through the API rather than by id.
-// The first two tests run locally only: CI's database has no matches, and the
-// only way to add them is a StatsBomb ingest over the network.
+// CI seeds two matches, one with events and one without
+// (backend/tests/utils/seed_e2e.py, #154).
 
 type Match = { id: string; home_team: string; has_events: boolean }
 
