@@ -108,6 +108,9 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
     },
     {
       id: "fixture",
+      // The server orders by home team, then away team; an accessor is what
+      // makes the column sortable at all.
+      accessorFn: (row) => `${row.home_team} ${row.away_team}`,
       header: "Fixture",
       cell: ({ row }) => (
         <span className="flex items-center gap-2">

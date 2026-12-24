@@ -29,7 +29,7 @@ export function CompetitionTable() {
   const [countryFilter, setCountryFilter] = useState("all")
   const [genderFilter, setGenderFilter] = useState("all")
   const [eventsOnly, setEventsOnly] = useState(false)
-  const [pageSize] = useTablePageSize()
+  const [pageSize, setPageSize] = useTablePageSize()
 
   if (data.count === 0) return null
 
@@ -155,7 +155,12 @@ export function CompetitionTable() {
           No competitions match the selected filters.
         </p>
       ) : (
-        <DataTable columns={columns} data={filtered} pageSize={pageSize} />
+        <DataTable
+          columns={columns}
+          data={filtered}
+          pageSize={pageSize}
+          onPageSizeChange={setPageSize}
+        />
       )}
     </div>
   )

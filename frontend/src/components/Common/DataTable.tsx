@@ -76,6 +76,8 @@ interface DataTableProps<TData extends RowData> {
   columns: ColumnDef<DataTableFeatures, TData>[]
   data: TData[]
   pageSize?: number
+  // Client mode only: told when the user picks another page size.
+  onPageSizeChange?: (size: number) => void
   enableSorting?: boolean
   serverPagination?: ServerPaginationProps
   onRowClick?: (row: TData) => void
@@ -85,6 +87,7 @@ export function DataTable<TData extends RowData>({
   columns,
   data,
   pageSize,
+  onPageSizeChange,
   enableSorting = true,
   serverPagination,
   onRowClick,
@@ -199,6 +202,7 @@ export function DataTable<TData extends RowData>({
       serverPagination.onPageChange(0)
     } else {
       table.setPageSize(Number(value))
+      onPageSizeChange?.(Number(value))
     }
   }
 
