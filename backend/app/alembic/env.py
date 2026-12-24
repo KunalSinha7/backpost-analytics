@@ -19,44 +19,13 @@ fileConfig(config.config_file_name)
 # target_metadata = mymodel.Base.metadata
 # target_metadata = None
 
-from app.core.models import SQLModel  # noqa
 from app.core.config import settings  # noqa
-from app.core.models.competition import Competition, CompetitionSeason, Season  # noqa
-from app.core.models.competition_stage import CompetitionStage  # noqa
-from app.core.models.data_source import DataSource  # noqa
-from app.core.models.manager import Manager  # noqa
-from app.core.models.match import SoccerMatch  # noqa
-from app.core.models.event import Event  # noqa
-from app.core.models.event_relation import EventRelation  # noqa
-from app.core.models.lineup import Lineup  # noqa
-from app.core.models.lineup_position import LineupPosition  # noqa
-from app.core.models.frame360 import Frame360  # noqa
-from app.core.models.player import Player  # noqa
-from app.core.models.player_stats import PlayerMatchStats  # noqa
-from app.core.models.position import Position  # noqa
-from app.core.models.referee import Referee  # noqa
-from app.core.models.stadium import Stadium  # noqa
-from app.core.models.team import Team, TeamAlias  # noqa
-from app.core.models.team_stats import TeamMatchStats  # noqa
-from app.core.models.match_formation import MatchFormation, MatchFormationSlot  # noqa
-from app.core.models.shot_freeze_frame import ShotFreezeFrame  # noqa
-from app.core.models.job import JobError  # noqa
-from app.core.models.raw_payload import RawPayload  # noqa
-
-target_metadata = SQLModel.metadata
+from app.core.schema import include_object, target_metadata  # noqa
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:
 # my_important_option = config.get_main_option("my_important_option")
 # ... etc.
-
-
-def include_object(object, name, type_, reflected, compare_to):
-    # procrastinate's schema comes from its own Alembic branch
-    # (procrastinate.contrib.alembic), and models/job.py declares a
-    # procrastinate_jobs stub only for JobError's FK: autogenerate must not
-    # touch either. (Not include_name: job_error's reflected FK needs the table.)
-    return not (name or "").startswith("procrastinate_")
 
 
 def get_url():

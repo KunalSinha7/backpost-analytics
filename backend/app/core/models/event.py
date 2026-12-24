@@ -32,6 +32,10 @@ class Event(EventBase, table=True):
     # would be redundant with this one.
     __table_args__ = (
         Index("ix_event_match_id_index", "match_id", "index"),
+        # Stats reads: one player's (or team's) events, joined to a season's
+        # matches.
+        Index("ix_event_player_match", "player_id", "match_id"),
+        Index("ix_event_team_match", "team_id", "match_id"),
         # Deleting an event looks up the events linked to it (ON DELETE SET
         # NULL); a transform deletes thousands. Partial: links are rare.
         Index(
@@ -47,7 +51,7 @@ class Event(EventBase, table=True):
     )
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     # Not index=True: these are the leading columns of composite indexes
-    # declared in the migrations, which single-column indexes would duplicate.
+    # declared in __table_args__, which single-column indexes would duplicate.
     #
     # player_id and pass_recipient_id are nullable because some events (Half
     # Start, Half End and similar) genuinely have no player.
