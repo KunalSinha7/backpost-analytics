@@ -17,7 +17,7 @@ def key_stats(stored: Mapping[str, int], *, team: bool = False) -> list[Stat]:
     stored totals; team-only ones only for a team. A stat without a stored
     row is 0. pct is None for a stat without `of`, or when that stat is 0."""
     stats = [s for s in KEY_STATS if team or not s.team_only]
-    result = []
+    result: list[Stat] = []
     for s in stats:
         total = stored.get(s.name, 0)
         base = stored.get(s.of, 0) if s.of else 0
