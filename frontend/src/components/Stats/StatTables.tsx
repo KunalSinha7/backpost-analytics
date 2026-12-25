@@ -27,6 +27,7 @@ interface KeyStatLine {
   per_90?: number
   per_match?: number
   pct: number | null
+  decimal: boolean
 }
 
 type Rate = "per_90" | "per_match"
@@ -143,7 +144,11 @@ export interface ExtraColumn<R> {
 }
 
 const keyStatValue = (stat: KeyStatLine, mode: Mode) => {
-  if (mode === "total") return stat.total ?? stat.count ?? 0
+  if (mode === "total") {
+    // Counts are whole; decimals such as xG show 2 places, even when 0.
+    const total = stat.total ?? stat.count ?? 0
+    return stat.decimal ? total.toFixed(2) : total
+  }
   return (stat[mode] ?? 0).toFixed(2)
 }
 

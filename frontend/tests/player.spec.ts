@@ -126,10 +126,11 @@ test("a player with no minutes shows 0 minutes and 0 per-90", async ({
     .getByRole("row")
     .filter({ hasText: "Career" })
     .getByRole("cell")
-  // Overview cells: season, apps, minutes, xG, then key stats.
+  // Overview cells: season, apps, minutes, goals, xG, ...
   await expect(cells.nth(2)).toHaveText("0")
+  await expect(cells.nth(4)).toHaveText("0.00")
   await page.getByRole("tab", { name: "Per 90" }).click()
-  // Per 90 drops apps and minutes (counts): season, xG, then key stats.
+  // Per 90 drops apps and minutes (counts): season, goals, xG, ...
   await expect(cells.nth(1)).toHaveText("0.00")
   await expect(page.getByTestId("error-component")).not.toBeVisible()
 })
