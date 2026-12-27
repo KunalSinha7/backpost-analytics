@@ -839,6 +839,10 @@
       "PlayerKeyStat": {
         "description": "A named stat derived from the event counts, such as passes completed.",
         "properties": {
+          "decimal": {
+            "title": "Decimal",
+            "type": "boolean"
+          },
           "group": {
             "title": "Group",
             "type": "string"
@@ -872,13 +876,14 @@
           },
           "total": {
             "title": "Total",
-            "type": "integer"
+            "type": "number"
           }
         },
         "required": [
           "name",
           "group",
           "rated",
+          "decimal",
           "total",
           "per_90",
           "per_match",
@@ -891,7 +896,11 @@
         "properties": {
           "count": {
             "title": "Count",
-            "type": "integer"
+            "type": "number"
+          },
+          "decimal": {
+            "title": "Decimal",
+            "type": "boolean"
           },
           "group": {
             "title": "Group",
@@ -925,6 +934,7 @@
           "name",
           "group",
           "rated",
+          "decimal",
           "count",
           "per_90",
           "pct"
@@ -2268,6 +2278,10 @@
       "TeamKeyStat": {
         "description": "A named stat derived from the event counts. See PlayerKeyStat.",
         "properties": {
+          "decimal": {
+            "title": "Decimal",
+            "type": "boolean"
+          },
           "group": {
             "title": "Group",
             "type": "string"
@@ -2297,13 +2311,14 @@
           },
           "total": {
             "title": "Total",
-            "type": "integer"
+            "type": "number"
           }
         },
         "required": [
           "name",
           "group",
           "rated",
+          "decimal",
           "total",
           "per_match",
           "pct"
@@ -2315,7 +2330,11 @@
         "properties": {
           "count": {
             "title": "Count",
-            "type": "integer"
+            "type": "number"
+          },
+          "decimal": {
+            "title": "Decimal",
+            "type": "boolean"
           },
           "group": {
             "title": "Group",
@@ -2345,6 +2364,7 @@
           "name",
           "group",
           "rated",
+          "decimal",
           "count",
           "pct"
         ],

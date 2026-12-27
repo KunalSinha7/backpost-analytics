@@ -57,11 +57,7 @@ function TeamMatch() {
     )
 
   const hasScore = match.goals_for != null && match.goals_against != null
-  const details: [string, string][] = [
-    ["Result", match.result ?? "—"],
-    ["xG", match.xg_for.toFixed(2)],
-    ["xG against", match.xg_against.toFixed(2)],
-  ]
+  const details: [string, string][] = [["Result", match.result ?? "—"]]
 
   return (
     <div className="flex flex-col gap-6">

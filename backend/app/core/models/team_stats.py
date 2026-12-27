@@ -185,7 +185,10 @@ class TeamKeyStat(SQLModel):
     group: str
     # Has a percentage, though pct is null when its base is 0.
     rated: bool
-    total: int
+    # A decimal, such as xG, shown to 2 places even when whole.
+    decimal: bool
+    # A count, or xG.
+    total: float
     per_match: float
     pct: float | None
 
@@ -234,7 +237,10 @@ class TeamMatchKeyStat(SQLModel):
     group: str
     # Has a percentage, though pct is null when its base is 0.
     rated: bool
-    count: int
+    # A decimal, such as xG, shown to 2 places even when whole.
+    decimal: bool
+    # A count, or xG.
+    count: float
     pct: float | None
 
 

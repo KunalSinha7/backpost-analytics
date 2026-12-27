@@ -63,12 +63,13 @@ Everything lives in one Postgres database: the three data layers and the job que
 
 A source adapter turns a provider's payloads into the canonical model, so a new provider adds an adapter, not a new pipeline. A kind with no raw row means "not fetched", not "empty": the transform leaves that kind's clean rows alone. That makes the order of ingests and transforms irrelevant.
 
-**Calculated.** Per-match rows come from the clean layer. Season rows are sums of per-match rows, and career rows are sums of season rows; no level is computed independently of the one below. Additive stats (counts, minutes, goals, xG) fit this shape, and rates such as per 90 are computed from the totals when they're read. Event counts are kept per type and per value of each qualifier within it, such as passes by outcome. Named key stats, such as passes completed, are defined in code as sums of those counts. The stats job stores each match's totals, and the rollups sum them like the counts, so pages read them rather than derive them. Percentages, such as passes completed of passes, are worked out from the stored totals when they're read. Adding or changing a key stat needs a `stats_all` rebuild and, to place it in a named section, a data migration for its `stat_group_member` row. Which page section (overview, attacking, midfield, defense) each key stat appears in is data, in the `stat_group` tables, so sections can be regrouped without a deploy. For example, to move a stat:
+**Calculated.** Per-match rows come from the clean layer. Season rows are sums of per-match rows, and career rows are sums of season rows; no level is computed independently of the one below. Additive stats (counts, minutes, goals, xG) fit this shape, and rates such as per 90 are computed from the totals when they're read. Event counts are kept per type and per value of each qualifier within it, such as passes by outcome. Named key stats, such as passes completed, are defined in code as sums of those counts. The stats job stores each match's totals, and the rollups sum them like the counts, so pages read them rather than derive them. Percentages, such as passes completed of passes, are worked out from the stored totals when they're read. Adding or changing a key stat needs a `stats_all` rebuild and, to place it in a named section, a data migration for its `stat_group_member` row. Which page sections (overview, attacking, midfield, defense) each key stat appears in is data, in the `stat_group` tables, so sections can be regrouped without a deploy. A stat can be in several, such as goals in Overview and Attacking, and xG (a team's xG against too) is placed the same way, though it comes from the stats rows rather than event counts. For example, to move a stat:
 
 ```sql
 UPDATE stat_group_member
 SET group_id = (SELECT id FROM stat_group WHERE name = 'Midfield'), position = 5
-WHERE stat_name = 'Crosses';
+WHERE stat_name = 'Crosses'
+  AND group_id = (SELECT id FROM stat_group WHERE name = 'Attacking');
 ```
 
 Stats are matched by name, so renaming or adding one in code needs a data migration for its row. A stat with no row appears under "Other".

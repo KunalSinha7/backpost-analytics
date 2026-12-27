@@ -109,7 +109,6 @@ function PlayerMatch() {
     ],
     ["Jersey", match.jersey_number],
     ["Minutes", Math.round(match.minutes_played)],
-    ["xG", match.xg.toFixed(2)],
   ]
 
   return (

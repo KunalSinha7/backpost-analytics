@@ -12,11 +12,13 @@ from app.api.exceptions.team import (
 from app.api.repositories.stat_group import StatGroupRepository
 from app.api.repositories.team import TeamRepository
 from app.api.services.event_counts import (
+    DECIMAL,
     RATED,
     Layout,
     by_type,
     in_sections,
     key_stats,
+    with_values,
 )
 from app.core.key_stats import CountRow
 from app.core.models.team import Team
@@ -72,12 +74,17 @@ def _totals(
                 name=name,
                 group=group,
                 rated=name in RATED,
-                total=total,
+                decimal=name in DECIMAL,
+                total=round(total, 2),
                 per_match=_per_match(total, played),
                 pct=pct,
             )
             for name, group, total, pct in in_sections(
-                key_stats(stored, team=True), layout
+                with_values(
+                    key_stats(stored, team=True),
+                    {"xG": row.xg_for, "xGA": row.xg_against},
+                ),
+                layout,
             )
         ],
         stats=[line(count, breakdown) for count, breakdown in by_type(counts)],
@@ -175,11 +182,17 @@ class TeamService:
                     name=name,
                     group=group,
                     rated=name in RATED,
-                    count=count,
+                    decimal=name in DECIMAL,
+                    count=round(count, 2),
                     pct=pct,
                 )
                 for name, group, count, pct in in_sections(
-                    key_stats(self.repo.match_key_stats(team_id, match_id), team=True),
+                    with_values(
+                        key_stats(
+                            self.repo.match_key_stats(team_id, match_id), team=True
+                        ),
+                        {"xG": summary.xg_for, "xGA": summary.xg_against},
+                    ),
                     StatGroupRepository(self.session).layout(),
                 )
             ],

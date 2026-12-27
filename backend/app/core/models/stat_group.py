@@ -25,12 +25,13 @@ class StatGroup(SQLModel, table=True):
 
 
 class StatGroupMember(SQLModel, table=True):
-    """One key stat's section and its column order there."""
+    """A key stat's place in one section, and its column order there. A
+    stat can be in several sections, such as goals in Overview and Attacking."""
 
     __tablename__ = "stat_group_member"
-    # A key stat's name, such as "Tackles won": one section per stat.
+    # A key stat's name, such as "Tackles won", or "xG" / "xGA".
     stat_name: str = Field(max_length=100, primary_key=True)
     group_id: uuid.UUID = Field(
-        foreign_key="stat_group.id", index=True, ondelete="CASCADE"
+        foreign_key="stat_group.id", primary_key=True, index=True, ondelete="CASCADE"
     )
     position: int

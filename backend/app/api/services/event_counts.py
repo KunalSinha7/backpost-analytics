@@ -8,15 +8,16 @@ from collections.abc import Iterable, Mapping
 
 from app.core.key_stats import KEY_STATS, CountRow
 
+# (name, total, pct): a key stat, or a value such as xG placed like one.
+Stat = tuple[str, float, float | None]
 
-def key_stats(
-    stored: Mapping[str, int], *, team: bool = False
-) -> list[tuple[str, int, float | None]]:
+
+def key_stats(stored: Mapping[str, int], *, team: bool = False) -> list[Stat]:
     """(name, total, pct) for every key stat, in KEY_STATS order, from the
     stored totals; team-only ones only for a team. A stat without a stored
     row is 0. pct is None for a stat without `of`, or when that stat is 0."""
     stats = [s for s in KEY_STATS if team or not s.team_only]
-    result = []
+    result: list[Stat] = []
     for s in stats:
         total = stored.get(s.name, 0)
         base = stored.get(s.of, 0) if s.of else 0
@@ -52,20 +53,33 @@ OTHER = "Other"
 # when that stat is 0, so pages decide on columns from this, not the values.
 RATED = frozenset(s.name for s in KEY_STATS if s.of)
 
-Layout = dict[str, tuple[str, int, int]]
+Layout = dict[str, list[tuple[str, int, int]]]
+
+
+def with_values(stats: list[Stat], values: Mapping[str, float]) -> list[Stat]:
+    """Add stats kept on the stats rows rather than counted from events, such
+    as xG, so the stat_group tables place them like key stats. Values stay
+    unrounded so rates match the stats rows' own (xg_per_90)."""
+    return [(name, v, None) for name, v in values.items()] + stats
+
+
+# Stats added by with_values: decimals, such as xG, rather than counts.
+DECIMAL = frozenset({"xG", "xGA"})
 
 
 def in_sections(
-    stats: list[tuple[str, int, float | None]], layout: Layout
-) -> list[tuple[str, str, int, float | None]]:
+    stats: list[Stat], layout: Layout
+) -> list[tuple[str, str, float, float | None]]:
     """(name, section, total, pct): key stats ordered by section, then by
-    position in it, from the stat_group tables. Unplaced stats go in OTHER,
-    last, in catalog order."""
-    last = (OTHER, 1 << 30, 0)
+    position in it, from the stat_group tables. A stat in several sections
+    comes once per section. Unplaced stats go in OTHER, last, in catalog
+    order."""
+    last = [(OTHER, 1 << 30, 0)]
     # Sections sharing a position are kept apart, in name order.
     placed = [
-        (layout.get(name, last), i, name, total, pct)
+        (where, i, name, total, pct)
         for i, (name, total, pct) in enumerate(stats)
+        for where in layout.get(name, last)
     ]
     placed.sort(key=lambda p: (p[0][1], p[0][0], p[0][2], p[1]))
     return [(name, where[0], total, pct) for where, _, name, total, pct in placed]

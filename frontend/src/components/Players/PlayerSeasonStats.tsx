@@ -18,12 +18,6 @@ import {
 
 type Row = PlayerStatsTotals & StatsRow
 
-const XG = {
-  total: "xg",
-  per_90: "xg_per_90",
-  per_match: "xg_per_match",
-} as const
-
 const overview: ExtraColumn<Row>[] = [
   { header: "Apps", value: (r) => r.appearances, totalOnly: true },
   {
@@ -31,7 +25,6 @@ const overview: ExtraColumn<Row>[] = [
     value: (r) => Math.round(r.minutes_played),
     totalOnly: true,
   },
-  { header: "xG", value: (r, mode) => r[XG[mode]].toFixed(2) },
 ]
 
 const RATES = ["per_90", "per_match"] as const
