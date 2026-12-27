@@ -8,7 +8,11 @@ import { expect, type Page, test } from "@playwright/test"
 
 type Player = { id: string; name: string; match_count: number }
 type Stats = { career: { minutes_played: number } | null }
-type PlayerMatch = { match_id: string; opponent_name: string }
+type PlayerMatch = {
+  match_id: string
+  opponent_id: string
+  opponent_name: string
+}
 
 async function api<T>(page: Page, path: string): Promise<T> {
   const token = await page.evaluate(() => localStorage.getItem("access_token"))
@@ -103,6 +107,21 @@ test("a player opens from the Players table, then one of their matches", async (
     page.getByRole("columnheader", { name: "Per 90" }).first(),
   ).toBeVisible()
 
+  // The title links the opponent; the nav goes back to the player's page.
+  const matchUrl = new RegExp(
+    `/player/${player!.id}/match/${matches[0].match_id}$`,
+  )
+  await page
+    .getByRole("heading", { level: 2 })
+    .getByRole("link", { name: matches[0].opponent_name })
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/team/${matches[0].opponent_id}$`))
+  await page.goBack()
+  await expect(page).toHaveURL(matchUrl)
+  await page.getByRole("link", { name: "All stats", exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/player/${player!.id}$`))
+  await page.goBack()
+  await expect(page).toHaveURL(matchUrl)
   await page.getByRole("link", { name: "Full match page" }).click()
   await expect(page).toHaveURL(new RegExp(`/match/${matches[0].match_id}$`))
 })
