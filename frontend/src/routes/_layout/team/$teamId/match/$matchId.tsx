@@ -37,13 +37,13 @@ function TeamMatch() {
   const match = useTeamMatch(teamId, matchId)
 
   const links = (
-    <nav className="flex gap-4 text-sm font-medium">
+    <nav aria-label="Related pages" className="flex gap-4 text-sm font-medium">
       <Link
         to="/team/$teamId"
         params={{ teamId }}
         className="underline-offset-4 hover:underline"
       >
-        ← All stats
+        <span aria-hidden="true">←</span> All stats
       </Link>
       <Link
         to="/match/$matchId"
