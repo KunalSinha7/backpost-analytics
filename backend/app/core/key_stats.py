@@ -32,6 +32,24 @@ def _is(type_name: str, qualifier: str, *values: str) -> Term:
     return Term(type_name, qualifier, values)
 
 
+def _keeper(*types: str) -> Term:
+    """Goalkeeper events of the given goalkeeper types."""
+    return _is("Goal Keeper", "goalkeeper_type", *types)
+
+
+# Goalkeeper types of an on-target shot the keeper kept out, and of one
+# scored past them.
+_SAVED = (
+    "Shot Saved",
+    "Shot Saved to Post",
+    "Penalty Saved",
+    "Penalty Saved to Post",
+    "Save",
+    "Saved to Post",
+)
+_SCORED = ("Goal Conceded", "Penalty Conceded")
+
+
 @dataclass(frozen=True)
 class KeyStat:
     """A named stat. Its page section is data: the stat_group tables."""
@@ -110,21 +128,16 @@ KEY_STATS = (
             _is("Bad Behaviour", "bad_behaviour_card", "Red Card", "Second Yellow"),
         ),
     ),
-    KeyStat(
-        "Saves",
-        (
-            _is(
-                "Goal Keeper",
-                "goalkeeper_type",
-                "Shot Saved",
-                "Shot Saved to Post",
-                "Penalty Saved",
-                "Penalty Saved to Post",
-                "Save",
-                "Saved to Post",
-            ),
-        ),
-    ),
+    # Goalkeeping. On-target shots a keeper faced: saved, or scored. StatsBomb
+    # logs no keeper event for an own goal, so own goals are in neither.
+    KeyStat("Shots on target faced", (_keeper(*_SAVED, *_SCORED),)),
+    KeyStat("Saves", (_keeper(*_SAVED),), of="Shots on target faced"),
+    KeyStat("Penalties saved", (_keeper("Penalty Saved", "Penalty Saved to Post"),)),
+    # Crosses and loose balls caught, and the keeper coming off the line.
+    KeyStat("Claims", (_keeper("Collected"),)),
+    KeyStat("Punches", (_keeper("Punch"),)),
+    KeyStat("Sweeper actions", (_keeper("Keeper Sweeper"),)),
+    KeyStat("Smothers", (_keeper("Smother"),)),
     KeyStat("Own goals", (Term("Own Goal Against"),)),
     # StatsBomb credits these to the team that benefits, with no player.
     KeyStat("Opponent own goals", (Term("Own Goal For"),), team_only=True),

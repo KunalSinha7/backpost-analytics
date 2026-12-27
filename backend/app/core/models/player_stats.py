@@ -52,6 +52,17 @@ class PlayerMatchStats(SQLModel, table=True):
     minutes_played: float
     # StatsBomb xG of the player's shots, penalty shootout kicks excluded.
     xg: float = Field(sa_column_kwargs={"server_default": "0"})
+    # The union of the player's stints at Goalkeeper, unrounded.
+    minutes_in_goal: float = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    # Goals the opponent scored while the player was in goal, own goals by the
+    # player's team included.
+    goals_conceded: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    # At least 60 minutes in goal, conceding none of them.
+    clean_sheet: bool = Field(
+        default=False, sa_column_kwargs={"server_default": "false"}
+    )
+    # StatsBomb xG of the opponent's shots while the player was in goal.
+    xg_faced: float = Field(default=0, sa_column_kwargs={"server_default": "0"})
 
 
 class PlayerMatchEventCount(SQLModel, table=True):
@@ -92,6 +103,10 @@ class PlayerCompetitionSeasonStats(SQLModel, table=True):
     appearances: int
     minutes_played: float
     xg: float = Field(sa_column_kwargs={"server_default": "0"})
+    minutes_in_goal: float = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    goals_conceded: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    clean_sheets: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    xg_faced: float = Field(default=0, sa_column_kwargs={"server_default": "0"})
 
 
 class PlayerCompetitionSeasonEventCount(SQLModel, table=True):
@@ -132,6 +147,10 @@ class PlayerCareerStats(SQLModel, table=True):
     appearances: int
     minutes_played: float
     xg: float = Field(sa_column_kwargs={"server_default": "0"})
+    minutes_in_goal: float = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    goals_conceded: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    clean_sheets: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    xg_faced: float = Field(default=0, sa_column_kwargs={"server_default": "0"})
 
 
 class PlayerCareerEventCount(SQLModel, table=True):
@@ -206,6 +225,9 @@ class PlayerStatsTotals(SQLModel):
     xg_per_90: float
     # xg ÷ appearances, 0 when appearances are 0.
     xg_per_match: float
+    # Minutes at Goalkeeper. A player with none in their career gets no
+    # Goalkeeping key stats.
+    minutes_in_goal: float
     key_stats: list[PlayerKeyStat]
     stats: list[PlayerStatTotal]
 

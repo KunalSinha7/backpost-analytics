@@ -209,18 +209,19 @@ function sectionColumns<R extends StatsRow>(
   ]
 }
 
-// Overview, attacking, midfield and defense tables: a row per season (or
-// one for a match), a column per stat.
+// A table per section (goalkeeping, overview, attacking, midfield, defense),
+// in the API's order: a row per season (or one for a match), a column per stat.
 export function StatSections<R extends StatsRow>({
   rows,
   modes,
-  overview,
+  extras = {},
 }: {
   rows: R[]
   // The first is the default; a lone mode shows no switch.
   modes: Mode[]
-  // Columns before the first section's key stats, such as minutes.
-  overview: ExtraColumn<R>[]
+  // Columns before a section's key stats, by section name, such as minutes
+  // in Overview.
+  extras?: Partial<Record<string, ExtraColumn<R>[]>>
 }) {
   const [mode, setMode] = useState<Mode>(modes[0])
   // The sections, in the order the API lists their stats.
@@ -238,11 +239,11 @@ export function StatSections<R extends StatsRow>({
           </TabsList>
         </Tabs>
       )}
-      {sections.map((group, i) => (
+      {sections.map((group) => (
         <section key={group} className="flex flex-col gap-2">
           <h3 className="font-semibold text-sm">{group}</h3>
           <DataTable
-            columns={sectionColumns(rows, group, mode, i === 0 ? overview : [])}
+            columns={sectionColumns(rows, group, mode, extras[group] ?? [])}
             data={rows}
             pageSize={rows.length}
             enableSorting={false}

@@ -468,3 +468,23 @@ def test_one_team(
         f"{settings.API_V1_STR}/soccer/teams/{uuid.uuid4()}", headers=headers
     )
     assert response.status_code == 404
+
+
+def test_a_teams_goalkeeping_section_comes_last(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    """Every team gets the Goalkeeping section, after its own play. Its xG
+    faced is the xG against, and its goals conceded the goals against."""
+    home_id = seeded["teams"][HOME]
+    career = _get(client, headers, f"/{home_id}/stats")["career"]
+    groups = [s["group"] for s in career["key_stats"]]
+    assert groups[-1] == "Goalkeeping"
+    assert groups.index("Goalkeeping") > groups.index("Defense")
+    keeping = {
+        s["name"]: s["total"]
+        for s in career["key_stats"]
+        if s["group"] == "Goalkeeping"
+    }
+    assert keeping["xG faced"] == career["xg_against"]
+    assert keeping["Goals conceded"] == career["goals_against"]
+    assert keeping["Clean sheets"] == career["clean_sheets"]

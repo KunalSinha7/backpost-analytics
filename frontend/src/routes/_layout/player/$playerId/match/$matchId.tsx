@@ -185,7 +185,6 @@ function PlayerMatch() {
           { id: "match", label: "This match", key_stats: match.key_stats },
         ]}
         modes={["total", "per_90"]}
-        overview={[]}
       />
 
       <section className="flex flex-col gap-3">

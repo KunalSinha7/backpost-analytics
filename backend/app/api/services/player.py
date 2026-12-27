@@ -14,18 +14,24 @@ from app.api.repositories.player import PlayerRepository
 from app.api.repositories.stat_group import StatGroupRepository
 from app.api.services.event_counts import (
     DECIMAL,
+    GOALKEEPING,
     RATED,
     Layout,
+    Placed,
     by_type,
+    goalkeeping,
     in_sections,
     key_stats,
     with_values,
+    without_section,
 )
 from app.api.sorting import PlayerSort, SortOrder
 from app.core.key_stats import CountRow
 from app.core.models.event import EventPublic
 from app.core.models.player import Player, PlayerPublic
 from app.core.models.player_stats import (
+    PlayerCareerStats,
+    PlayerCompetitionSeasonStats,
     PlayerCompetitionSeasonStatsPublic,
     PlayerKeyStat,
     PlayerMatchesPublic,
@@ -42,14 +48,38 @@ def _per_90(value: float, minutes: float) -> float:
     return round(value * 90.0 / minutes, 2) if minutes > 0 else 0.0
 
 
-def _totals(
-    appearances: int,
-    minutes: float,
+def _placed(
+    stored: Mapping[str, int],
+    layout: Layout,
+    *,
+    keeper: bool,
     xg: float,
+    clean_sheets: float,
+    goals_conceded: float,
+    xg_faced: float,
+) -> Placed:
+    """The key stats with xG and the Goalkeeping values, in their sections.
+    Only a player who has kept goal gets the Goalkeeping section."""
+    values = {"xG": xg} | goalkeeping(
+        stored,
+        clean_sheets=clean_sheets,
+        goals_conceded=goals_conceded,
+        xg_faced=xg_faced,
+    )
+    placed = in_sections(with_values(key_stats(stored), values), layout)
+    return placed if keeper else without_section(placed, GOALKEEPING)
+
+
+def _totals(
+    row: PlayerCompetitionSeasonStats | PlayerCareerStats,
     counts: list[CountRow],
     stored: Mapping[str, int],
     layout: Layout,
+    *,
+    keeper: bool,
 ) -> PlayerStatsTotals:
+    appearances, minutes, xg = row.appearances, row.minutes_played, row.xg
+
     def per_match(total: float) -> float:
         return round(total / appearances, 2) if appearances else 0.0
 
@@ -71,6 +101,7 @@ def _totals(
         xg=round(xg, 2),
         xg_per_90=_per_90(xg, minutes),
         xg_per_match=per_match(xg),
+        minutes_in_goal=round(row.minutes_in_goal, 2),
         key_stats=[
             PlayerKeyStat(
                 name=name,
@@ -82,8 +113,14 @@ def _totals(
                 per_match=per_match(total),
                 pct=pct,
             )
-            for name, group, total, pct in in_sections(
-                with_values(key_stats(stored), {"xG": xg}), layout
+            for name, group, total, pct in _placed(
+                stored,
+                layout,
+                keeper=keeper,
+                xg=xg,
+                clean_sheets=row.clean_sheets,
+                goals_conceded=row.goals_conceded,
+                xg_faced=row.xg_faced,
             )
         ],
         stats=[line(row, breakdown) for row, breakdown in by_type(counts)],
@@ -138,6 +175,8 @@ class PlayerService:
         stored = self.repo.season_key_stats(player_id)
         career = self.repo.career_stats(player_id)
         layout = StatGroupRepository(self.session).layout()
+        # Kept goal in any match: every row gets the Goalkeeping section.
+        keeper = career is not None and career.minutes_in_goal > 0
         return PlayerStatsPublic(
             player_id=player.id,
             player_name=player.name,
@@ -147,24 +186,22 @@ class PlayerService:
                     competition_name=competition,
                     season_name=season,
                     **_totals(
-                        row.appearances,
-                        row.minutes_played,
-                        row.xg,
+                        row,
                         counts.get(row.competition_season_id, []),
                         stored.get(row.competition_season_id, {}),
                         layout,
+                        keeper=keeper,
                     ).model_dump(),
                 )
                 for row, competition, season in self.repo.season_stats(player_id)
             ],
             career=(
                 _totals(
-                    career.appearances,
-                    career.minutes_played,
-                    career.xg,
+                    career,
                     self.repo.career_counts(player_id),
                     self.repo.career_key_stats(player_id),
                     layout,
+                    keeper=keeper,
                 )
                 if career
                 else None
@@ -222,12 +259,15 @@ class PlayerService:
                     per_90=_per_90(count, stats.minutes_played),
                     pct=pct,
                 )
-                for name, group, count, pct in in_sections(
-                    with_values(
-                        key_stats(self.repo.match_key_stats(player_id, match_id)),
-                        {"xG": stats.xg},
-                    ),
+                # The Goalkeeping section only if they kept goal in this match.
+                for name, group, count, pct in _placed(
+                    self.repo.match_key_stats(player_id, match_id),
                     StatGroupRepository(self.session).layout(),
+                    keeper=stats.minutes_in_goal > 0,
+                    xg=stats.xg,
+                    clean_sheets=int(stats.clean_sheet),
+                    goals_conceded=stats.goals_conceded,
+                    xg_faced=stats.xg_faced,
                 )
             ],
             stats=[

@@ -468,6 +468,10 @@ export type PlayerCompetitionSeasonStatsPublic = {
      */
     xg_per_match: number;
     /**
+     * Minutes In Goal
+     */
+    minutes_in_goal: number;
+    /**
      * Key Stats
      */
     key_stats: Array<PlayerKeyStat>;
@@ -890,6 +894,10 @@ export type PlayerStatsTotals = {
      */
     xg_per_match: number;
     /**
+     * Minutes In Goal
+     */
+    minutes_in_goal: number;
+    /**
      * Key Stats
      */
     key_stats: Array<PlayerKeyStat>;
@@ -1296,6 +1304,10 @@ export type TeamCompetitionSeasonStatsPublic = {
      */
     xg_against: number;
     /**
+     * Clean Sheets
+     */
+    clean_sheets?: number;
+    /**
      * Goals For Per Match
      */
     goals_for_per_match: number;
@@ -1697,6 +1709,10 @@ export type TeamStatsTotals = {
      * Xg Against
      */
     xg_against: number;
+    /**
+     * Clean Sheets
+     */
+    clean_sheets?: number;
     /**
      * Goals For Per Match
      */

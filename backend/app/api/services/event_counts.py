@@ -64,12 +64,44 @@ def with_values(stats: list[Stat], values: Mapping[str, float]) -> list[Stat]:
 
 
 # Stats added by with_values: decimals, such as xG, rather than counts.
-DECIMAL = frozenset({"xG", "xGA"})
+DECIMAL = frozenset({"xG", "xGA", "xG faced", "Goals prevented"})
+
+GOALKEEPING = "Goalkeeping"
 
 
-def in_sections(
-    stats: list[Stat], layout: Layout
-) -> list[tuple[str, str, float, float | None]]:
+def goalkeeping(
+    stored: Mapping[str, int],
+    *,
+    clean_sheets: float,
+    goals_conceded: float,
+    xg_faced: float,
+) -> dict[str, float]:
+    """The Goalkeeping values kept on the stats rows, for with_values, and
+    goals prevented: xG faced less the goals scored past the keeper. Those
+    come from keeper events, so own goals, which have no xG, are left out."""
+    scored = stored.get("Shots on target faced", 0) - stored.get("Saves", 0)
+    return {
+        "Clean sheets": clean_sheets,
+        "Goals conceded": goals_conceded,
+        "xG faced": xg_faced,
+        "Goals prevented": xg_faced - scored,
+    }
+
+
+Placed = list[tuple[str, str, float, float | None]]
+
+
+def without_section(placed: Placed, section: str) -> Placed:
+    """in_sections' entries, less one section's."""
+    return [p for p in placed if p[1] != section]
+
+
+def section_last(placed: Placed, section: str) -> Placed:
+    """in_sections' entries with one section's moved after the rest."""
+    return sorted(placed, key=lambda p: p[1] == section)
+
+
+def in_sections(stats: list[Stat], layout: Layout) -> Placed:
     """(name, section, total, pct): key stats ordered by section, then by
     position in it, from the stat_group tables. A stat in several sections
     comes once per section. Unplaced stats go in OTHER, last, in catalog

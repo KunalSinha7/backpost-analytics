@@ -89,7 +89,7 @@ export function TeamSeasonStats({
       <StatSections
         rows={rows}
         modes={["total", "per_match"]}
-        overview={overview}
+        extras={{ Overview: overview }}
       />
     )
   return (
