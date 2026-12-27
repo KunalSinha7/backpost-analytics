@@ -103,6 +103,10 @@ test("a player opens from the Players table, then one of their matches", async (
     page.getByRole("columnheader", { name: "Per 90" }).first(),
   ).toBeVisible()
 
+  // Back to the player's own page, then on to the whole match.
+  await page.getByRole("link", { name: "← All stats" }).click()
+  await expect(page).toHaveURL(new RegExp(`/player/${player!.id}$`))
+  await page.goBack()
   await page.getByRole("link", { name: "Full match page" }).click()
   await expect(page).toHaveURL(new RegExp(`/match/${matches[0].match_id}$`))
 })

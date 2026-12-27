@@ -36,14 +36,23 @@ function TeamMatch() {
   const { teamId, matchId } = Route.useParams()
   const match = useTeamMatch(teamId, matchId)
 
-  const fullMatch = (
-    <Link
-      to="/match/$matchId"
-      params={{ matchId }}
-      className="text-sm font-medium underline-offset-4 hover:underline"
-    >
-      Full match page
-    </Link>
+  const links = (
+    <nav className="flex gap-4 text-sm font-medium">
+      <Link
+        to="/team/$teamId"
+        params={{ teamId }}
+        className="underline-offset-4 hover:underline"
+      >
+        ← All stats
+      </Link>
+      <Link
+        to="/match/$matchId"
+        params={{ matchId }}
+        className="underline-offset-4 hover:underline"
+      >
+        Full match page
+      </Link>
+    </nav>
   )
 
   if (match == null)
@@ -52,7 +61,7 @@ function TeamMatch() {
         <p className="text-sm text-muted-foreground">
           Stats for this match haven't been built yet.
         </p>
-        {fullMatch}
+        {links}
       </div>
     )
 
@@ -81,7 +90,7 @@ function TeamMatch() {
             · {match.is_home ? "Home" : "Away"}
           </p>
         </div>
-        {fullMatch}
+        {links}
       </div>
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">

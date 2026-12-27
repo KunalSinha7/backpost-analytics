@@ -81,6 +81,10 @@ test("a team page shows its stats, then one of its matches", async ({
     page.getByRole("heading", { name: "Events by type" }),
   ).toBeVisible()
 
+  await page.getByRole("link", { name: "← All stats" }).click()
+  await expect(page).toHaveURL(new RegExp(`/team/${team!.team_id}$`))
+  await page.goBack()
+
   // The opponent's name links to its own page.
   await page
     .getByRole("heading", { level: 2 })
