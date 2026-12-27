@@ -18,7 +18,8 @@ import {
 
 type Row = PlayerStatsTotals & StatsRow
 
-// The API sends Goalkeeping only for a player who has kept goal.
+// By section name (stat_group): renaming a section by hand drops its extra
+// columns. The API sends Goalkeeping only for a player who has kept goal.
 const extras: Record<string, ExtraColumn<Row>[]> = {
   Goalkeeping: [
     {

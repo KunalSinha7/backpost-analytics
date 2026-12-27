@@ -63,6 +63,10 @@ class PlayerMatchStats(SQLModel, table=True):
     )
     # StatsBomb xG of the opponent's shots while the player was in goal.
     xg_faced: float = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    # Of those, the shots on target: saved or scored.
+    xg_faced_on_target: float = Field(
+        default=0, sa_column_kwargs={"server_default": "0"}
+    )
 
 
 class PlayerMatchEventCount(SQLModel, table=True):
@@ -107,6 +111,9 @@ class PlayerCompetitionSeasonStats(SQLModel, table=True):
     goals_conceded: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
     clean_sheets: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
     xg_faced: float = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    xg_faced_on_target: float = Field(
+        default=0, sa_column_kwargs={"server_default": "0"}
+    )
 
 
 class PlayerCompetitionSeasonEventCount(SQLModel, table=True):
@@ -151,6 +158,9 @@ class PlayerCareerStats(SQLModel, table=True):
     goals_conceded: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
     clean_sheets: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
     xg_faced: float = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    xg_faced_on_target: float = Field(
+        default=0, sa_column_kwargs={"server_default": "0"}
+    )
 
 
 class PlayerCareerEventCount(SQLModel, table=True):
@@ -314,6 +324,8 @@ class PlayerMatchPublic(PlayerMatchSummary):
     """Everything one player did in one match."""
 
     player_id: uuid.UUID
+    # Minutes at Goalkeeper; with none, no Goalkeeping key stats.
+    minutes_in_goal: float
     player_name: str
     jersey_number: int
     appeared: bool

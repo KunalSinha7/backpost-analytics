@@ -730,6 +730,9 @@ def test_a_keeper_gets_a_goalkeeping_section_first(
     prevented are xG faced less the goals scored past the keeper."""
     keeper, outfield = (92060, "Keeper"), (92061, "Outfield")
     goal = {"outcome": {"id": 97, "name": "Goal"}}
+    saved = {"outcome": {"id": 100, "name": "Saved"}}
+    # Wide: in xG faced, not in goals prevented.
+    wide = {"outcome": {"id": 98, "name": "Off T"}}
     with procrastinate_app.open():
         match_id = store_and_transform(
             db,
@@ -744,14 +747,15 @@ def test_a_keeper_gets_a_goalkeeping_section_first(
                 away_score=1,
             ),
             events=events_payload(
-                _away_shot(1, 0.3),
+                _away_shot(1, 0.3, **saved),
                 _keeper_event(2, keeper, "Shot Saved"),
-                _away_shot(3, 0.4),
+                _away_shot(3, 0.4, **saved),
                 _keeper_event(4, keeper, "Shot Saved"),
                 _away_shot(5, 0.5, **goal),
                 _keeper_event(6, keeper, "Goal Conceded"),
-                event_payload(7, type_name="Pass", team=HOME, player=outfield),
-                event_payload(8, type_name="Half End", team=HOME, minute=90),
+                _away_shot(7, 0.1, **wide),
+                event_payload(8, type_name="Pass", team=HOME, player=outfield),
+                event_payload(9, type_name="Half End", team=HOME, minute=90),
             ),
             lineups=lineups_payload(
                 (
@@ -776,8 +780,8 @@ def test_a_keeper_gets_a_goalkeeping_section_first(
     expected = {
         "Clean sheets": (0, None),
         "Goals conceded": (1, None),
-        "xG faced": (1.2, None),
-        # 1.2 xG faced, 1 scored past the keeper.
+        "xG faced": (1.3, None),
+        # 1.2 xG on target, 1 scored past the keeper.
         "Goals prevented": (0.2, None),
         "Shots on target faced": (3, None),
         "Saves": (2, 66.7),
@@ -791,8 +795,11 @@ def test_a_keeper_gets_a_goalkeeping_section_first(
     assert "Saves" not in {
         s["name"] for s in career["key_stats"] if s["group"] == "Defense"
     }
+    # Rates per 90 minutes in goal, here all 90.
+    assert keeping["Saves"]["per_90"] == 2.0
     match = _get(client, headers, f"/{keeper_id}/matches/{match_id}")
     assert match["key_stats"][0]["group"] == "Goalkeeping"
+    assert match["minutes_in_goal"] == 90.0
 
     outfield_career = _get(client, headers, f"/{outfield_id}/stats")["career"]
     assert outfield_career["minutes_in_goal"] == 0

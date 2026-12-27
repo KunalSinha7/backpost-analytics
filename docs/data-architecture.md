@@ -76,10 +76,12 @@ Stats are matched by name, so renaming or adding one in code needs a data migrat
 
 Goalkeeping stats come from both sources:
 - **Event counts.** Saves, shots on target faced, and claims and punches are key stats like any other. Save % is saves as a share of shots on target faced.
-- **Stats rows.** The stats job times opponent shots and goals against the player's Goalkeeper stints. That gives minutes in goal, goals conceded (own goals by the keeper's team included), xG faced and clean sheets. A clean sheet means at least 60 minutes in goal without conceding, the Premier League's rule.
-- **Combined.** Goals prevented is xG faced less the goals scored past the keeper. Those goals come from the keeper's own events, so own goals, which have no xG, are left out of both.
+- **Stats rows.** The stats job matches opponent shots and goals to the player's Goalkeeper stints by period and clock. The clock restarts each period, so first-half stoppage time shares minutes with the start of the second half. A stint's end is exclusive, so a goal at the second of a keeper change counts for the one coming on. That gives minutes in goal, goals conceded (own goals by the keeper's team included), xG faced (every shot) and clean sheets. A clean sheet means at least 60 minutes in goal without conceding, the Premier League's rule.
+- **Combined.** Goals prevented is the xG of the on-target shots faced (saved or scored) less the goals scored past the keeper, so blocked and wide shots prevent nothing. Those goals come from the keeper's own events, so own goals, which have no xG, are left out of both. It uses pre-shot xG, as the open data has no post-shot xG, so it's a rough measure.
 
-The Goalkeeping section is shown only to a player with minutes in goal in their career, or, on a match page, in that match. It comes first, as the section order puts it. A team page shows it after the other sections; there, goals conceded and xG faced are the goals and xG against, and a clean sheet is a match the opponent didn't score in.
+A keeper stat's per-90 rate is per 90 minutes in goal.
+
+The Goalkeeping section, and keeper stats in any section, are shown only to a player with minutes in goal in their career, or, on a match page, in that match. It comes first, as the section order puts it. A team page shows it after the other sections, though before Other; there, goals conceded and xG faced are the goals and xG against, and a clean sheet is a match the opponent didn't score in.
 
 ## Change propagation
 

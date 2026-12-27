@@ -231,4 +231,5 @@ def _summary(row: Any) -> TeamMatchSummary:
         result=stats.result,
         xg_for=round(stats.xg_for, 2),
         xg_against=round(stats.xg_against, 2),
+        xg_against_on_target=round(stats.xg_against_on_target, 2),
     )

@@ -51,6 +51,10 @@ class TeamMatchStats(SQLModel, table=True):
     clean_sheet: bool = Field(
         default=False, sa_column_kwargs={"server_default": "false"}
     )
+    # The opponent's xG on target (saved or scored), for goals prevented.
+    xg_against_on_target: float = Field(
+        default=0, sa_column_kwargs={"server_default": "0"}
+    )
 
 
 class TeamMatchEventCount(SQLModel, table=True):
@@ -93,6 +97,9 @@ class TeamTotalsBase(SQLModel):
     xg_for: float = Field(sa_column_kwargs={"server_default": "0"})
     xg_against: float = Field(sa_column_kwargs={"server_default": "0"})
     clean_sheets: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    xg_against_on_target: float = Field(
+        default=0, sa_column_kwargs={"server_default": "0"}
+    )
 
 
 class TeamCompetitionSeasonStats(TeamTotalsBase, table=True):
@@ -267,6 +274,8 @@ class TeamMatchSummary(SQLModel):
     result: str | None
     xg_for: float
     xg_against: float
+    # Of the opponent's shots on target: saved or scored.
+    xg_against_on_target: float
 
 
 class TeamMatchesPublic(SQLModel):

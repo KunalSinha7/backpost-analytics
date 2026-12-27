@@ -994,6 +994,10 @@
             "title": "Match Id",
             "type": "string"
           },
+          "minutes_in_goal": {
+            "title": "Minutes In Goal",
+            "type": "number"
+          },
           "minutes_played": {
             "title": "Minutes Played",
             "type": "number"
@@ -1091,6 +1095,7 @@
           "minutes_played",
           "xg",
           "player_id",
+          "minutes_in_goal",
           "player_name",
           "jersey_number",
           "appeared",
@@ -2255,6 +2260,11 @@
             "title": "Xg Against",
             "type": "number"
           },
+          "xg_against_on_target": {
+            "default": 0,
+            "title": "Xg Against On Target",
+            "type": "number"
+          },
           "xg_against_per_match": {
             "title": "Xg Against Per Match",
             "type": "number"
@@ -2484,6 +2494,10 @@
             "title": "Xg Against",
             "type": "number"
           },
+          "xg_against_on_target": {
+            "title": "Xg Against On Target",
+            "type": "number"
+          },
           "xg_for": {
             "title": "Xg For",
             "type": "number"
@@ -2505,6 +2519,7 @@
           "result",
           "xg_for",
           "xg_against",
+          "xg_against_on_target",
           "key_stats",
           "stats"
         ],
@@ -2595,6 +2610,10 @@
             "title": "Xg Against",
             "type": "number"
           },
+          "xg_against_on_target": {
+            "title": "Xg Against On Target",
+            "type": "number"
+          },
           "xg_for": {
             "title": "Xg For",
             "type": "number"
@@ -2615,7 +2634,8 @@
           "goals_against",
           "result",
           "xg_for",
-          "xg_against"
+          "xg_against",
+          "xg_against_on_target"
         ],
         "title": "TeamMatchSummary",
         "type": "object"
@@ -2857,6 +2877,11 @@
           },
           "xg_against": {
             "title": "Xg Against",
+            "type": "number"
+          },
+          "xg_against_on_target": {
+            "default": 0,
+            "title": "Xg Against On Target",
             "type": "number"
           },
           "xg_against_per_match": {

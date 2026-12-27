@@ -118,6 +118,15 @@ function PlayerMatch() {
     ],
     ["Jersey", match.jersey_number],
     ["Minutes", Math.round(match.minutes_played)],
+    // Kept goal: the Goalkeeping section's minutes.
+    ...(match.minutes_in_goal > 0
+      ? [
+          ["Minutes in goal", Math.round(match.minutes_in_goal)] as [
+            string,
+            number,
+          ],
+        ]
+      : []),
   ]
 
   return (

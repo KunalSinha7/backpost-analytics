@@ -1097,7 +1097,8 @@ def _keeping(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, tuple]:
     rows = db.execute(
         text(
             "SELECT player_id, minutes_in_goal, goals_conceded, clean_sheet,"
-            " xg_faced FROM player_match_stats WHERE match_id = :m"
+            " xg_faced, xg_faced_on_target FROM player_match_stats"
+            " WHERE match_id = :m"
         ),
         {"m": match_id},
     ).all()
@@ -1131,17 +1132,23 @@ def test_goalkeeping_is_timed_inside_the_stints_in_goal(db: Session) -> None:
                 ],
             ),
             lineup_player(
-                *sub_keeper, positions=[stint(GOALKEEPER, start="70:00", **SUB_ON)]
+                *sub_keeper,
+                positions=[stint(GOALKEEPER, start="70:00", from_period=2, **SUB_ON)],
             ),
             lineup_player(*striker),
         ],
         [
             _goal(None, 0.3, team=away, minute=10),
             _shot(striker, 0.5, minute=30),
-            _shot(None, 0.2, team=away, minute=50),
-            {"type_name": "Own Goal Against", "player": striker, "minute": 60},
-            {"type_name": "Own Goal For", "team": away, "minute": 60},
-            _shot(None, 0.4, team=away, minute=80),
+            _shot(None, 0.2, team=away, minute=50, period=2),
+            {
+                "type_name": "Own Goal Against",
+                "player": striker,
+                "minute": 60,
+                "period": 2,
+            },
+            {"type_name": "Own Goal For", "team": away, "minute": 60, "period": 2},
+            _shot(None, 0.4, team=away, minute=80, period=2),
         ],
         competition_id=94170,
         home=home,
@@ -1152,9 +1159,10 @@ def test_goalkeeping_is_timed_inside_the_stints_in_goal(db: Session) -> None:
     run_stats_jobs(db)
 
     assert _keeping(db, match_id) == {
-        _player_id(db, keeper): (70.0, 2, False, pytest.approx(0.5)),
-        _player_id(db, sub_keeper): (22.5, 0, False, pytest.approx(0.4)),
-        _player_id(db, striker): (0.0, 0, False, 0.0),
+        # Only the goal was on target.
+        _player_id(db, keeper): (70.0, 2, False, pytest.approx(0.5), 0.3),
+        _player_id(db, sub_keeper): (22.5, 0, False, pytest.approx(0.4), 0.0),
+        _player_id(db, striker): (0.0, 0, False, 0.0, 0.0),
     }
     # A team's clean sheet is the match score's: home scored none.
     assert _clean_sheets(db, match_id) == {
@@ -1183,11 +1191,70 @@ def test_a_clean_sheet_is_60_minutes_in_goal_conceding_none(db: Session) -> None
     run_stats_jobs(db)
 
     assert _keeping(db, match_id) == {
-        _player_id(db, keeper): (92.5, 0, True, pytest.approx(0.2)),
+        _player_id(db, keeper): (92.5, 0, True, pytest.approx(0.2), 0.0),
     }
     assert _clean_sheets(db, match_id) == {
         _team_id(db, home): True,
         _team_id(db, away): False,
+    }
+    _assert_sums(db)
+
+
+def test_goals_go_to_the_keeper_in_goal_by_period_and_clock(db: Session) -> None:
+    """The clock restarts each period, so a goal in first-half stoppage time
+    (46:30, period 1) is the first keeper's though the second came on at
+    45:00 of period 2. A goal at the second of the change is the incoming
+    keeper's alone. Shootout kicks (period 5) are faced by no one."""
+    home, away = _team(174), _team(175)
+    first, second = _player(174), _player(175)
+    saved = {"outcome": {"id": 100, "name": "Saved"}}
+    match_id = _store_match(
+        db,
+        94172,
+        [
+            lineup_player(
+                *first,
+                positions=[
+                    stint(GOALKEEPER, end="45:00", end_reason="Substitution - Off")
+                ],
+            ),
+            lineup_player(
+                *second,
+                positions=[stint(GOALKEEPER, start="45:00", from_period=2, **SUB_ON)],
+            ),
+        ],
+        [
+            _goal(None, 0.2, team=away, minute=46, second=30),
+            _goal(None, 0.3, team=away, minute=45, period=2),
+            _shot(
+                None,
+                0.1,
+                team=away,
+                minute=60,
+                period=2,
+                shot={"statsbomb_xg": 0.1, **saved},
+            ),
+            _goal(None, 0.76, team=away, minute=121, period=5),
+            {"type_name": "Half End", "minute": 92, "second": 30, "period": 2},
+        ],
+        final=False,
+        competition_id=94172,
+        home=home,
+        away=away,
+        home_score=0,
+        away_score=2,
+    )
+    run_stats_jobs(db)
+
+    assert _keeping(db, match_id) == {
+        _player_id(db, first): (45.0, 1, False, pytest.approx(0.2), pytest.approx(0.2)),
+        _player_id(db, second): (
+            47.5,
+            1,
+            False,
+            pytest.approx(0.4),
+            pytest.approx(0.4),
+        ),
     }
     _assert_sums(db)
 

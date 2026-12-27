@@ -6,6 +6,7 @@ from sqlmodel import Session, select
 
 from app.api.services.event_counts import (
     GOALKEEPING,
+    KEEPER_STATS,
     KEY_STATS,
     OTHER,
     RATED,
@@ -15,7 +16,7 @@ from app.api.services.event_counts import (
     key_stats,
     section_last,
     with_values,
-    without_section,
+    without_keeping,
 )
 from app.core.key_stats import totals
 from app.core.models.stat_group import StatGroupMember
@@ -175,23 +176,44 @@ def test_every_key_stat_is_placed_in_a_section(db: Session) -> None:
 def test_goalkeeping_values_and_goals_prevented() -> None:
     # 5 on-target shots faced, 3 saved: 2 scored past the keeper.
     stored = {"Shots on target faced": 5, "Saves": 3}
-    assert goalkeeping(stored, clean_sheets=1, goals_conceded=3, xg_faced=2.5) == {
+    assert goalkeeping(
+        stored,
+        clean_sheets=1,
+        goals_conceded=3,
+        xg_faced=4.0,
+        xg_faced_on_target=2.5,
+    ) == {
         "Clean sheets": 1,
         # Conceded counts an own goal; goals prevented doesn't, as it has no xG.
         "Goals conceded": 3,
-        "xG faced": 2.5,
+        "xG faced": 4.0,
+        # On target only: blocked and wide shots prevent nothing.
         "Goals prevented": 0.5,
     }
 
 
-def test_goalkeeping_section_can_be_dropped_or_moved_last() -> None:
+def test_keeper_stats_are_the_goalkeeping_values_and_keeper_events() -> None:
+    assert {"Clean sheets", "Goals prevented", "Saves", "Claims"} <= KEEPER_STATS
+    assert not {"Goals", "Passes", "Tackles"} & KEEPER_STATS
+
+
+def test_an_outfield_player_loses_keeper_stats_in_any_section() -> None:
     placed = [
         ("Saves", GOALKEEPING, 3, None),
         ("Goals", "Overview", 2, None),
-        ("Tackles", "Defense", 1, None),
+        # Moved by hand out of Goalkeeping: still a keeper stat.
+        ("Clean sheets", OTHER, 0, None),
     ]
-    assert without_section(placed, GOALKEEPING) == placed[1:]
-    assert section_last(placed, GOALKEEPING) == placed[1:] + placed[:1]
+    assert without_keeping(placed) == [("Goals", "Overview", 2, None)]
+
+
+def test_a_section_moved_last_stays_before_other() -> None:
+    placed = [
+        ("Saves", GOALKEEPING, 3, None),
+        ("Goals", "Overview", 2, None),
+        ("Mystery", OTHER, 1, None),
+    ]
+    assert section_last(placed, GOALKEEPING) == [placed[1], placed[0], placed[2]]
 
 
 def test_sections_sharing_a_position_stay_apart() -> None:

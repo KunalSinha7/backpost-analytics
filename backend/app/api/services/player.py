@@ -14,7 +14,7 @@ from app.api.repositories.player import PlayerRepository
 from app.api.repositories.stat_group import StatGroupRepository
 from app.api.services.event_counts import (
     DECIMAL,
-    GOALKEEPING,
+    KEEPER_STATS,
     RATED,
     Layout,
     Placed,
@@ -23,7 +23,7 @@ from app.api.services.event_counts import (
     in_sections,
     key_stats,
     with_values,
-    without_section,
+    without_keeping,
 )
 from app.api.sorting import PlayerSort, SortOrder
 from app.core.key_stats import CountRow
@@ -57,17 +57,20 @@ def _placed(
     clean_sheets: float,
     goals_conceded: float,
     xg_faced: float,
+    xg_faced_on_target: float,
 ) -> Placed:
     """The key stats with xG and the Goalkeeping values, in their sections.
-    Only a player who has kept goal gets the Goalkeeping section."""
+    Only a player who has kept goal gets the Goalkeeping section, or the
+    keeper stats."""
     values = {"xG": xg} | goalkeeping(
         stored,
         clean_sheets=clean_sheets,
         goals_conceded=goals_conceded,
         xg_faced=xg_faced,
+        xg_faced_on_target=xg_faced_on_target,
     )
     placed = in_sections(with_values(key_stats(stored), values), layout)
-    return placed if keeper else without_section(placed, GOALKEEPING)
+    return placed if keeper else without_keeping(placed)
 
 
 def _totals(
@@ -109,7 +112,10 @@ def _totals(
                 rated=name in RATED,
                 decimal=name in DECIMAL,
                 total=round(total, 2),
-                per_90=_per_90(total, minutes),
+                # A keeper stat per 90 minutes in goal.
+                per_90=_per_90(
+                    total, row.minutes_in_goal if name in KEEPER_STATS else minutes
+                ),
                 per_match=per_match(total),
                 pct=pct,
             )
@@ -121,6 +127,7 @@ def _totals(
                 clean_sheets=row.clean_sheets,
                 goals_conceded=row.goals_conceded,
                 xg_faced=row.xg_faced,
+                xg_faced_on_target=row.xg_faced_on_target,
             )
         ],
         stats=[line(row, breakdown) for row, breakdown in by_type(counts)],
@@ -247,6 +254,7 @@ class PlayerService:
             player_name=player.name,
             jersey_number=stats.jersey_number,
             appeared=stats.appeared,
+            minutes_in_goal=round(stats.minutes_in_goal, 2),
             stints=self.repo.stints(lineup.id),
             events=[EventPublic.from_row(event, names) for event in events],
             key_stats=[
@@ -256,7 +264,12 @@ class PlayerService:
                     rated=name in RATED,
                     decimal=name in DECIMAL,
                     count=round(count, 2),
-                    per_90=_per_90(count, stats.minutes_played),
+                    per_90=_per_90(
+                        count,
+                        stats.minutes_in_goal
+                        if name in KEEPER_STATS
+                        else stats.minutes_played,
+                    ),
                     pct=pct,
                 )
                 # The Goalkeeping section only if they kept goal in this match.
@@ -268,6 +281,7 @@ class PlayerService:
                     clean_sheets=int(stats.clean_sheet),
                     goals_conceded=stats.goals_conceded,
                     xg_faced=stats.xg_faced,
+                    xg_faced_on_target=stats.xg_faced_on_target,
                 )
             ],
             stats=[
