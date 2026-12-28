@@ -71,4 +71,10 @@ METRICS: tuple[MetricDef, ...] = (
     MetricDef("Counterpress regains", decimal=False),
     MetricDef("High turnovers", decimal=False),
     MetricDef("High turnovers to shot", decimal=False),
+    MetricDef("GK launches", decimal=False),
+    MetricDef("GK launches completed", of="GK launches", decimal=False),
+    MetricDef("Team goals on pitch", decimal=False, player_only=True),
+    MetricDef("Opp goals on pitch", decimal=False, player_only=True),
+    MetricDef("Team xG on pitch", decimal=True, player_only=True),
+    MetricDef("Opp xG on pitch", decimal=True, player_only=True),
 )

@@ -112,6 +112,11 @@ DECIMAL = frozenset(
         "PAdj tackles",
         "PAdj interceptions",
         "PAdj pressures",
+        "Crosses stopped %",
+        "GK launch %",
+        "Avg sweeper distance",
+        "Avg shot congestion",
+        "On-pitch xG diff",
     }
 ) | frozenset(m.name for m in METRICS if m.decimal)
 
@@ -127,6 +132,10 @@ RATIO_STATS = frozenset(
         "Challenge win %",
         "Avg def action height",
         "PPDA",
+        "Crosses stopped %",
+        "GK launch %",
+        "Avg sweeper distance",
+        "Avg shot congestion",
     }
 )
 
@@ -193,6 +202,24 @@ def defending(
     return result
 
 
+def context_stats(
+    stored_metrics: Mapping[str, float], *, team: bool = False
+) -> dict[str, float]:
+    cong_sum = stored_metrics.get("_shot_congestion_sum", 0.0)
+    cong_count = stored_metrics.get("_shot_congestion_count", 0.0)
+    values: dict[str, float] = {
+        "Avg shot congestion": cong_sum / cong_count if cong_count else 0.0,
+    }
+    if not team:
+        team_goals = stored_metrics.get("Team goals on pitch", 0.0)
+        opp_goals = stored_metrics.get("Opp goals on pitch", 0.0)
+        team_xg = stored_metrics.get("Team xG on pitch", 0.0)
+        opp_xg = stored_metrics.get("Opp xG on pitch", 0.0)
+        values["On-pitch GD"] = team_goals - opp_goals
+        values["On-pitch xG diff"] = team_xg - opp_xg
+    return values
+
+
 GOALKEEPING = "Goalkeeping"
 
 
@@ -202,6 +229,7 @@ def goalkeeping(
     clean_sheets: float,
     goals_conceded: float,
     xg_faced: float,
+    metrics: Mapping[str, float] | None = None,
 ) -> dict[str, float]:
     """The Goalkeeping values kept on the stats rows, for with_values, and
     goals prevented: xG faced less the goals scored past the keeper. Those
@@ -211,18 +239,39 @@ def goalkeeping(
     on-target shots would be worse: pre-shot xG undervalues them, which put
     every keeper well below 0."""
     scored = stored.get("Shots on target faced", 0) - stored.get("Saves", 0)
+    stored_metrics = metrics or {}
+    crosses_faced = stored_metrics.get("_gk_crosses_faced", 0.0)
+    launches = stored_metrics.get("GK launches", 0.0)
+    passes_total = stored_metrics.get("_gk_passes_total", 0.0)
+    sweeper_x_sum = stored_metrics.get("_gk_sweeper_x_sum", 0.0)
+    sweeper_count = stored_metrics.get("_gk_sweeper_count", 0.0)
     return {
         "Clean sheets": clean_sheets,
         "Goals conceded": goals_conceded,
         "xG faced": xg_faced,
         "Goals prevented": xg_faced - scored,
+        "Crosses stopped %": (
+            100.0 * stored.get("Claims", 0) / crosses_faced if crosses_faced else 0.0
+        ),
+        "GK launch %": 100.0 * launches / passes_total if passes_total else 0.0,
+        "Avg sweeper distance": sweeper_x_sum / sweeper_count if sweeper_count else 0.0,
     }
 
 
 # Stats only a keeper has: the values above and the key stats over keeper
 # events. Their rates are per 90 minutes in goal.
 KEEPER_STATS = frozenset(
-    {"Clean sheets", "Goals conceded", "xG faced", "Goals prevented"}
+    {
+        "Clean sheets",
+        "Goals conceded",
+        "xG faced",
+        "Goals prevented",
+        "Crosses stopped %",
+        "GK launch %",
+        "Avg sweeper distance",
+        "GK launches",
+        "GK launches completed",
+    }
     | {s.name for s in KEY_STATS if all(t.type_name == "Goal Keeper" for t in s.plus)}
 )
 

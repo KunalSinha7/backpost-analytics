@@ -9,7 +9,11 @@ from typing import Literal
 from sqlalchemy import text
 from sqlmodel import Session
 
-from app.stats.repositories import metrics_defending, metrics_possession
+from app.stats.repositories import (
+    metrics_defending,
+    metrics_goalkeeping,
+    metrics_possession,
+)
 
 Entity = Literal["player", "team"]
 Calculator = Callable[[Session, Entity, uuid.UUID], None]
@@ -699,6 +703,7 @@ _CALCULATORS: tuple[Calculator, ...] = (
     _shot_creating_actions,
     *metrics_possession.CALCULATORS,
     *metrics_defending.CALCULATORS,
+    *metrics_goalkeeping.CALCULATORS,
 )
 
 

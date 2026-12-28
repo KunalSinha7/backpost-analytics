@@ -24,6 +24,7 @@ from tests.utils.statsbomb_raw import (
     lineup_player,
     lineups_payload,
     match_payload,
+    stint,
     store_and_transform,
 )
 
@@ -1002,3 +1003,104 @@ def test_pressing_and_defending_on_team_endpoints(
     assert pressing["PAdj pressures"]["decimal"] is True
     assert defense["PAdj tackles"]["total"] == pytest.approx(1.53, abs=0.01)
     assert defense["PAdj tackles"]["per_match"] == pytest.approx(0.76, abs=0.01)
+
+
+def test_goalkeeping_extensions_and_no_impact_on_team_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    team, opp = (89980, "GK Team FC"), (89981, "Cross Team FC")
+    keeper = (89080, "Team Keeper")
+    with procrastinate_app.open():
+        for m_id, date, sweeps_x, cong_defenders in (
+            (89080, "2099-08-01", 16.0, [[110.0, 40.0]]),
+            (89081, "2099-08-08", 24.0, [[110.0, 40.0], [112.0, 40.0], [108.0, 40.0]]),
+        ):
+            store_and_transform(
+                db,
+                m_id,
+                matches=match_payload(
+                    m_id,
+                    competition_id=89080,
+                    season_id=89080,
+                    home=team,
+                    away=opp,
+                    match_date=date,
+                ),
+                events=events_payload(
+                    event_payload(
+                        1,
+                        type_name="Pass",
+                        team=team,
+                        player=keeper,
+                        minute=10,
+                        **{"pass": {"length": 45.0}},
+                    ),
+                    event_payload(
+                        2,
+                        type_name="Pass",
+                        team=opp,
+                        minute=15,
+                        **{"pass": {"cross": True}},
+                    ),
+                    event_payload(
+                        3,
+                        type_name="Goal Keeper",
+                        team=team,
+                        player=keeper,
+                        minute=20,
+                        location=[sweeps_x, 40.0],
+                        goalkeeper={"type": {"id": 32, "name": "Keeper Sweeper"}},
+                    ),
+                    event_payload(
+                        4,
+                        type_name="Shot",
+                        team=team,
+                        player=keeper,
+                        minute=30,
+                        location=[100.0, 40.0],
+                        shot={
+                            "statsbomb_xg": 0.2,
+                            "freeze_frame": [
+                                {
+                                    "location": loc,
+                                    "player": {"id": 89085 + idx, "name": f"Def {idx}"},
+                                    "position": {"id": 3, "name": "Right Center Back"},
+                                    "teammate": False,
+                                }
+                                for idx, loc in enumerate(cong_defenders)
+                            ],
+                        },
+                    ),
+                    event_payload(5, type_name="Half End", team=team, minute=90),
+                ),
+                lineups=lineups_payload(
+                    (
+                        team,
+                        [lineup_player(*keeper, positions=[stint((1, "Goalkeeper"))])],
+                    )
+                ),
+            )
+        run_stats_jobs(db)
+
+    team_id = _team_id(db, team)
+    career = _get(client, headers, f"/{team_id}/stats")["career"]["key_stats"]
+    groups = [s["group"] for s in career]
+    assert "Impact" not in groups
+    assert groups[-1] == "Goalkeeping"
+
+    gk = {s["name"]: s for s in career if s["group"] == "Goalkeeping"}
+    assert gk["GK launches"]["total"] == 2
+    assert gk["GK launches completed"]["total"] == 2
+    for name, expected in (
+        ("Crosses stopped %", 0.0),
+        ("GK launch %", 100.0),
+        ("Avg sweeper distance", 20.0),
+    ):
+        assert gk[name]["total"] == expected
+        assert gk[name]["per_match"] == expected
+        assert gk[name]["decimal"] is True
+
+    fin = {s["name"]: s for s in career if s["group"] == "Finishing"}
+    assert fin["Avg shot congestion"]["total"] == 2.0
+    assert fin["Avg shot congestion"]["per_match"] == 2.0
+    assert fin["Avg shot congestion"]["decimal"] is True

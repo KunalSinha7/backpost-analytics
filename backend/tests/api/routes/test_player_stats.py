@@ -1309,3 +1309,191 @@ def test_pressing_and_defending_on_player_endpoints(
     assert defense["PAdj tackles"]["total"] == pytest.approx(2.04, abs=0.01)
     assert defense["PAdj tackles"]["per_match"] == pytest.approx(1.02, abs=0.01)
     assert defense["PAdj tackles"]["per_90"] == pytest.approx(1.02, abs=0.01)
+
+
+def test_goalkeeping_extensions_and_impact_on_player_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    keeper, outfield = (92100, "Ext Keeper"), (92101, "Ext Outfield")
+    incomplete = {"outcome": {"id": 9, "name": "Incomplete"}}
+    with procrastinate_app.open():
+        for m_id, date, sweeps_x, crosses_faced, claims, cong_defenders in (
+            (92100, "2099-08-01", 16.0, 2, 1, [[110.0, 40.0]]),
+            (
+                92101,
+                "2099-08-08",
+                24.0,
+                2,
+                0,
+                [[110.0, 40.0], [112.0, 40.0], [108.0, 40.0]],
+            ),
+        ):
+            events = [
+                event_payload(
+                    1,
+                    type_name="Pass",
+                    team=HOME,
+                    player=keeper,
+                    minute=10,
+                    **{"pass": {"length": 45.0}},
+                ),
+                event_payload(
+                    2,
+                    type_name="Pass",
+                    team=HOME,
+                    player=keeper,
+                    minute=15,
+                    **{"pass": {"length": 20.0, **incomplete}},
+                ),
+                event_payload(
+                    3,
+                    type_name="Goal Keeper",
+                    team=HOME,
+                    player=keeper,
+                    minute=20,
+                    location=[sweeps_x, 40.0],
+                    goalkeeper={"type": {"id": 32, "name": "Keeper Sweeper"}},
+                ),
+                *(
+                    event_payload(
+                        4 + i,
+                        type_name="Pass",
+                        team=AWAY,
+                        minute=25 + i,
+                        **{"pass": {"cross": True}},
+                    )
+                    for i in range(crosses_faced)
+                ),
+                *(
+                    event_payload(
+                        10 + i,
+                        type_name="Goal Keeper",
+                        team=HOME,
+                        player=keeper,
+                        minute=30 + i,
+                        goalkeeper={"type": {"id": 30, "name": "Collected"}},
+                    )
+                    for i in range(claims)
+                ),
+                event_payload(
+                    15,
+                    type_name="Shot",
+                    team=HOME,
+                    player=outfield,
+                    minute=35,
+                    location=[100.0, 40.0],
+                    shot={
+                        "statsbomb_xg": 0.4,
+                        "outcome": {"id": 97, "name": "Goal"},
+                        "freeze_frame": [
+                            {
+                                "location": loc,
+                                "player": {"id": 92105 + idx, "name": f"Def {idx}"},
+                                "position": {"id": 3, "name": "Right Center Back"},
+                                "teammate": False,
+                            }
+                            for idx, loc in enumerate(cong_defenders)
+                        ],
+                    },
+                ),
+                event_payload(
+                    16,
+                    type_name="Shot",
+                    team=AWAY,
+                    minute=70,
+                    period=2,
+                    shot={"statsbomb_xg": 0.25},
+                ),
+                event_payload(17, type_name="Half End", team=HOME, minute=90, period=2),
+            ]
+            store_and_transform(
+                db,
+                m_id,
+                matches=match_payload(
+                    m_id,
+                    competition_id=92100,
+                    season_id=92100,
+                    home=HOME,
+                    away=AWAY,
+                    match_date=date,
+                ),
+                events=events_payload(*events),
+                lineups=lineups_payload(
+                    (
+                        HOME,
+                        [
+                            # Keeper plays 45 min in goal and 45 min outfield to verify minutes_in_goal per_90
+                            lineup_player(
+                                *keeper,
+                                positions=[
+                                    stint(
+                                        (1, "Goalkeeper"),
+                                        start="00:00",
+                                        end="45:00",
+                                        from_period=1,
+                                        to_period=2,
+                                    ),
+                                    stint(
+                                        (23, "Center Forward"),
+                                        start="45:00",
+                                        end=None,
+                                        from_period=2,
+                                    ),
+                                ],
+                            ),
+                            lineup_player(*outfield),
+                        ],
+                    )
+                ),
+            )
+        run_stats_jobs(db)
+
+    keeper_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92100)).one()
+    outfield_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92101)).one()
+
+    k_career = _get(client, headers, f"/{keeper_id}/stats")["career"]
+    assert k_career["minutes_in_goal"] == 90.0
+    assert k_career["minutes_played"] == 180.0
+    k_gk = {s["name"]: s for s in k_career["key_stats"] if s["group"] == "Goalkeeping"}
+    assert k_gk["GK launches"]["total"] == 2
+    assert k_gk["GK launches"]["per_90"] == 2.0
+    assert k_gk["GK launches completed"]["total"] == 2
+    assert k_gk["GK launches completed"]["pct"] == 100.0
+    for name, expected in (
+        ("Crosses stopped %", 25.0),
+        ("GK launch %", 50.0),
+        ("Avg sweeper distance", 20.0),
+    ):
+        assert k_gk[name]["total"] == expected
+        assert k_gk[name]["per_90"] == expected
+        assert k_gk[name]["per_match"] == expected
+        assert k_gk[name]["decimal"] is True
+
+    o_career = _get(client, headers, f"/{outfield_id}/stats")["career"]["key_stats"]
+    o_names = {s["name"] for s in o_career}
+    for gk_stat in (
+        "Crosses stopped %",
+        "GK launch %",
+        "Avg sweeper distance",
+        "GK launches",
+        "GK launches completed",
+    ):
+        assert gk_stat not in o_names
+    o_groups = [s["group"] for s in o_career]
+    assert "Impact" in o_groups
+    assert o_groups.index("Impact") > o_groups.index("Defense")
+    o_impact = {s["name"]: s for s in o_career if s["group"] == "Impact"}
+    assert o_impact["Team goals on pitch"]["total"] == 2
+    assert o_impact["Opp goals on pitch"]["total"] == 0
+    assert o_impact["On-pitch GD"]["total"] == 2
+    assert o_impact["On-pitch GD"]["decimal"] is False
+    assert o_impact["Team xG on pitch"]["total"] == 0.8
+    assert o_impact["Opp xG on pitch"]["total"] == 0.5
+    assert o_impact["On-pitch xG diff"]["total"] == 0.3
+    assert o_impact["On-pitch xG diff"]["decimal"] is True
+
+    o_fin = {s["name"]: s for s in o_career if s["group"] == "Finishing"}
+    assert o_fin["Avg shot congestion"]["total"] == 2.0
+    assert o_fin["Avg shot congestion"]["per_90"] == 2.0
+    assert o_fin["Avg shot congestion"]["per_match"] == 2.0
+    assert o_fin["Avg shot congestion"]["decimal"] is True
