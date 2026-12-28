@@ -95,7 +95,6 @@ const EVENT_LOG_LIMIT = 300
 const MAX_INDEX_FRAME_EVENTS = 250
 
 type ViewMode = "static" | "animate"
-type LogViewMode = "filtered" | "possession"
 
 function formatTime(event: EventPublic): string {
   return `${event.minute}:${String(event.second).padStart(2, "0")}`
@@ -153,7 +152,7 @@ function MatchVisualizeContent({
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
   const [hoveredEvent, setHoveredEvent] = useState<EventPublic | null>(null)
   const [viewMode, setViewMode] = useState<ViewMode>("static")
-  const [logView, setLogView] = useState<LogViewMode>("filtered")
+  const [replayFullPossession, setReplayFullPossession] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
   const [pendingAutoPlay, setPendingAutoPlay] = useState(false)
   const [speed, setSpeed] = useState<PlaybackSpeed>(1)
@@ -256,35 +255,65 @@ function MatchVisualizeContent({
         filteredEvents,
         filters,
         selectedForScope,
+        { includeFullPossession: replayFullPossession },
       ),
-    [allMatchEvents, filteredEvents, filters, selectedForScope],
+    [
+      allMatchEvents,
+      filteredEvents,
+      filters,
+      selectedForScope,
+      replayFullPossession,
+    ],
   )
 
-  const indexFrameEventIds = useMemo(() => {
+  const targetEvent = useMemo(() => {
+    if (animationScope.triggerEventId) {
+      return (
+        animationScope.events.find(
+          (event) => event.id === animationScope.triggerEventId,
+        ) ??
+        selectedForScope ??
+        null
+      )
+    }
+    return selectedForScope
+  }, [animationScope.triggerEventId, animationScope.events, selectedForScope])
+
+  const targetPossessionCount = useMemo(() => {
+    if (targetEvent?.possession == null) return 0
+    let count = 0
+    for (const event of allMatchEvents) {
+      if (event.possession === targetEvent.possession) count += 1
+    }
+    return count
+  }, [allMatchEvents, targetEvent?.possession])
+
+  const scopedEventIds = useMemo(() => {
     if (
       animationScope.possession != null ||
-      filters.sequence !== "index" ||
       animationScope.events.length === 0 ||
       animationScope.events.length > MAX_INDEX_FRAME_EVENTS
     ) {
       return null
     }
     return animationScope.events.map((event) => event.id)
-  }, [animationScope.possession, animationScope.events, filters.sequence])
+  }, [animationScope.possession, animationScope.events])
 
   const framesQueryEnabled =
     framesEnabled &&
-    (animationScope.possession != null || indexFrameEventIds != null)
+    (animationScope.possession != null || scopedEventIds != null)
 
   const framesScopeKey =
     animationScope.possession != null
       ? ["possession", animationScope.possession]
-      : [
-          "index",
-          filters.from ?? 0,
-          filters.to ?? 0,
-          indexFrameEventIds?.length ?? 0,
-        ]
+      : animationScope.mode === "event" && scopedEventIds?.length === 1
+        ? ["event", scopedEventIds[0]]
+        : [
+            "index",
+            filters.from ?? 0,
+            filters.to ?? 0,
+            scopedEventIds?.length ?? 0,
+          ]
 
   const { data: frames360Data, isLoading: isLoadingFrames360 } = useQuery({
     queryKey: ["frames360", match.id, ...framesScopeKey],
@@ -298,7 +327,7 @@ function MatchVisualizeContent({
         : SoccerService.readFrames({
             matchId: match.id,
             limit: 500,
-            eventIds: indexFrameEventIds,
+            eventIds: scopedEventIds,
           }),
     enabled: framesQueryEnabled,
   })
@@ -313,7 +342,7 @@ function MatchVisualizeContent({
           })
         : SoccerService.readShotFreezeFrames({
             matchId: match.id,
-            eventIds: indexFrameEventIds,
+            eventIds: scopedEventIds,
           }),
     enabled: framesQueryEnabled,
   })
@@ -427,6 +456,7 @@ function MatchVisualizeContent({
       lastEventsKeyRef.current = nextKey
       setIsPlaying(false)
       setPendingAutoPlay(false)
+      setReplayFullPossession(false)
       setHoveredEvent(null)
       setCurrentTimeMs(0)
       setSelectedEventId(null)
@@ -491,57 +521,47 @@ function MatchVisualizeContent({
 
   const hasExplicitSequence =
     filters.sequence === "possession" || filters.sequence === "index"
-  const showingPossessionLog =
-    hasExplicitSequence || (viewMode === "animate" && logView === "possession")
-  const logEvents = showingPossessionLog
-    ? animationScope.events
-    : filteredEvents
+  const logSelectedEventId = hasExplicitSequence
+    ? activeEventId
+    : (targetEvent?.id ?? selectedEventId)
 
   const visibleEvents = useMemo(
-    () => logEvents.slice(0, EVENT_LOG_LIMIT),
-    [logEvents],
+    () => filteredEvents.slice(0, EVENT_LOG_LIMIT),
+    [filteredEvents],
   )
 
   const handleOverrideDefault = useCallback(() => {
     setUseDefaultShotFilter(false)
   }, [])
 
-  const startPossessionReplay = useCallback((event: EventPublic) => {
+  const startEventReplay = useCallback((event: EventPublic) => {
     setSelectedEventId(event.id)
     setHoveredEvent(null)
-    if (event.possession != null) {
-      setViewMode("animate")
-      setCurrentTimeMs(0)
-      setIsPlaying(false)
-      setPendingAutoPlay(true)
-      lastFrameRef.current = null
-    }
+    setReplayFullPossession(false)
+    setViewMode("animate")
+    setCurrentTimeMs(0)
+    setIsPlaying(false)
+    setPendingAutoPlay(true)
+    lastFrameRef.current = null
   }, [])
 
   const handleSelectFromPitch = useCallback(
     (event: EventPublic) => {
-      startPossessionReplay(event)
+      startEventReplay(event)
       const container = logScrollRef.current
       const row = rowRefs.current.get(event.id)
       if (container && row) {
         scrollRowIntoContainer(container, row)
       }
     },
-    [startPossessionReplay],
+    [startEventReplay],
   )
 
   const handleSelectLogRow = useCallback(
     (eventId: string) => {
-      const event =
-        logEvents.find((e) => e.id === eventId) ??
-        filteredEvents.find((e) => e.id === eventId) ??
-        null
-      if (
-        !hasExplicitSequence &&
-        logView === "filtered" &&
-        event?.possession != null
-      ) {
-        startPossessionReplay(event)
+      const event = filteredEvents.find((e) => e.id === eventId) ?? null
+      if (!hasExplicitSequence && event) {
+        startEventReplay(event)
         return
       }
 
@@ -556,11 +576,9 @@ function MatchVisualizeContent({
       }
     },
     [
-      logEvents,
       filteredEvents,
       hasExplicitSequence,
-      logView,
-      startPossessionReplay,
+      startEventReplay,
       viewMode,
       segmentIndexByEventId,
       timeline.segments,
@@ -610,8 +628,27 @@ function MatchVisualizeContent({
   const handleReturnToStatic = useCallback(() => {
     setPendingAutoPlay(false)
     setIsPlaying(false)
+    setReplayFullPossession(false)
     setHoveredEvent(null)
     setViewMode("static")
+  }, [])
+
+  const handlePlayFullPossession = useCallback(() => {
+    if (targetEvent?.possession == null) return
+    setSelectedEventId(targetEvent.id)
+    setReplayFullPossession(true)
+    setCurrentTimeMs(0)
+    setIsPlaying(false)
+    setPendingAutoPlay(true)
+    lastFrameRef.current = null
+  }, [targetEvent])
+
+  const handlePlaySingleEvent = useCallback(() => {
+    setReplayFullPossession(false)
+    setCurrentTimeMs(0)
+    setIsPlaying(false)
+    setPendingAutoPlay(true)
+    lastFrameRef.current = null
   }, [])
 
   const hasPlottableEvents =
@@ -642,29 +679,12 @@ function MatchVisualizeContent({
     }
   }, [viewMode, hoveredEvent, mirroredTeam])
 
-  const triggerEvent = useMemo(
-    () =>
-      animationScope.triggerEventId
-        ? (animationScope.events.find(
-            (event) => event.id === animationScope.triggerEventId,
-          ) ??
-          selectedForScope ??
-          null)
-        : null,
-    [animationScope.triggerEventId, animationScope.events, selectedForScope],
-  )
-
   const matchTitle =
     match.home_score != null && match.away_score != null
       ? `${match.home_team} ${match.home_score} – ${match.away_score} ${match.away_team}`
       : `${match.home_team} vs ${match.away_team}`
 
   const selectedCoords = selectedEvent ? formatCoords(selectedEvent) : null
-  const filteredLogLabel = isDefaultShot
-    ? "Shots"
-    : filters.types?.length === 1
-      ? filters.types[0]
-      : "Events"
 
   return (
     <Suspense fallback={<PendingTable />}>
@@ -827,11 +847,9 @@ function MatchVisualizeContent({
                     <div className="text-[11px] opacity-80">
                       {hoveredEvent.type_name} · {formatTime(hoveredEvent)}
                     </div>
-                    {hoveredEvent.possession != null && (
-                      <div className="mt-0.5 text-[10px] opacity-70">
-                        Click to animate possession #{hoveredEvent.possession}
-                      </div>
-                    )}
+                    <div className="mt-0.5 text-[10px] opacity-70">
+                      Click to animate event
+                    </div>
                   </div>
                 )}
               {(isLoadingEvents ||
@@ -863,29 +881,61 @@ function MatchVisualizeContent({
               )}
             </div>
 
-            {viewMode === "animate" &&
-              !hasExplicitSequence &&
-              animationScope.possession != null && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border bg-muted/40 px-3 py-1.5 text-xs">
-                  <span className="truncate text-muted-foreground tabular-nums">
-                    <span className="font-medium text-foreground">
-                      {animationScope.label}
-                    </span>
-                    {" · "}
-                    {animationScope.events.length}{" "}
-                    {animationScope.events.length === 1 ? "event" : "events"}
-                    {triggerEvent && (
-                      <>
-                        {" · "}
-                        {triggerEvent.type_name}
-                        {triggerEvent.player
-                          ? ` by ${triggerEvent.player}`
-                          : ""}
-                        {" at "}
-                        {formatTime(triggerEvent)}
-                      </>
-                    )}
-                  </span>
+            {viewMode === "animate" && !hasExplicitSequence && targetEvent && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border bg-muted/40 px-3 py-1.5 text-xs">
+                <span className="truncate text-muted-foreground tabular-nums">
+                  {replayFullPossession && animationScope.possession != null ? (
+                    <>
+                      <span className="font-medium text-foreground">
+                        {animationScope.label}
+                      </span>
+                      {" · "}
+                      {animationScope.events.length}{" "}
+                      {animationScope.events.length === 1 ? "event" : "events"}
+                      {" · "}
+                      {targetEvent.type_name}
+                      {targetEvent.player ? ` by ${targetEvent.player}` : ""}
+                      {" at "}
+                      {formatTime(targetEvent)}
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-mono text-foreground">
+                        {formatTime(targetEvent)}
+                      </span>
+                      {" · "}
+                      <span className="font-medium text-foreground">
+                        {targetEvent.type_name}
+                      </span>
+                      {targetEvent.player ? ` by ${targetEvent.player}` : ""}
+                    </>
+                  )}
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!replayFullPossession && targetEvent.possession != null && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-xs tabular-nums"
+                      onClick={handlePlayFullPossession}
+                    >
+                      Play possession #{targetEvent.possession} (
+                      {targetPossessionCount}{" "}
+                      {targetPossessionCount === 1 ? "event" : "events"})
+                    </Button>
+                  )}
+                  {replayFullPossession && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      onClick={handlePlaySingleEvent}
+                    >
+                      Single event only
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="ghost"
@@ -897,7 +947,8 @@ function MatchVisualizeContent({
                     Back to {isDefaultShot ? "Shots" : "Static"}
                   </Button>
                 </div>
-              )}
+              </div>
+            )}
 
             {viewMode === "animate" ? (
               <PitchPlaybackBar
@@ -954,7 +1005,7 @@ function MatchVisualizeContent({
                     )}
                   </>
                 ) : (
-                  "Click a marker or row to animate its possession chain."
+                  "Click a marker or row to animate that event."
                 )}
               </p>
             )}
@@ -963,45 +1014,11 @@ function MatchVisualizeContent({
           <div className="min-w-0 lg:col-span-5">
             <SectionBlock
               headingLevel="h3"
-              title={
-                showingPossessionLog
-                  ? hasExplicitSequence
-                    ? "Event log"
-                    : animationScope.label
-                  : isDefaultShot
-                    ? "Shot log"
-                    : "Event log"
-              }
+              title={isDefaultShot ? "Shot log" : "Event log"}
               right={
-                !hasExplicitSequence &&
-                viewMode === "animate" &&
-                animationScope.possession != null ? (
-                  <Tabs
-                    variant="segmented"
-                    value={logView}
-                    onValueChange={(value) => setLogView(value as LogViewMode)}
-                  >
-                    <TabsList aria-label="Event log view">
-                      <TabsTrigger
-                        value="filtered"
-                        className="px-2 text-[11px] tabular-nums"
-                      >
-                        {filteredLogLabel} ({filteredEvents.length})
-                      </TabsTrigger>
-                      <TabsTrigger
-                        value="possession"
-                        className="px-2 text-[11px] tabular-nums"
-                      >
-                        Poss #{animationScope.possession} (
-                        {animationScope.events.length})
-                      </TabsTrigger>
-                    </TabsList>
-                  </Tabs>
-                ) : (
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {logEvents.length}
-                  </span>
-                )
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {filteredEvents.length}
+                </span>
               }
             >
               <div
@@ -1031,7 +1048,7 @@ function MatchVisualizeContent({
                       </tr>
                     ) : (
                       visibleEvents.map((event) => {
-                        const isSelected = event.id === activeEventId
+                        const isSelected = event.id === logSelectedEventId
                         const coords = formatCoords(event)
                         const flags = eventFlags(event)
                         const secondaryDetail = event.pass_recipient
@@ -1098,9 +1115,9 @@ function MatchVisualizeContent({
                   </tbody>
                 </table>
               </div>
-              {logEvents.length > EVENT_LOG_LIMIT && (
+              {filteredEvents.length > EVENT_LOG_LIMIT && (
                 <p className="mt-2 text-xs text-muted-foreground tabular-nums">
-                  Showing {EVENT_LOG_LIMIT} of {logEvents.length} events
+                  Showing {EVENT_LOG_LIMIT} of {filteredEvents.length} events
                 </p>
               )}
             </SectionBlock>

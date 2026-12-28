@@ -249,7 +249,7 @@ test("renders Solid vs Ringed 360 players, camera cone, and toggles in Animate m
   expect(consoleErrors).toEqual([])
 })
 
-test("switching from default Shot view to Pass renders smoothly and clicking a shot auto-plays its possession chain", async ({
+test("switching from default Shot view to Pass renders smoothly and clicking a shot plays single event with optional possession replay", async ({
   page,
 }) => {
   const pageErrors: string[] = []
@@ -296,18 +296,41 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
   await page.goto(`/match/${match!.id}/visualize`)
   await expect(page.getByText("default Shot view")).toBeVisible()
 
-  const shotRow = page.locator("tbody tr").first()
-  await shotRow.click()
+  const firstShotRow = page.locator("tbody tr").first()
+  await firstShotRow.click()
 
+  await expect(page.getByText(/Event 1 \/ 1 ·/)).toBeVisible()
   await expect(
-    page.getByRole("button", { name: "Pause animation" }),
-  ).toBeVisible()
+    page.getByRole("tablist", { name: "Event log view" }),
+  ).toHaveCount(0)
   await expect(
     page.getByRole("button", { name: "Back to Shots" }),
   ).toBeVisible()
   expect(frameRequests.length).toBeGreaterThan(0)
-  for (const url of frameRequests) {
-    expect(url).toContain("possession=")
+  expect(frameRequests.every((url) => url.includes("event_ids="))).toBe(true)
+
+  const expandButton = page.getByRole("button", {
+    name: /Play possession #\d+/,
+  })
+  await expect(expandButton).toBeVisible()
+  frameRequests.length = 0
+  await expandButton.click()
+
+  await expect
+    .poll(() => frameRequests.some((url) => url.includes("possession=")))
+    .toBe(true)
+  await expect(
+    page.getByRole("button", { name: "Single event only" }),
+  ).toBeVisible()
+
+  const rowCount = await page.locator("tbody tr").count()
+  for (let idx = 1; idx < Math.min(5, rowCount); idx += 1) {
+    await page.locator("tbody tr").nth(idx).click()
+    await expect(page.getByText(/Event 1 \/ 1 ·/)).toBeVisible()
+    await page.getByRole("button", { name: /Play possession #\d+/ }).click()
+    await expect(
+      page.getByRole("button", { name: "Single event only" }),
+    ).toBeVisible()
   }
 
   await page.getByRole("button", { name: "Export GIF" }).click()

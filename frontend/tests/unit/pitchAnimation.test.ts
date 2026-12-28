@@ -247,7 +247,7 @@ describe("pitchAnimation", () => {
     ).toBe(1999)
   })
 
-  test("resolveAnimationScope scopes to selected possession, multi-event fallback, explicit possession, and index range", () => {
+  test("resolveAnimationScope defaults to single event and expands to full possession when requested", () => {
     const allEvents = [
       makeEvent({ id: "p1-1", index: 1, possession: 1, type_name: "Shot" }),
       makeEvent({ id: "p2-1", index: 2, possession: 2, type_name: "Pass" }),
@@ -258,16 +258,35 @@ describe("pitchAnimation", () => {
     ]
     const shots = allEvents.filter((e) => e.type_name === "Shot")
 
-    const fallback = resolveAnimationScope(allEvents, shots, {}, null)
-    expect(fallback.possession).toBe(2)
-    expect(fallback.label).toBe("Possession #2")
-    expect(fallback.events.map((e) => e.id)).toEqual(["p2-1", "p2-2", "p2-3"])
-    expect(fallback.triggerEventId).toBeNull()
+    const defaultSingle = resolveAnimationScope(allEvents, shots, {}, shots[2])
+    expect(defaultSingle.mode).toBe("event")
+    expect(defaultSingle.possession).toBeNull()
+    expect(defaultSingle.events.map((e) => e.id)).toEqual(["p3-2"])
+    expect(defaultSingle.triggerEventId).toBe("p3-2")
 
-    const selected = resolveAnimationScope(allEvents, shots, {}, shots[2])
-    expect(selected.possession).toBe(3)
-    expect(selected.events.map((e) => e.id)).toEqual(["p3-1", "p3-2"])
-    expect(selected.triggerEventId).toBe("p3-2")
+    const expanded = resolveAnimationScope(allEvents, shots, {}, shots[2], {
+      includeFullPossession: true,
+    })
+    expect(expanded.mode).toBe("possession")
+    expect(expanded.possession).toBe(3)
+    expect(expanded.events.map((e) => e.id)).toEqual(["p3-1", "p3-2"])
+    expect(expanded.triggerEventId).toBe("p3-2")
+
+    const tabFallback = resolveAnimationScope(
+      allEvents,
+      shots,
+      { sequence: "possession" },
+      null,
+    )
+    expect(tabFallback.mode).toBe("possession")
+    expect(tabFallback.possession).toBe(2)
+    expect(tabFallback.label).toBe("Possession #2")
+    expect(tabFallback.events.map((e) => e.id)).toEqual([
+      "p2-1",
+      "p2-2",
+      "p2-3",
+    ])
+    expect(tabFallback.triggerEventId).toBeNull()
 
     const explicitPoss = resolveAnimationScope(
       allEvents,
@@ -275,6 +294,7 @@ describe("pitchAnimation", () => {
       { sequence: "possession", possession: 2 },
       null,
     )
+    expect(explicitPoss.mode).toBe("possession")
     expect(explicitPoss.possession).toBe(2)
     expect(explicitPoss.label).toBe("Possession #2")
     expect(explicitPoss.events).toHaveLength(3)
@@ -285,6 +305,7 @@ describe("pitchAnimation", () => {
       { sequence: "index", from: 1, to: 3 },
       null,
     )
+    expect(mixedIndex.mode).toBe("index")
     expect(mixedIndex.possession).toBeNull()
     expect(mixedIndex.label).toBe("Index 1–3")
     expect(mixedIndex.events).toHaveLength(3)
@@ -295,6 +316,7 @@ describe("pitchAnimation", () => {
       { sequence: "index", from: 2, to: 4 },
       null,
     )
+    expect(singlePossIndex.mode).toBe("index")
     expect(singlePossIndex.possession).toBe(2)
     expect(singlePossIndex.label).toBe("Index 2–4")
   })

@@ -174,6 +174,11 @@ export interface AnimationScope {
   possession: number | null
   label: string
   triggerEventId: string | null
+  mode: "event" | "possession" | "index"
+}
+
+export interface ResolveAnimationScopeOptions {
+  includeFullPossession?: boolean
 }
 
 function isPlottable(event: EventPublic): boolean {
@@ -185,6 +190,7 @@ export function resolveAnimationScope(
   filteredEvents: EventPublic[],
   filters: AnimationScopeFilters,
   selectedEvent: EventPublic | null,
+  options?: ResolveAnimationScopeOptions,
 ): AnimationScope {
   if (
     filters.sequence === "index" &&
@@ -201,6 +207,7 @@ export function resolveAnimationScope(
       possession,
       label: `Index ${filters.from}–${filters.to}`,
       triggerEventId: selectedEvent?.id ?? null,
+      mode: "index",
     }
   }
 
@@ -210,52 +217,82 @@ export function resolveAnimationScope(
       possession: filters.possession,
       label: `Possession #${filters.possession}`,
       triggerEventId: selectedEvent?.id ?? null,
+      mode: "possession",
     }
   }
 
-  let targetPossession = selectedEvent?.possession ?? null
-  if (targetPossession == null) {
-    const plottableCountByPossession = new Map<number, number>()
-    for (const event of allMatchEvents) {
-      if (event.possession == null || !isPlottable(event)) continue
-      plottableCountByPossession.set(
-        event.possession,
-        (plottableCountByPossession.get(event.possession) ?? 0) + 1,
-      )
-    }
-
-    let fallbackPossession: number | null = null
-    for (const event of filteredEvents) {
-      if (event.possession == null || !isPlottable(event)) continue
-      if (fallbackPossession == null) {
-        fallbackPossession = event.possession
-      }
-      if ((plottableCountByPossession.get(event.possession) ?? 0) >= 2) {
-        targetPossession = event.possession
-        break
-      }
-    }
+  if (filters.sequence === "possession") {
+    let targetPossession = selectedEvent?.possession ?? null
     if (targetPossession == null) {
-      targetPossession = fallbackPossession
+      const plottableCountByPossession = new Map<number, number>()
+      for (const event of allMatchEvents) {
+        if (event.possession == null || !isPlottable(event)) continue
+        plottableCountByPossession.set(
+          event.possession,
+          (plottableCountByPossession.get(event.possession) ?? 0) + 1,
+        )
+      }
+
+      let fallbackPossession: number | null = null
+      for (const event of filteredEvents) {
+        if (event.possession == null || !isPlottable(event)) continue
+        if (fallbackPossession == null) {
+          fallbackPossession = event.possession
+        }
+        if ((plottableCountByPossession.get(event.possession) ?? 0) >= 2) {
+          targetPossession = event.possession
+          break
+        }
+      }
+      if (targetPossession == null) {
+        targetPossession = fallbackPossession
+      }
+    }
+
+    const events =
+      targetPossession != null
+        ? allMatchEvents.filter(
+            (event) => event.possession === targetPossession,
+          )
+        : []
+
+    return {
+      events,
+      possession: targetPossession,
+      label:
+        targetPossession != null
+          ? `Possession #${targetPossession}`
+          : "Filtered events",
+      triggerEventId:
+        selectedEvent != null && selectedEvent.possession === targetPossession
+          ? selectedEvent.id
+          : null,
+      mode: "possession",
     }
   }
 
-  const events =
-    targetPossession != null
-      ? allMatchEvents.filter((event) => event.possession === targetPossession)
-      : []
+  const targetEvent = selectedEvent ?? filteredEvents.find(isPlottable) ?? null
+  if (options?.includeFullPossession && targetEvent?.possession != null) {
+    const events = allMatchEvents.filter(
+      (event) => event.possession === targetEvent.possession,
+    )
+    return {
+      events,
+      possession: targetEvent.possession,
+      label: `Possession #${targetEvent.possession}`,
+      triggerEventId: targetEvent.id,
+      mode: "possession",
+    }
+  }
 
   return {
-    events,
-    possession: targetPossession,
-    label:
-      targetPossession != null
-        ? `Possession #${targetPossession}`
-        : "Filtered events",
-    triggerEventId:
-      selectedEvent != null && selectedEvent.possession === targetPossession
-        ? selectedEvent.id
-        : null,
+    events: targetEvent ? [targetEvent] : [],
+    possession: null,
+    label: targetEvent
+      ? `${targetEvent.type_name} ${formatEventClock(targetEvent)}`
+      : "Filtered events",
+    triggerEventId: targetEvent?.id ?? null,
+    mode: "event",
   }
 }
 
