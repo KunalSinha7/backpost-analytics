@@ -93,6 +93,21 @@ function eventFlags(event: EventPublic): string[] {
   return flags
 }
 
+function scrollRowIntoContainer(container: HTMLElement, row: HTMLElement) {
+  const containerRect = container.getBoundingClientRect()
+  const rowRect = row.getBoundingClientRect()
+  const stickyHeaderHeight =
+    container.querySelector("thead")?.getBoundingClientRect().height ?? 0
+  const visibleTop = containerRect.top + stickyHeaderHeight
+  const visibleBottom = containerRect.bottom
+
+  if (rowRect.top < visibleTop) {
+    container.scrollTop -= visibleTop - rowRect.top
+  } else if (rowRect.bottom > visibleBottom) {
+    container.scrollTop += rowRect.bottom - visibleBottom
+  }
+}
+
 function MatchVisualize() {
   const match = useMatch(Route.useParams().matchId)
 
@@ -121,6 +136,7 @@ function MatchVisualizeContent({
   const [currentTimeMs, setCurrentTimeMs] = useState(0)
   const [exportOpen, setExportOpen] = useState(false)
   const lastFrameRef = useRef<number | null>(null)
+  const logScrollRef = useRef<HTMLDivElement | null>(null)
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map())
 
   const { data: lineupsData } = useQuery({
@@ -242,7 +258,11 @@ function MatchVisualizeContent({
 
   useEffect(() => {
     if (viewMode !== "animate" || !activeEventId) return
-    rowRefs.current.get(activeEventId)?.scrollIntoView({ block: "nearest" })
+    const container = logScrollRef.current
+    const row = rowRefs.current.get(activeEventId)
+    if (container && row) {
+      scrollRowIntoContainer(container, row)
+    }
   }, [viewMode, activeEventId])
 
   const selectedEvent = useMemo(
@@ -261,7 +281,11 @@ function MatchVisualizeContent({
 
   const handleSelectFromPitch = useCallback((event: EventPublic) => {
     setSelectedEventId(event.id)
-    rowRefs.current.get(event.id)?.scrollIntoView({ block: "nearest" })
+    const container = logScrollRef.current
+    const row = rowRefs.current.get(event.id)
+    if (container && row) {
+      scrollRowIntoContainer(container, row)
+    }
   }, [])
 
   const handleSelectLogRow = useCallback(
@@ -541,7 +565,10 @@ function MatchVisualizeContent({
                 </span>
               }
             >
-              <div className="max-h-[460px] min-w-0 overflow-x-auto overflow-y-auto [scrollbar-gutter:stable]">
+              <div
+                ref={logScrollRef}
+                className="max-h-[460px] min-w-0 overflow-x-auto overflow-y-auto [scrollbar-gutter:stable]"
+              >
                 <table className="w-full border-collapse text-sm">
                   <thead className="sticky top-0 z-10 bg-background">
                     <tr className="border-b border-border text-left text-xs font-medium text-muted-foreground">

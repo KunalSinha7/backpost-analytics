@@ -82,3 +82,47 @@ test("visualizer defaults to Static, supports Animate playback, and exports a GI
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
 })
+
+test("narrow viewport playback does not scroll the page down to the event log", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 768, height: 700 })
+
+  const match = await findMatchWithEvents(page)
+  test.skip(!match && !process.env.CI, "no match with events has been ingested")
+  expect(match).toBeDefined()
+
+  await page.goto(`/match/${match!.id}/visualize`)
+  await page.getByRole("tab", { name: "Possession chain" }).click()
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.getByRole("tab", { name: "Animate" }).click()
+
+  const playButton = page.getByRole("button", { name: "Play animation" })
+  await expect(playButton).toBeVisible()
+  await expect(page.getByText(/Event 1 \/ \d+ ·/)).toBeVisible()
+
+  const nextButton = page.getByRole("button", { name: "Next event" })
+  await nextButton.scrollIntoViewIfNeeded()
+  const scrollYBefore = await page.evaluate(() => window.scrollY)
+
+  for (let step = 0; step < 5; step++) {
+    if (!(await nextButton.isEnabled())) break
+    await nextButton.click()
+    const scrollY = await page.evaluate(() => window.scrollY)
+    expect(scrollY).toBe(scrollYBefore)
+  }
+
+  const counterBeforePlay = await page
+    .getByText(/Event \d+ \/ \d+ ·/)
+    .textContent()
+  await playButton.click()
+  await page.waitForTimeout(1200)
+  await page.getByRole("button", { name: "Pause animation" }).click()
+
+  const scrollYAfterPlay = await page.evaluate(() => window.scrollY)
+  expect(scrollYAfterPlay).toBe(scrollYBefore)
+  const counterAfterPlay = await page
+    .getByText(/Event \d+ \/ \d+ ·/)
+    .textContent()
+  expect(counterAfterPlay).not.toBe(counterBeforePlay)
+})
