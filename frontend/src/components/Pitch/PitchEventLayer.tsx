@@ -1,6 +1,11 @@
 import { type KeyboardEvent, memo, useMemo } from "react"
 import type { EventPublic } from "@/client"
-import { resolvePitchPoint } from "@/lib/pitchAnimation"
+import {
+  formatEventOutcome,
+  isGoalEvent,
+  resolvePitchPoint,
+  shotMarkerRadius,
+} from "@/lib/pitchAnimation"
 
 interface PitchEventLayerProps {
   events: EventPublic[]
@@ -13,6 +18,7 @@ interface PitchEventLayerProps {
 }
 
 const FALLBACK_COLOR = "var(--muted-foreground)"
+const GOAL_RING_COLOR = "#F5C542"
 const SELECTION_RING_PAD = 0.85
 
 function markerIdForTeam(team: string): string {
@@ -23,17 +29,6 @@ function hasEndLocation(
   event: EventPublic,
 ): event is EventPublic & { end_location_x: number; end_location_y: number } {
   return event.end_location_x != null && event.end_location_y != null
-}
-
-function radiusForType(typeName: string): number {
-  switch (typeName) {
-    case "Shot":
-      return 1.3
-    case "Pass":
-      return 1.0
-    default:
-      return 0.7
-  }
 }
 
 function dashArrayForType(typeName: string): string | undefined {
@@ -69,10 +64,13 @@ const EventMarker = memo(function EventMarker({
 
   const [x, y] = resolvePitchPoint(event.location_x, event.location_y, mirror)
 
-  const radius = radiusForType(event.type_name)
+  const radius = shotMarkerRadius(event)
   const highlighted = isSelected || isHovered
+  const isGoal = isGoalEvent(event)
   const ringRadius = radius + SELECTION_RING_PAD
+  const goalRingRadius = radius + 0.5
   const isShot = event.type_name === "Shot"
+  const outcomeLabel = formatEventOutcome(event)
   const rawEndLocation = hasEndLocation(event) ? event : null
   const endPoint = rawEndLocation
     ? resolvePitchPoint(
@@ -91,6 +89,19 @@ const EventMarker = memo(function EventMarker({
 
   const shapes = (
     <>
+      {isGoal && (
+        <rect
+          x={x - goalRingRadius}
+          y={y - goalRingRadius}
+          width={goalRingRadius * 2}
+          height={goalRingRadius * 2}
+          transform={`rotate(45 ${x} ${y})`}
+          fill="none"
+          stroke={GOAL_RING_COLOR}
+          strokeWidth={1.8}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
       {highlighted &&
         (isShot ? (
           <rect
@@ -125,8 +136,9 @@ const EventMarker = memo(function EventMarker({
           height={radius * 2}
           transform={`rotate(45 ${x} ${y})`}
           fill={color}
-          stroke={highlighted ? "white" : "var(--pitch-frame)"}
-          strokeWidth={highlighted ? 1.6 : 0.8}
+          fillOpacity={isGoal || highlighted ? 1 : 0.78}
+          stroke={highlighted || isGoal ? "white" : "var(--pitch-frame)"}
+          strokeWidth={highlighted ? 1.6 : isGoal ? 1.2 : 0.8}
           vectorEffect="non-scaling-stroke"
         />
       ) : (
@@ -144,20 +156,23 @@ const EventMarker = memo(function EventMarker({
   )
 
   return (
-    <g pointerEvents={interactive ? undefined : "none"}>
+    <g
+      pointerEvents={interactive ? undefined : "none"}
+      data-goal={isGoal ? "true" : undefined}
+    >
       {endPoint && (
         <line
           x1={x}
           y1={y}
           x2={endPoint[0]}
           y2={endPoint[1]}
-          stroke={color}
-          strokeWidth={highlighted ? 2 : 1.4}
+          stroke={isGoal ? GOAL_RING_COLOR : color}
+          strokeWidth={highlighted || isGoal ? 2 : 1.3}
           strokeDasharray={dashArrayForType(event.type_name)}
           strokeLinecap="round"
           vectorEffect="non-scaling-stroke"
           markerEnd={`url(#${markerIdForTeam(event.team)})`}
-          opacity={highlighted ? 1 : 0.7}
+          opacity={highlighted || isGoal ? 1 : 0.6}
         />
       )}
       {interactive ? (
@@ -165,7 +180,7 @@ const EventMarker = memo(function EventMarker({
         <g
           role="button"
           tabIndex={0}
-          aria-label={`${event.type_name} by ${event.player ?? "unknown player"} at ${formatMinute(event)}`}
+          aria-label={`${event.type_name}${outcomeLabel ? ` (${outcomeLabel})` : ""} by ${event.player ?? "unknown player"} at ${formatMinute(event)}`}
           aria-pressed={isSelected}
           onClick={() => onSelect?.(event)}
           onKeyDown={handleKeyDown}
@@ -209,17 +224,19 @@ export const PitchEventLayer = memo(function PitchEventLayer({
       }
       return overlay
     }
-    if (!selectedEventId && !hoveredEventId) return events
     const base: EventPublic[] = []
+    const goals: EventPublic[] = []
     const top: EventPublic[] = []
     for (const event of events) {
       if (event.id === selectedEventId || event.id === hoveredEventId) {
         top.push(event)
+      } else if (isGoalEvent(event)) {
+        goals.push(event)
       } else {
         base.push(event)
       }
     }
-    return [...base, ...top]
+    return [...base, ...goals, ...top]
   }, [events, selectedEventId, hoveredEventId, canvasMode])
 
   return (

@@ -301,6 +301,26 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
   await page.goto(`/match/${match!.id}/visualize`)
   await expect(page.getByText("default Shot view")).toBeVisible()
 
+  const goalResponse = await page.request.get(
+    `/api/v1/soccer/events/?match_id=${match!.id}&type_name=Shot&limit=200`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  expect(goalResponse.ok()).toBe(true)
+  const { data: matchShots } = (await goalResponse.json()) as {
+    data: Array<{ shot_outcome?: string | null }>
+  }
+  const expectedGoals = matchShots.filter(
+    (shot) => shot.shot_outcome === "Goal",
+  ).length
+  if (expectedGoals > 0) {
+    await expect(
+      page.locator('svg[aria-label="Soccer pitch"] [data-goal="true"]'),
+    ).toHaveCount(expectedGoals)
+    await expect(
+      page.locator("tbody").getByText("Goal", { exact: true }),
+    ).toHaveCount(expectedGoals)
+  }
+
   const firstShotRow = page.locator("tbody tr").first()
   await firstShotRow.click()
 

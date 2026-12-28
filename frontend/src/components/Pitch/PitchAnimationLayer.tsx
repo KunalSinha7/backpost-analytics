@@ -2,12 +2,15 @@ import type { EventPublic } from "@/client"
 import {
   type BallTimeline,
   formatEventClock,
+  formatEventOutcome,
   getCutWindowStart,
+  isGoalEvent,
   type TimelineSample,
   type TrailStyle,
 } from "@/lib/pitchAnimation"
 
 const FALLBACK_COLOR = "var(--muted-foreground)"
+const GOAL_RING_COLOR = "#F5C542"
 const FADING_TRAIL_LENGTH = 4
 const SHOT_PULSE_THRESHOLD = 0.68
 const RAIL_TEXT_COLOR = "rgba(247, 244, 236, 0.88)"
@@ -95,8 +98,12 @@ export function PitchAnimationLayer({
             cy={currentSegment.endY}
             r={2.3 + (sample.rawProgress - SHOT_PULSE_THRESHOLD) * 10}
             fill="none"
-            stroke={colorByTeam[currentSegment.event.team] ?? FALLBACK_COLOR}
-            strokeWidth={1.6}
+            stroke={
+              isGoalEvent(currentSegment.event)
+                ? GOAL_RING_COLOR
+                : (colorByTeam[currentSegment.event.team] ?? FALLBACK_COLOR)
+            }
+            strokeWidth={isGoalEvent(currentSegment.event) ? 2.2 : 1.6}
             opacity={Math.max(
               0,
               1 - (sample.rawProgress - SHOT_PULSE_THRESHOLD) / 0.32,
@@ -230,7 +237,10 @@ export function PitchBottomCaption({
         displayNameByPlayerName,
       )
     : ""
-  const actionBase = event ? ` · ${event.type_name}` : ""
+  const outcome = event ? formatEventOutcome(event) : null
+  const actionBase = event
+    ? ` · ${event.type_name}${outcome ? ` (${outcome})` : ""}`
+    : ""
   const recipientPart = event?.pass_recipient
     ? ` → ${formatLabeledPlayer(
         event.pass_recipient,

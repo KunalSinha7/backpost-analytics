@@ -9,9 +9,11 @@ import {
 } from "react"
 import type { EventPublic } from "@/client"
 import {
+  isGoalEvent,
   PITCH_LENGTH,
   PITCH_WIDTH,
   resolvePitchPoint,
+  shotMarkerRadius,
 } from "@/lib/pitchAnimation"
 
 export const STATIC_FRAME_PAD_X = 3.5
@@ -21,23 +23,13 @@ export const STATIC_VIEWBOX_HEIGHT = PITCH_WIDTH + STATIC_FRAME_PAD_Y * 2
 export const STATIC_SVG_THRESHOLD = 250
 
 const FALLBACK_COLOR = "var(--muted-foreground)"
+const GOAL_RING_COLOR = "#F5C542"
 
 interface PitchStaticCanvasProps {
   events: EventPublic[]
   colorByTeam: Record<string, string>
   onHoverEvent?: (event: EventPublic | null) => void
   onSelectEvent?: (event: EventPublic) => void
-}
-
-function radiusForType(typeName: string): number {
-  switch (typeName) {
-    case "Shot":
-      return 1.3
-    case "Pass":
-      return 1.0
-    default:
-      return 0.7
-  }
 }
 
 function resolveCssColor(
@@ -267,17 +259,30 @@ export function PitchStaticCanvas({
       )
       const px = toPxX(sx)
       const py = toPxY(sy)
-      const r = radiusForType(event.type_name) * scale
+      const r = shotMarkerRadius(event) * scale
+      const isGoal = isGoalEvent(event)
       ctx.fillStyle = teamStrokeCache.get(event.team) ?? fallbackStroke
 
       if (event.type_name === "Shot") {
         ctx.save()
         ctx.translate(px, py)
         ctx.rotate(Math.PI / 4)
+        ctx.globalAlpha = isGoal ? 1 : 0.78
         ctx.beginPath()
         ctx.rect(-r, -r, r * 2, r * 2)
         ctx.fill()
         ctx.stroke()
+        if (isGoal) {
+          const ringR = r + 0.5 * scale
+          ctx.globalAlpha = 1
+          ctx.strokeStyle = GOAL_RING_COLOR
+          ctx.lineWidth = 1.6
+          ctx.beginPath()
+          ctx.rect(-ringR, -ringR, ringR * 2, ringR * 2)
+          ctx.stroke()
+          ctx.strokeStyle = frameStroke
+          ctx.lineWidth = 0.8
+        }
         ctx.restore()
       } else {
         ctx.beginPath()

@@ -3,10 +3,13 @@ import type { EventPublic } from "../../src/client"
 import {
   buildBallTimeline,
   clampSegmentDurationMs,
+  formatEventOutcome,
   getCutWindowStart,
+  isGoalEvent,
   resolveAnimationScope,
   resolvePitchPoint,
   sampleTimelineAt,
+  shotMarkerRadius,
 } from "../../src/lib/pitchAnimation"
 
 function makeEvent(overrides: Partial<EventPublic> = {}): EventPublic {
@@ -32,6 +35,15 @@ function makeEvent(overrides: Partial<EventPublic> = {}): EventPublic {
       "ball_location_x" in overrides ? overrides.ball_location_x : null,
     ball_location_y:
       "ball_location_y" in overrides ? overrides.ball_location_y : null,
+    shot_statsbomb_xg:
+      "shot_statsbomb_xg" in overrides ? overrides.shot_statsbomb_xg : null,
+    shot_outcome: "shot_outcome" in overrides ? overrides.shot_outcome : null,
+    pass_outcome: "pass_outcome" in overrides ? overrides.pass_outcome : null,
+    goalkeeper_type:
+      "goalkeeper_type" in overrides ? overrides.goalkeeper_type : null,
+    duel_outcome: "duel_outcome" in overrides ? overrides.duel_outcome : null,
+    dribble_outcome:
+      "dribble_outcome" in overrides ? overrides.dribble_outcome : null,
     duration: "duration" in overrides ? overrides.duration : 1.0,
     under_pressure: overrides.under_pressure ?? null,
     off_camera: overrides.off_camera ?? null,
@@ -360,5 +372,58 @@ describe("pitchAnimation", () => {
     expect(timeline.segments[0].startY).toBeCloseTo(3.6, 4)
     expect(timeline.segments[1].startX).toBeCloseTo(50.0, 4)
     expect(timeline.segments[1].startY).toBeCloseTo(40.0, 4)
+  })
+
+  test("identifies goals, scales shot marker radius by xG, and formats event outcomes", () => {
+    const goalShot = makeEvent({
+      type_name: "Shot",
+      shot_outcome: "Goal",
+      shot_statsbomb_xg: 0.45,
+    })
+    const savedShot = makeEvent({
+      type_name: "Shot",
+      shot_outcome: "Saved",
+      shot_statsbomb_xg: 0.08,
+    })
+    const noXgShot = makeEvent({
+      type_name: "Shot",
+      shot_outcome: null,
+      shot_statsbomb_xg: null,
+    })
+
+    expect(isGoalEvent(goalShot)).toBe(true)
+    expect(isGoalEvent(savedShot)).toBe(false)
+    expect(isGoalEvent(makeEvent({ type_name: "Pass" }))).toBe(false)
+
+    expect(shotMarkerRadius(goalShot)).toBeGreaterThan(
+      shotMarkerRadius(savedShot),
+    )
+    expect(shotMarkerRadius(noXgShot)).toBeCloseTo(1.3, 4)
+    expect(shotMarkerRadius(makeEvent({ type_name: "Pass" }))).toBe(1.0)
+    expect(shotMarkerRadius(makeEvent({ type_name: "Carry" }))).toBe(0.7)
+
+    expect(formatEventOutcome(goalShot)).toBe("Goal · 0.45 xG")
+    expect(formatEventOutcome(savedShot)).toBe("Saved · 0.08 xG")
+    expect(
+      formatEventOutcome(
+        makeEvent({ type_name: "Goal Keeper", goalkeeper_type: "Shot Saved" }),
+      ),
+    ).toBe("Shot Saved")
+    expect(
+      formatEventOutcome(
+        makeEvent({ type_name: "Pass", pass_outcome: "Incomplete" }),
+      ),
+    ).toBe("Incomplete")
+    expect(
+      formatEventOutcome(
+        makeEvent({ type_name: "Duel", duel_outcome: "Success In Play" }),
+      ),
+    ).toBe("Success In Play")
+    expect(
+      formatEventOutcome(
+        makeEvent({ type_name: "Dribble", dribble_outcome: "Complete" }),
+      ),
+    ).toBe("Complete")
+    expect(formatEventOutcome(makeEvent({ type_name: "Carry" }))).toBeNull()
   })
 })

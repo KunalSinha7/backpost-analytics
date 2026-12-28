@@ -179,6 +179,30 @@ export type EventPublic = {
      */
     ball_location_y?: number | null;
     /**
+     * Shot Statsbomb Xg
+     */
+    shot_statsbomb_xg?: number | null;
+    /**
+     * Shot Outcome
+     */
+    shot_outcome?: string | null;
+    /**
+     * Pass Outcome
+     */
+    pass_outcome?: string | null;
+    /**
+     * Goalkeeper Type
+     */
+    goalkeeper_type?: string | null;
+    /**
+     * Duel Outcome
+     */
+    duel_outcome?: string | null;
+    /**
+     * Dribble Outcome
+     */
+    dribble_outcome?: string | null;
+    /**
      * Duration
      */
     duration?: number | null;

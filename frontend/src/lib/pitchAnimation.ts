@@ -355,3 +355,62 @@ export function formatEventClock(
 ): string {
   return `${event.minute}:${String(event.second).padStart(2, "0")}`
 }
+
+export function isGoalEvent(
+  event: Pick<EventPublic, "type_name" | "shot_outcome">,
+): boolean {
+  return event.type_name === "Shot" && event.shot_outcome === "Goal"
+}
+
+export function shotMarkerRadius(
+  event: Pick<EventPublic, "type_name" | "shot_statsbomb_xg">,
+): number {
+  switch (event.type_name) {
+    case "Shot":
+      return event.shot_statsbomb_xg != null
+        ? 1.05 +
+            Math.min(
+              1.15,
+              Math.sqrt(Math.max(0, event.shot_statsbomb_xg)) * 1.45,
+            )
+        : 1.3
+    case "Pass":
+      return 1.0
+    default:
+      return 0.7
+  }
+}
+
+export function formatEventOutcome(
+  event: Pick<
+    EventPublic,
+    | "type_name"
+    | "shot_outcome"
+    | "shot_statsbomb_xg"
+    | "goalkeeper_type"
+    | "pass_outcome"
+    | "duel_outcome"
+    | "dribble_outcome"
+  >,
+): string | null {
+  switch (event.type_name) {
+    case "Shot": {
+      const parts: string[] = []
+      if (event.shot_outcome) parts.push(event.shot_outcome)
+      if (event.shot_statsbomb_xg != null) {
+        parts.push(`${event.shot_statsbomb_xg.toFixed(2)} xG`)
+      }
+      return parts.length > 0 ? parts.join(" · ") : null
+    }
+    case "Goal Keeper":
+      return event.goalkeeper_type ?? null
+    case "Pass":
+      return event.pass_outcome ?? null
+    case "Duel":
+      return event.duel_outcome ?? null
+    case "Dribble":
+      return event.dribble_outcome ?? null
+    default:
+      return null
+  }
+}

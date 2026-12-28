@@ -216,6 +216,30 @@
             ],
             "title": "Ball Location Y"
           },
+          "dribble_outcome": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dribble Outcome"
+          },
+          "duel_outcome": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duel Outcome"
+          },
           "duration": {
             "anyOf": [
               {
@@ -248,6 +272,18 @@
               }
             ],
             "title": "End Location Y"
+          },
+          "goalkeeper_type": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Goalkeeper Type"
           },
           "id": {
             "format": "uuid",
@@ -310,6 +346,18 @@
               }
             ],
             "title": "Out"
+          },
+          "pass_outcome": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pass Outcome"
           },
           "pass_recipient": {
             "anyOf": [
@@ -389,6 +437,29 @@
           "second": {
             "title": "Second",
             "type": "integer"
+          },
+          "shot_outcome": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shot Outcome"
+          },
+          "shot_statsbomb_xg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shot Statsbomb Xg"
           },
           "statsbomb_id": {
             "maxLength": 36,

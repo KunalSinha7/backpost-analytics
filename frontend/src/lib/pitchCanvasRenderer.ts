@@ -1,7 +1,9 @@
 import {
   type BallTimeline,
   formatEventClock,
+  formatEventOutcome,
   getCutWindowStart,
+  isGoalEvent,
   PITCH_LENGTH,
   PITCH_WIDTH,
   type TimelineSample,
@@ -569,9 +571,12 @@ export function renderTimelineFrameToCanvas(
   if (event.type_name === "Shot" && sample.rawProgress > SHOT_PULSE_THRESHOLD) {
     const pulseProgress = (sample.rawProgress - SHOT_PULSE_THRESHOLD) / 0.32
     ctx.save()
-    ctx.strokeStyle =
-      event.team === options.homeTeam ? palette.home : palette.away
-    ctx.lineWidth = Math.max(1.2, scale * 0.35)
+    ctx.strokeStyle = isGoalEvent(event)
+      ? "#F5C542"
+      : event.team === options.homeTeam
+        ? palette.home
+        : palette.away
+    ctx.lineWidth = Math.max(1.2, scale * (isGoalEvent(event) ? 0.5 : 0.35))
     ctx.globalAlpha = Math.max(0, 1 - pulseProgress)
     ctx.beginPath()
     ctx.arc(
@@ -628,10 +633,11 @@ export function renderTimelineFrameToCanvas(
     ctx.fill()
 
     const actor = formatCaptionPlayer(event.player, options, event.player_id)
+    const outcome = formatEventOutcome(event)
     const recipient = event.pass_recipient
       ? ` → ${formatCaptionPlayer(event.pass_recipient, options)}`
       : ""
-    const rawCaption = `${formatEventClock(event)} · ${actor} · ${event.type_name}${recipient}`
+    const rawCaption = `${formatEventClock(event)} · ${actor} · ${event.type_name}${outcome ? ` (${outcome})` : ""}${recipient}`
     const hasCoords = event.location_x != null && event.location_y != null
     const maxCaptionWidth = hasCoords ? px(101) - px(3.2) : px(119.5) - px(3.2)
 

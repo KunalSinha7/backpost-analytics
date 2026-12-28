@@ -47,6 +47,8 @@ import {
   buildBallTimeline,
   type Frame360Snapshot,
   formatEventClock,
+  formatEventOutcome,
+  isGoalEvent,
   resolveAnimationScope,
   resolvePitchPoint,
   type ShotFreezePlayer,
@@ -747,6 +749,13 @@ function MatchVisualizeContent({
       : `${match.home_team} vs ${match.away_team}`
 
   const selectedCoords = selectedEvent ? formatCoords(selectedEvent) : null
+  const selectedOutcome = selectedEvent
+    ? formatEventOutcome(selectedEvent)
+    : null
+  const hasShotInView = useMemo(
+    () => filteredEvents.some((event) => event.type_name === "Shot"),
+    [filteredEvents],
+  )
 
   return (
     <Suspense fallback={<PendingTable />}>
@@ -785,6 +794,15 @@ function MatchVisualizeContent({
                 </div>
               )
             })}
+            {hasShotInView && (
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span
+                  aria-hidden="true"
+                  className="size-2.5 shrink-0 rotate-45 border-2 border-[#F5C542] bg-foreground/80"
+                />
+                <span>Goal</span>
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground tabular-nums">
             <span>
@@ -907,7 +925,11 @@ function MatchVisualizeContent({
                       {hoveredEvent.player ?? "Unknown player"}
                     </div>
                     <div className="text-[11px] opacity-80">
-                      {hoveredEvent.type_name} · {formatTime(hoveredEvent)}
+                      {hoveredEvent.type_name}
+                      {formatEventOutcome(hoveredEvent)
+                        ? ` · ${formatEventOutcome(hoveredEvent)}`
+                        : ""}
+                      {` · ${formatTime(hoveredEvent)}`}
                     </div>
                     <div className="mt-0.5 text-[10px] opacity-70">
                       Click to animate event
@@ -1088,6 +1110,20 @@ function MatchVisualizeContent({
                     </span>
                     {" · "}
                     <span>{selectedEvent.type_name}</span>
+                    {selectedOutcome && (
+                      <>
+                        {" · "}
+                        <span
+                          className={
+                            isGoalEvent(selectedEvent)
+                              ? "font-semibold text-[#D4A017] dark:text-[#F5C542]"
+                              : undefined
+                          }
+                        >
+                          {selectedOutcome}
+                        </span>
+                      </>
+                    )}
                     {" · "}
                     <span>{selectedEvent.team}</span>
                     {selectedEvent.play_pattern_name && (
@@ -1148,11 +1184,15 @@ function MatchVisualizeContent({
                     ) : (
                       visibleEvents.map((event) => {
                         const isSelected = event.id === logSelectedEventId
+                        const isGoal = isGoalEvent(event)
+                        const outcome = formatEventOutcome(event)
                         const coords = formatCoords(event)
                         const flags = eventFlags(event)
-                        const secondaryDetail = event.pass_recipient
-                          ? `→ ${event.pass_recipient}`
-                          : event.play_pattern_name
+                        const secondaryDetail =
+                          outcome ??
+                          (event.pass_recipient
+                            ? `→ ${event.pass_recipient}`
+                            : event.play_pattern_name)
 
                         return (
                           <tr
@@ -1192,11 +1232,16 @@ function MatchVisualizeContent({
                               </div>
                             </td>
                             <td className="max-w-[96px] sm:max-w-[160px] py-2 pr-2 sm:pr-3">
-                              <div className="text-xs text-foreground">
-                                {event.type_name}
+                              <div className="flex items-center gap-1.5 text-xs text-foreground">
+                                <span>{event.type_name}</span>
+                                {isGoal && (
+                                  <span className="rounded-xs bg-[#F5C542]/20 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#9A6F00] dark:text-[#F5C542]">
+                                    Goal
+                                  </span>
+                                )}
                               </div>
                               {secondaryDetail && (
-                                <div className="truncate text-[11px] text-muted-foreground">
+                                <div className="truncate text-[11px] text-muted-foreground tabular-nums">
                                   {secondaryDetail}
                                 </div>
                               )}
