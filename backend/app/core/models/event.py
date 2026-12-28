@@ -19,6 +19,8 @@ class EventBase(SQLModel):
     location_y: float | None = None
     end_location_x: float | None = None
     end_location_y: float | None = None
+    ball_location_x: float | None = None
+    ball_location_y: float | None = None
     duration: float | None = None
     under_pressure: bool | None = None
     off_camera: bool | None = None

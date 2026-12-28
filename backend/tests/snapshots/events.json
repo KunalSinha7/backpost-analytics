@@ -2,6 +2,8 @@
   "count": 3,
   "data": [
     {
+      "ball_location_x": null,
+      "ball_location_y": null,
       "duration": null,
       "end_location_x": null,
       "end_location_y": null,
@@ -28,6 +30,8 @@
       "under_pressure": null
     },
     {
+      "ball_location_x": null,
+      "ball_location_y": null,
       "duration": 1.25,
       "end_location_x": 72.5,
       "end_location_y": 41.0,
@@ -54,6 +58,8 @@
       "under_pressure": true
     },
     {
+      "ball_location_x": null,
+      "ball_location_y": null,
       "duration": 0.5,
       "end_location_x": 120.0,
       "end_location_y": 40.0,

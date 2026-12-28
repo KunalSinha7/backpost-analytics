@@ -9,7 +9,6 @@ import {
 import {
   buildPlayerTimelineModel,
   DEFAULT_PLAYER_360_OPTIONS,
-  resolveFrame360Mirror,
   samplePlayersAt,
   solveMinCostAssignment,
 } from "@/lib/pitchPlayers360"
@@ -464,90 +463,5 @@ describe("pitchPlayers360", () => {
       true,
     )
     expect(sample.players.find((p) => p.jerseyNumber === 1)?.isHome).toBe(false)
-  })
-
-  test("unflips 180-degree inverted StatsBomb 360 frames while preserving teammate teams", () => {
-    const events = [
-      makeEvent({
-        id: "carry",
-        index: 277,
-        team: "Away FC",
-        possession_team_name: "Away FC",
-        type_name: "Carry",
-        location_x: 93.6,
-        location_y: 76.4,
-        end_location_x: 97.1,
-        end_location_y: 77.7,
-        duration: 1.05,
-      }),
-      makeEvent({
-        id: "dribble",
-        index: 278,
-        team: "Away FC",
-        possession_team_name: "Away FC",
-        type_name: "Dribble",
-        location_x: 97.1,
-        location_y: 77.7,
-        end_location_x: null,
-        end_location_y: null,
-        duration: 0,
-      }),
-    ]
-
-    const framesByEventId: Record<string, Frame360Snapshot> = {
-      carry: {
-        visible_area: [68.6, 80, 64, 27.4, 85.1, 21.5, 113, 80, 68.6, 80],
-        freeze_frame: [
-          {
-            location: [93.6, 76.4],
-            teammate: true,
-            actor: true,
-            keeper: false,
-          },
-          {
-            location: [95.0, 74.0],
-            teammate: false,
-            actor: false,
-            keeper: false,
-          },
-        ],
-      },
-      dribble: {
-        visible_area: [30.7, 55.7, 0.1, 0, 43.4, 0, 51.9, 48.5, 30.7, 55.7],
-        freeze_frame: [
-          {
-            location: [23.4, 0.8],
-            teammate: true,
-            actor: true,
-            keeper: false,
-          },
-          {
-            location: [24.2, 4.1],
-            teammate: false,
-            actor: false,
-            keeper: false,
-          },
-        ],
-      },
-    }
-
-    const timeline = buildBallTimeline(events, "Away FC", { framesByEventId })
-    expect(resolveFrame360Mirror(timeline.segments[0])).toBe(true)
-    expect(resolveFrame360Mirror(timeline.segments[1])).toBe(false)
-
-    const model = buildPlayerTimelineModel(timeline, "Home FC")
-    const dribbleFrame = model.frames[1]
-    const actor = dribbleFrame.players.find((p) => p.isActor)!
-    const defender = dribbleFrame.players.find((p) => !p.isActor)!
-
-    expect(actor.x).toBeLessThan(60)
-    expect(actor.isHome).toBe(false)
-    expect(defender.x).toBeLessThan(60)
-    expect(defender.isHome).toBe(true)
-    expect(dribbleFrame.visibleArea).not.toBeNull()
-    for (let i = 0; i < dribbleFrame.visibleArea!.length; i += 2) {
-      expect(dribbleFrame.visibleArea![i]).toBeLessThan(60)
-    }
-    expect(model.frames[0].nextMatchesByCurr.size).toBe(2)
   })
 })

@@ -171,6 +171,14 @@ export type EventPublic = {
      */
     end_location_y?: number | null;
     /**
+     * Ball Location X
+     */
+    ball_location_x?: number | null;
+    /**
+     * Ball Location Y
+     */
+    ball_location_y?: number | null;
+    /**
      * Duration
      */
     duration?: number | null;

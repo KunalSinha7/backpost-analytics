@@ -28,6 +28,10 @@ function makeEvent(overrides: Partial<EventPublic> = {}): EventPublic {
       "end_location_x" in overrides ? overrides.end_location_x : 60,
     end_location_y:
       "end_location_y" in overrides ? overrides.end_location_y : 35,
+    ball_location_x:
+      "ball_location_x" in overrides ? overrides.ball_location_x : null,
+    ball_location_y:
+      "ball_location_y" in overrides ? overrides.ball_location_y : null,
     duration: "duration" in overrides ? overrides.duration : 1.0,
     under_pressure: overrides.under_pressure ?? null,
     off_camera: overrides.off_camera ?? null,
@@ -321,66 +325,40 @@ describe("pitchAnimation", () => {
     expect(singlePossIndex.label).toBe("Index 2–4")
   })
 
-  test("parks the ball during contiguous Pressure events and keeps standalone Pressure coordinates", () => {
+  test("uses ball_location_x/y when provided and falls back to location_x/y", () => {
     const timeline = buildBallTimeline(
       [
         makeEvent({
-          id: "pass-1",
-          index: 274,
-          team: "Away FC",
-          type_name: "Pass",
-          location_x: 72.7,
-          location_y: 80.0,
-          end_location_x: 93.6,
-          end_location_y: 76.4,
-        }),
-        makeEvent({
-          id: "press-1",
+          id: "press-with-ball-loc",
           index: 275,
           team: "Home FC",
           type_name: "Pressure",
           location_x: 24.8,
           location_y: 4.2,
+          ball_location_x: 26.4,
+          ball_location_y: 3.6,
           end_location_x: null,
           end_location_y: null,
         }),
         makeEvent({
-          id: "receipt-1",
+          id: "fallback-loc",
           index: 276,
-          team: "Away FC",
-          type_name: "Ball Receipt*",
-          location_x: 93.6,
-          location_y: 76.4,
-          end_location_x: null,
-          end_location_y: null,
-        }),
-      ],
-      "Away FC",
-    )
-
-    const [passSeg, pressSeg, receiptSeg] = timeline.segments
-    expect(pressSeg.startX).toBeCloseTo(passSeg.endX, 4)
-    expect(pressSeg.startY).toBeCloseTo(passSeg.endY, 4)
-    expect(pressSeg.endX).toBeCloseTo(receiptSeg.startX, 4)
-    expect(pressSeg.endY).toBeCloseTo(receiptSeg.startY, 4)
-    expect(pressSeg.hasTravel).toBe(false)
-
-    const standalone = buildBallTimeline(
-      [
-        makeEvent({
-          id: "solo-press",
-          index: 10,
           team: "Home FC",
-          type_name: "Pressure",
-          location_x: 24.8,
-          location_y: 4.2,
+          type_name: "Pass",
+          location_x: 50.0,
+          location_y: 40.0,
+          ball_location_x: null,
+          ball_location_y: null,
           end_location_x: null,
           end_location_y: null,
         }),
       ],
       "Away FC",
     )
-    expect(standalone.segments[0].startX).toBeCloseTo(24.8, 4)
-    expect(standalone.segments[0].startY).toBeCloseTo(4.2, 4)
+
+    expect(timeline.segments[0].startX).toBeCloseTo(26.4, 4)
+    expect(timeline.segments[0].startY).toBeCloseTo(3.6, 4)
+    expect(timeline.segments[1].startX).toBeCloseTo(50.0, 4)
+    expect(timeline.segments[1].startY).toBeCloseTo(40.0, 4)
   })
 })

@@ -959,3 +959,271 @@ def test_transform_all_enqueues_every_raw_match_and_competition_season(
     }
     assert "transform:match:statsbomb:97051" in _todo(db, "transform")
     _finish_jobs(db)
+
+
+def test_normalize_flipped_360_frame_preserves_teammates(db: Session) -> None:
+    events = events_payload(
+        event_payload(
+            277,
+            event_id="97060-ev-carry",
+            type_name="Carry",
+            team=AWAY,
+            possession=8,
+            location=[93.6, 76.4],
+            carry={"end_location": [97.1, 77.7]},
+        ),
+        event_payload(
+            278,
+            event_id="97060-ev-dribble",
+            type_name="Dribble",
+            team=AWAY,
+            possession=8,
+            location=[97.1, 77.7],
+        ),
+    )
+    frames = [
+        {
+            "event_uuid": "97060-ev-carry",
+            "visible_area": [68.6, 80.0, 64.0, 27.4, 85.1, 21.5, 113.0, 80.0],
+            "freeze_frame": [
+                {
+                    "actor": True,
+                    "keeper": False,
+                    "location": [93.6, 76.4],
+                    "teammate": True,
+                },
+                {
+                    "actor": False,
+                    "keeper": False,
+                    "location": [95.0, 74.0],
+                    "teammate": False,
+                },
+            ],
+        },
+        {
+            "event_uuid": "97060-ev-dribble",
+            "visible_area": [30.7, 55.7, 0.1, 0.0, 43.4, 0.0, 51.9, 48.5],
+            "freeze_frame": [
+                {
+                    "actor": True,
+                    "keeper": False,
+                    "location": [23.4, 0.8],
+                    "teammate": True,
+                },
+                {
+                    "actor": False,
+                    "keeper": False,
+                    "location": [24.2, 4.1],
+                    "teammate": False,
+                },
+            ],
+        },
+    ]
+
+    store_and_transform(
+        db, "97060", matches=match_payload(97060), events=events, frames=frames
+    )
+    stored = {
+        row.event_statsbomb_id: row
+        for row in db.exec(
+            select(Frame360).where(Frame360.match_id == _match(db, 97060).id)
+        ).all()
+    }
+    carry_frame = stored["97060-ev-carry"]
+    dribble_frame = stored["97060-ev-dribble"]
+
+    assert carry_frame.freeze_frame[0]["location"] == [93.6, 76.4]
+    actor = next(p for p in dribble_frame.freeze_frame if p["actor"])
+    defender = next(p for p in dribble_frame.freeze_frame if not p["actor"])
+    assert actor["location"][0] == pytest.approx(96.6)
+    assert actor["location"][1] == pytest.approx(79.2)
+    assert actor["teammate"] is True
+    assert defender["location"][0] == pytest.approx(95.8)
+    assert defender["location"][1] == pytest.approx(75.9)
+    assert defender["teammate"] is False
+    assert dribble_frame.visible_area[0] == pytest.approx(89.3)
+    assert dribble_frame.visible_area[1] == pytest.approx(24.3)
+
+
+def test_normalize_near_center_360_frame_uses_previous_centroid(db: Session) -> None:
+    events = events_payload(
+        event_payload(
+            10,
+            event_id="97061-ev-prev",
+            type_name="Pass",
+            team=HOME,
+            possession=3,
+            location=[55.0, 40.0],
+        ),
+        event_payload(
+            11,
+            event_id="97061-ev-center",
+            type_name="Duel",
+            team=AWAY,
+            possession=3,
+            location=[60.0, 40.0],
+        ),
+    )
+    frames = [
+        {
+            "event_uuid": "97061-ev-prev",
+            "visible_area": [10.0, 10.0, 60.0, 10.0, 60.0, 70.0, 10.0, 70.0],
+            "freeze_frame": [
+                {
+                    "actor": True,
+                    "keeper": False,
+                    "location": [55.0, 40.0],
+                    "teammate": True,
+                }
+            ],
+        },
+        {
+            "event_uuid": "97061-ev-center",
+            "visible_area": [10.0, 10.0, 60.0, 10.0, 60.0, 70.0, 10.0, 70.0],
+            "freeze_frame": [
+                {
+                    "actor": True,
+                    "keeper": False,
+                    "location": [60.0, 40.0],
+                    "teammate": True,
+                }
+            ],
+        },
+    ]
+
+    store_and_transform(
+        db, "97061", matches=match_payload(97061), events=events, frames=frames
+    )
+    stored = db.exec(
+        select(Frame360).where(Frame360.event_statsbomb_id == "97061-ev-center")
+    ).one()
+    xs = stored.visible_area[0::2]
+    assert all(x >= 60.0 for x in xs)
+
+
+def test_ball_location_normalized_for_off_ball_events(db: Session) -> None:
+    events = events_payload(
+        event_payload(
+            1,
+            event_id="97062-solo-press",
+            type_name="Pressure",
+            team=HOME,
+            possession=1,
+            location=[24.8, 4.2],
+        ),
+        event_payload(
+            2,
+            event_id="97062-pass",
+            type_name="Pass",
+            team=AWAY,
+            possession=2,
+            location=[72.7, 80.0],
+            **{"pass": {"end_location": [93.6, 76.4]}},
+        ),
+        event_payload(
+            3,
+            event_id="97062-press",
+            type_name="Pressure",
+            team=HOME,
+            possession=2,
+            location=[10.0, 10.0],
+        ),
+        event_payload(
+            4,
+            event_id="97062-dribbled-past",
+            type_name="Dribbled Past",
+            team=HOME,
+            possession=2,
+            location=[12.0, 12.0],
+        ),
+        event_payload(
+            5,
+            event_id="97062-offside",
+            type_name="Offside",
+            team=AWAY,
+            possession=2,
+            location=[110.0, 20.0],
+        ),
+        event_payload(
+            6,
+            event_id="97062-shield",
+            type_name="Shield",
+            team=AWAY,
+            possession=2,
+            location=[118.0, 79.0],
+        ),
+        event_payload(
+            7,
+            event_id="97062-foul",
+            type_name="Foul Committed",
+            team=HOME,
+            possession=2,
+            location=[20.0, 30.0],
+        ),
+        event_payload(
+            8,
+            event_id="97062-shot",
+            type_name="Shot",
+            team=AWAY,
+            possession=2,
+            location=[105.0, 40.0],
+            shot={"end_location": [120.0, 41.0]},
+        ),
+        event_payload(
+            9,
+            event_id="97062-gk-faced",
+            type_name="Goal Keeper",
+            team=HOME,
+            possession=2,
+            location=[6.0, 40.0],
+            goalkeeper={"type": {"id": 30, "name": "Shot Faced"}},
+        ),
+        event_payload(
+            10,
+            event_id="97062-gk-conceded",
+            type_name="Goal Keeper",
+            team=HOME,
+            possession=2,
+            location=[5.0, 38.0],
+            goalkeeper={"type": {"id": 26, "name": "Goal Conceded"}},
+        ),
+        event_payload(
+            11,
+            event_id="97062-gk-saved",
+            type_name="Goal Keeper",
+            team=HOME,
+            possession=2,
+            location=[4.0, 37.0],
+            goalkeeper={"type": {"id": 31, "name": "Shot Saved"}},
+        ),
+    )
+
+    store_and_transform(db, "97062", matches=match_payload(97062), events=events)
+    rows = {
+        e.statsbomb_id: e
+        for e in db.exec(
+            select(Event).where(Event.match_id == _match(db, 97062).id)
+        ).all()
+    }
+
+    solo = rows["97062-solo-press"]
+    assert (solo.ball_location_x, solo.ball_location_y) == (24.8, 4.2)
+
+    for sid in ("97062-press", "97062-dribbled-past", "97062-foul"):
+        ev = rows[sid]
+        assert ev.ball_location_x == pytest.approx(26.4)
+        assert ev.ball_location_y == pytest.approx(3.6)
+        assert ev.location_x != ev.ball_location_x
+
+    for sid in ("97062-offside", "97062-shield"):
+        ev = rows[sid]
+        assert ev.ball_location_x == pytest.approx(93.6)
+        assert ev.ball_location_y == pytest.approx(76.4)
+
+    for sid in ("97062-gk-faced", "97062-gk-conceded"):
+        ev = rows[sid]
+        assert ev.ball_location_x == pytest.approx(0.0)
+        assert ev.ball_location_y == pytest.approx(39.0)
+
+    saved = rows["97062-gk-saved"]
+    assert (saved.ball_location_x, saved.ball_location_y) == (4.0, 37.0)

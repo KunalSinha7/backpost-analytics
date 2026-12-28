@@ -2,6 +2,8 @@
   "count": 1,
   "data": [
     {
+      "ball_location_x": null,
+      "ball_location_y": null,
       "duration": 1.25,
       "end_location_x": 72.5,
       "end_location_y": 41.0,

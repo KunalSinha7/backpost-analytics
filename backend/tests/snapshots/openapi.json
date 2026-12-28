@@ -194,6 +194,28 @@
       },
       "EventPublic": {
         "properties": {
+          "ball_location_x": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ball Location X"
+          },
+          "ball_location_y": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ball Location Y"
+          },
           "duration": {
             "anyOf": [
               {

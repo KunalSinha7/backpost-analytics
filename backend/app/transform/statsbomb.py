@@ -7,6 +7,7 @@ the row models below parse them as they parsed DataFrame rows.
 """
 
 import logging
+import math
 from collections.abc import Mapping
 from typing import Any
 
@@ -30,6 +31,14 @@ from app.transform.canonical import (
 )
 
 logger = logging.getLogger(__name__)
+
+PITCH_LENGTH = 120.0
+PITCH_WIDTH = 80.0
+MAX_CONTIGUOUS_INDEX_GAP = 2
+OFF_BALL_EVENT_TYPES = frozenset(
+    {"Pressure", "Dribbled Past", "Offside", "Shield", "Foul Committed"}
+)
+NON_TOUCH_GK_TYPES = frozenset({"Shot Faced", "Goal Conceded"})
 
 END_LOCATION_FIELDS = ("pass_end_location", "shot_end_location", "carry_end_location")
 
@@ -292,6 +301,194 @@ def _team(external_id: Any, name: str | None) -> TeamRef | None:
     return TeamRef(str(external_id), name or "")
 
 
+def _is_off_ball_event(event: EventData) -> bool:
+    type_name = event.columns.get("type_name")
+    if type_name in OFF_BALL_EVENT_TYPES:
+        return True
+    return (
+        type_name == "Goal Keeper"
+        and event.columns.get("goalkeeper_type") in NON_TOUCH_GK_TYPES
+    )
+
+
+def _to_home_frame(point: tuple[float, float], is_home: bool) -> tuple[float, float]:
+    return point if is_home else (PITCH_LENGTH - point[0], PITCH_WIDTH - point[1])
+
+
+def _populate_ball_locations(
+    events: list[EventData], home_team_external_id: str
+) -> None:
+    prev_event: EventData | None = None
+    last_ball_home: tuple[float, float] | None = None
+
+    for event in sorted(events, key=lambda e: int(e.columns["index"])):
+        if (
+            prev_event is None
+            or event.columns.get("period") != prev_event.columns.get("period")
+            or event.columns.get("possession") != prev_event.columns.get("possession")
+            or int(event.columns["index"]) - int(prev_event.columns["index"])
+            > MAX_CONTIGUOUS_INDEX_GAP
+        ):
+            last_ball_home = None
+
+        is_home = event.team.external_id == home_team_external_id
+        off_ball = _is_off_ball_event(event)
+
+        if off_ball and last_ball_home is not None:
+            bx, by = _to_home_frame(last_ball_home, is_home)
+            event.columns["ball_location_x"] = bx
+            event.columns["ball_location_y"] = by
+        else:
+            lx = event.columns.get("location_x")
+            ly = event.columns.get("location_y")
+            event.columns["ball_location_x"] = lx
+            event.columns["ball_location_y"] = ly
+            if not off_ball and lx is not None and ly is not None:
+                ex = event.columns.get("end_location_x")
+                ey = event.columns.get("end_location_y")
+                end_x = ex if ex is not None and ey is not None else lx
+                end_y = ey if ex is not None and ey is not None else ly
+                last_ball_home = _to_home_frame((float(end_x), float(end_y)), is_home)
+
+        prev_event = event
+
+
+def _visible_area_centroid(visible_area: list[Any]) -> tuple[float, float] | None:
+    points: list[tuple[float, float]] = []
+    for i in range(0, len(visible_area) - 1, 2):
+        x, y = visible_area[i], visible_area[i + 1]
+        if isinstance(x, int | float) and isinstance(y, int | float):
+            points.append((float(x), float(y)))
+    if (
+        len(points) >= 2
+        and math.hypot(points[0][0] - points[-1][0], points[0][1] - points[-1][1])
+        < 1e-3
+    ):
+        points.pop()
+    if len(points) < 3:
+        return None
+    n = len(points)
+    return (sum(p[0] for p in points) / n, sum(p[1] for p in points) / n)
+
+
+def _flip_frame(frame: FrameData) -> FrameData:
+    flipped_area = [
+        PITCH_LENGTH - v
+        if i % 2 == 0
+        else PITCH_WIDTH - v
+        if isinstance(v, int | float)
+        else v
+        for i, v in enumerate(frame.visible_area)
+    ]
+    flipped_players: list[Any] = []
+    for entry in frame.freeze_frame:
+        if isinstance(entry, dict):
+            loc = entry.get("location")
+            if (
+                isinstance(loc, list)
+                and len(loc) >= 2
+                and isinstance(loc[0], int | float)
+                and isinstance(loc[1], int | float)
+            ):
+                flipped_players.append(
+                    {
+                        **entry,
+                        "location": [PITCH_LENGTH - loc[0], PITCH_WIDTH - loc[1]],
+                    }
+                )
+                continue
+        flipped_players.append(entry)
+    return FrameData(
+        event_external_id=frame.event_external_id,
+        visible_area=flipped_area,
+        freeze_frame=flipped_players,
+    )
+
+
+def _normalize_frames(
+    events: list[EventData],
+    frames: list[FrameData],
+    home_team_external_id: str,
+) -> list[FrameData]:
+    frames_by_id = {frame.event_external_id: frame for frame in frames}
+    normalized_by_id: dict[str, FrameData] = {}
+    prev_frame_event: EventData | None = None
+    prev_home_centroid: tuple[float, float] | None = None
+
+    for event in sorted(events, key=lambda e: int(e.columns["index"])):
+        frame = frames_by_id.get(event.external_id)
+        if frame is None:
+            continue
+
+        if (
+            prev_frame_event is None
+            or event.columns.get("period") != prev_frame_event.columns.get("period")
+            or int(event.columns["index"]) - int(prev_frame_event.columns["index"])
+            > MAX_CONTIGUOUS_INDEX_GAP
+        ):
+            prev_home_centroid = None
+
+        is_home = event.team.external_id == home_team_external_id
+        should_flip: bool | None = None
+
+        actor = next(
+            (
+                entry
+                for entry in frame.freeze_frame
+                if isinstance(entry, dict) and entry.get("actor")
+            ),
+            None,
+        )
+        ex = event.columns.get("location_x")
+        ey = event.columns.get("location_y")
+        actor_loc = actor.get("location") if actor is not None else None
+        if (
+            isinstance(actor_loc, list)
+            and len(actor_loc) >= 2
+            and isinstance(actor_loc[0], int | float)
+            and isinstance(actor_loc[1], int | float)
+            and ex is not None
+            and ey is not None
+        ):
+            ax, ay = float(actor_loc[0]), float(actor_loc[1])
+            fx, fy = float(ex), float(ey)
+            dist_same = math.hypot(ax - fx, ay - fy)
+            dist_flipped = math.hypot(ax - (PITCH_LENGTH - fx), ay - (PITCH_WIDTH - fy))
+            if dist_flipped + 5.0 < dist_same:
+                should_flip = True
+            elif dist_same + 5.0 < dist_flipped:
+                should_flip = False
+
+        if should_flip is None:
+            centroid = _visible_area_centroid(frame.visible_area)
+            if centroid is not None and prev_home_centroid is not None:
+                same_home = _to_home_frame(centroid, is_home)
+                flipped_home = _to_home_frame(centroid, not is_home)
+                dist_same_c = math.hypot(
+                    same_home[0] - prev_home_centroid[0],
+                    same_home[1] - prev_home_centroid[1],
+                )
+                dist_flipped_c = math.hypot(
+                    flipped_home[0] - prev_home_centroid[0],
+                    flipped_home[1] - prev_home_centroid[1],
+                )
+                should_flip = dist_flipped_c + 5.0 < dist_same_c
+            else:
+                should_flip = False
+
+        normalized = _flip_frame(frame) if should_flip else frame
+        normalized_by_id[frame.event_external_id] = normalized
+        norm_centroid = _visible_area_centroid(normalized.visible_area)
+        prev_home_centroid = (
+            _to_home_frame(norm_centroid, is_home)
+            if norm_centroid is not None
+            else None
+        )
+        prev_frame_event = event
+
+    return [normalized_by_id.get(frame.event_external_id, frame) for frame in frames]
+
+
 class StatsBombAdapter:
     """Implements `app.transform.canonical.SourceAdapter` for StatsBomb."""
 
@@ -347,6 +544,18 @@ class StatsBombAdapter:
         events = payloads.get(RawKind.EVENTS)
         lineups = payloads.get(RawKind.LINEUPS)
         frames = payloads.get(RawKind.FRAMES)
+        parsed_events = (
+            None
+            if events is None
+            else [e for e in (self._event(v) for v in events.values()) if e is not None]
+        )
+        parsed_frames = None if frames is None else self._frames(frames)
+        if parsed_events is not None:
+            _populate_ball_locations(parsed_events, home.external_id)
+        if parsed_events is not None and parsed_frames is not None:
+            parsed_frames = _normalize_frames(
+                parsed_events, parsed_frames, home.external_id
+            )
         return MatchData(
             external_id=str(row.match_id),
             competition_season=CompetitionSeasonData(
@@ -390,17 +599,9 @@ class StatsBombAdapter:
                 "last_updated": row.last_updated,
                 "match_status_360": row.match_status_360,
             },
-            events=(
-                None
-                if events is None
-                else [
-                    e
-                    for e in (self._event(v) for v in events.values())
-                    if e is not None
-                ]
-            ),
+            events=parsed_events,
             lineups=None if lineups is None else self._lineups(lineups),
-            frames=None if frames is None else self._frames(frames),
+            frames=parsed_frames,
         )
 
     def _event(self, payload: dict[str, Any]) -> EventData | None:
