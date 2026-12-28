@@ -7,6 +7,11 @@ import {
   type TimelineSample,
   type TrailStyle,
 } from "@/lib/pitchAnimation"
+import {
+  type Player360Options,
+  type PlayerTimelineModel,
+  samplePlayersAt,
+} from "@/lib/pitchPlayers360"
 
 export type ExportThemeMode = "match" | "paper" | "dark"
 
@@ -43,6 +48,10 @@ export interface GifFrameOptions {
   palette: ResolvedPitchPalette
   jerseyByPlayerId?: Record<string, number>
   jerseyByPlayerName?: Record<string, number>
+  displayNameByPlayerId?: Record<string, string>
+  displayNameByPlayerName?: Record<string, string>
+  playerModel?: PlayerTimelineModel | null
+  playerOptions?: Player360Options
 }
 
 const FRAME_PAD_X = 3.5
@@ -134,10 +143,32 @@ function formatCaptionPlayer(
   playerId?: string | null,
 ): string {
   if (!name) return "—"
+  const shortName =
+    (playerId ? options.displayNameByPlayerId?.[playerId] : undefined) ??
+    options.displayNameByPlayerName?.[name] ??
+    name
   const jersey =
     (playerId ? options.jerseyByPlayerId?.[playerId] : undefined) ??
     options.jerseyByPlayerName?.[name]
-  return jersey != null ? `#${jersey} ${name}` : name
+  return jersey != null ? `#${jersey} ${shortName}` : shortName
+}
+
+function fitCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+): string {
+  if (typeof ctx.measureText !== "function") return text
+  const initial = ctx.measureText(text)
+  if (!initial || initial.width <= maxWidth) return text
+  let trimmed = text
+  while (
+    trimmed.length > 1 &&
+    (ctx.measureText(`${trimmed}…`)?.width ?? 0) > maxWidth
+  ) {
+    trimmed = trimmed.slice(0, -1)
+  }
+  return `${trimmed.trimEnd()}…`
 }
 
 export function renderTimelineFrameToCanvas(
@@ -330,6 +361,153 @@ export function renderTimelineFrameToCanvas(
     ctx.textAlign = "left"
   }
 
+  const drawRoundedRect = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    r: number,
+  ) => {
+    ctx.beginPath()
+    ctx.moveTo(x + r, y)
+    ctx.lineTo(x + w - r, y)
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r)
+    ctx.lineTo(x + w, y + h - r)
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+    ctx.lineTo(x + r, y + h)
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r)
+    ctx.lineTo(x, y + r)
+    ctx.quadraticCurveTo(x, y, x + r, y)
+    ctx.closePath()
+  }
+
+  if (options.playerModel && options.playerOptions?.showPlayers) {
+    const playerSample = samplePlayersAt(
+      options.playerModel,
+      sample,
+      options.playerOptions,
+    )
+
+    if (
+      options.playerOptions.showCameraCone &&
+      playerSample.visibleArea &&
+      playerSample.visibleArea.length >= 6
+    ) {
+      const va = playerSample.visibleArea
+      ctx.save()
+      ctx.fillStyle = palette.offCam
+      ctx.beginPath()
+      ctx.moveTo(px(0), py(0))
+      ctx.lineTo(px(PITCH_LENGTH), py(0))
+      ctx.lineTo(px(PITCH_LENGTH), py(PITCH_WIDTH))
+      ctx.lineTo(px(0), py(PITCH_WIDTH))
+      ctx.closePath()
+      ctx.moveTo(px(va[0]), py(va[1]))
+      for (let k = 2; k + 1 < va.length; k += 2) {
+        ctx.lineTo(px(va[k]), py(va[k + 1]))
+      }
+      ctx.closePath()
+      ctx.fill("evenodd")
+
+      ctx.strokeStyle = palette.frustum
+      ctx.lineWidth = Math.max(0.85, scale * 0.18)
+      ctx.setLineDash([scale * 1.8, scale * 1.4])
+      ctx.beginPath()
+      ctx.moveTo(px(va[0]), py(va[1]))
+      for (let k = 2; k + 1 < va.length; k += 2) {
+        ctx.lineTo(px(va[k]), py(va[k + 1]))
+      }
+      ctx.closePath()
+      ctx.stroke()
+      ctx.setLineDash([])
+      ctx.restore()
+    }
+
+    if (options.playerOptions.showMotionTails) {
+      for (const dot of playerSample.players) {
+        if (dot.tailX == null || dot.tailY == null) continue
+        ctx.save()
+        ctx.strokeStyle = dot.isHome ? palette.home : palette.away
+        ctx.globalAlpha = dot.opacity * 0.45
+        ctx.lineWidth = Math.max(1.2, scale * 0.34)
+        ctx.lineCap = "round"
+        ctx.beginPath()
+        ctx.moveTo(px(dot.tailX), py(dot.tailY))
+        ctx.lineTo(px(dot.x), py(dot.y))
+        ctx.stroke()
+        ctx.restore()
+      }
+    }
+
+    for (const dot of playerSample.players) {
+      const cx = px(dot.x)
+      const cy = py(dot.y)
+      const fill = dot.isHome ? palette.home : palette.awayCenter
+      const stroke = dot.isHome ? "#FAF8F4" : palette.away
+      const strokeWidth = Math.max(
+        dot.isHome ? 0.9 : 1.5,
+        scale * (dot.isHome ? 0.24 : 0.44),
+      )
+
+      ctx.save()
+      ctx.globalAlpha = dot.opacity
+
+      if (dot.isActor) {
+        ctx.strokeStyle = "#FAF8F4"
+        ctx.lineWidth = Math.max(1.1, scale * 0.28)
+        ctx.globalAlpha = dot.opacity * 0.92
+        ctx.beginPath()
+        ctx.arc(cx, cy, Math.max(4.5, scale * 2.55), 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.globalAlpha = dot.opacity
+      } else if (dot.isRecipient) {
+        ctx.strokeStyle = "#FAF8F4"
+        ctx.lineWidth = Math.max(1.0, scale * 0.24)
+        ctx.setLineDash([scale * 1.1, scale * 0.8])
+        ctx.globalAlpha = dot.opacity * 0.9
+        ctx.beginPath()
+        ctx.arc(cx, cy, Math.max(4.5, scale * 2.55), 0, Math.PI * 2)
+        ctx.stroke()
+        ctx.setLineDash([])
+        ctx.globalAlpha = dot.opacity
+      }
+
+      ctx.fillStyle = fill
+      ctx.strokeStyle = stroke
+      ctx.lineWidth = strokeWidth
+      if (dot.isKeeper) {
+        const size = Math.max(7, scale * 3.4)
+        drawRoundedRect(cx - size / 2, cy - size / 2, size, size, scale * 0.7)
+        ctx.fill()
+        ctx.stroke()
+      } else {
+        ctx.beginPath()
+        ctx.arc(cx, cy, Math.max(3.2, scale * 1.65), 0, Math.PI * 2)
+        ctx.fill()
+        ctx.stroke()
+      }
+
+      const label = dot.isKeeper
+        ? "GK"
+        : dot.jerseyNumber != null
+          ? String(dot.jerseyNumber)
+          : null
+      if (label) {
+        ctx.fillStyle = dot.isHome ? "#FAF8F4" : palette.awayInk
+        ctx.font = `700 ${Math.max(
+          7,
+          Math.round(scale * (dot.isKeeper ? 1.48 : 1.72)),
+        )}px ui-monospace, "SF Mono", Menlo, monospace`
+        ctx.textAlign = "center"
+        ctx.textBaseline = "middle"
+        ctx.fillText(label, cx, cy + 0.3)
+        ctx.textAlign = "left"
+      }
+
+      ctx.restore()
+    }
+  }
+
   const windowStart = getCutWindowStart(timeline, sample.segmentIndex)
   const trailLimit =
     options.trailStyle === "active"
@@ -453,13 +631,19 @@ export function renderTimelineFrameToCanvas(
     const recipient = event.pass_recipient
       ? ` → ${formatCaptionPlayer(event.pass_recipient, options)}`
       : ""
-    const captionText = `${formatEventClock(event)} · ${actor} · ${event.type_name}${recipient}`
+    const rawCaption = `${formatEventClock(event)} · ${actor} · ${event.type_name}${recipient}`
+    const hasCoords = event.location_x != null && event.location_y != null
+    const maxCaptionWidth = hasCoords ? px(101) - px(3.2) : px(119.5) - px(3.2)
 
     ctx.textBaseline = "middle"
     ctx.textAlign = "left"
     ctx.fillStyle = palette.railText
     ctx.font = `600 ${Math.max(9, Math.round(scale * 2.25))}px "Archivo", "Helvetica Neue", sans-serif`
-    ctx.fillText(captionText, px(3.2), py(85.3))
+    ctx.fillText(
+      fitCanvasText(ctx, rawCaption, maxCaptionWidth),
+      px(3.2),
+      py(85.3),
+    )
 
     if (event.location_x != null && event.location_y != null) {
       ctx.textAlign = "right"

@@ -32,6 +32,11 @@ import {
   type ExportThemeMode,
   resolveExportPalette,
 } from "@/lib/pitchCanvasRenderer"
+import {
+  DEFAULT_PLAYER_360_OPTIONS,
+  type Player360Options,
+  type PlayerTimelineModel,
+} from "@/lib/pitchPlayers360"
 
 interface ExportGifDialogProps {
   open: boolean
@@ -44,6 +49,12 @@ interface ExportGifDialogProps {
   sequenceLabel: string
   jerseyByPlayerId?: Record<string, number>
   jerseyByPlayerName?: Record<string, number>
+  displayNameByPlayerId?: Record<string, string>
+  displayNameByPlayerName?: Record<string, string>
+  playerModel?: PlayerTimelineModel | null
+  defaultPlayerOptions?: Player360Options
+  has360Frames?: boolean
+  hasShotFreezeFrames?: boolean
 }
 
 const RESOLUTIONS = [
@@ -82,6 +93,12 @@ export function ExportGifDialog({
   sequenceLabel,
   jerseyByPlayerId,
   jerseyByPlayerName,
+  displayNameByPlayerId,
+  displayNameByPlayerName,
+  playerModel = null,
+  defaultPlayerOptions = DEFAULT_PLAYER_360_OPTIONS,
+  has360Frames = false,
+  hasShotFreezeFrames = false,
 }: ExportGifDialogProps) {
   const [speed, setSpeed] = useState<0.5 | 1 | 1.5 | 2>(1)
   const [resolution, setResolution] = useState<ResolutionValue>("800x580")
@@ -91,6 +108,8 @@ export function ExportGifDialog({
   const [showRails, setShowRails] = useState(true)
   const [showCaptionBar, setShowCaptionBar] = useState(true)
   const [showHeader, setShowHeader] = useState(false)
+  const [playerOptions, setPlayerOptions] =
+    useState<Player360Options>(defaultPlayerOptions)
 
   const [isExporting, setIsExporting] = useState(false)
   const [progress, setProgress] = useState({ done: 0, total: 0 })
@@ -113,13 +132,14 @@ export function ExportGifDialog({
   useEffect(() => {
     if (open) {
       setTrailStyle(defaultTrailStyle)
+      setPlayerOptions(defaultPlayerOptions)
       setErrorMessage(null)
     } else {
       cleanupExport()
       setResult(null)
       setErrorMessage(null)
     }
-  }, [open, defaultTrailStyle, cleanupExport])
+  }, [open, defaultTrailStyle, defaultPlayerOptions, cleanupExport])
 
   useEffect(() => {
     return () => {
@@ -174,6 +194,10 @@ export function ExportGifDialog({
         palette,
         jerseyByPlayerId,
         jerseyByPlayerName,
+        displayNameByPlayerId,
+        displayNameByPlayerName,
+        playerModel,
+        playerOptions,
       },
       (done, total) => setProgress({ done, total }),
     )
@@ -221,7 +245,7 @@ export function ExportGifDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-1 pr-1 text-sm">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-1 pr-3 text-sm">
           {guardrail === "blocked" && (
             <div className="flex items-start gap-2 rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               <AlertCircle className="mt-0.5 size-4 shrink-0" />
@@ -396,6 +420,86 @@ export function ExportGifDialog({
                   Match title header
                 </Label>
               </div>
+              {(has360Frames || hasShotFreezeFrames) && (
+                <>
+                  <div className="flex items-center gap-2 pt-1">
+                    <Checkbox
+                      id="gif-layer-360-players"
+                      checked={playerOptions.showPlayers}
+                      onCheckedChange={(checked) =>
+                        setPlayerOptions({
+                          ...playerOptions,
+                          showPlayers: checked === true,
+                        })
+                      }
+                    />
+                    <Label
+                      htmlFor="gif-layer-360-players"
+                      className="text-xs font-normal"
+                    >
+                      {has360Frames ? "360 players" : "Shot players"}
+                    </Label>
+                  </div>
+                  {has360Frames && playerOptions.showPlayers && (
+                    <>
+                      <div className="flex items-center gap-2 pl-5">
+                        <Checkbox
+                          id="gif-layer-camera-cone"
+                          checked={playerOptions.showCameraCone}
+                          onCheckedChange={(checked) =>
+                            setPlayerOptions({
+                              ...playerOptions,
+                              showCameraCone: checked === true,
+                            })
+                          }
+                        />
+                        <Label
+                          htmlFor="gif-layer-camera-cone"
+                          className="text-xs font-normal"
+                        >
+                          Camera cone
+                        </Label>
+                      </div>
+                      <div className="flex items-center gap-2 pl-5">
+                        <Checkbox
+                          id="gif-layer-motion-tails"
+                          checked={playerOptions.showMotionTails}
+                          onCheckedChange={(checked) =>
+                            setPlayerOptions({
+                              ...playerOptions,
+                              showMotionTails: checked === true,
+                            })
+                          }
+                        />
+                        <Label
+                          htmlFor="gif-layer-motion-tails"
+                          className="text-xs font-normal"
+                        >
+                          Motion tails
+                        </Label>
+                      </div>
+                      <div className="flex items-center gap-2 pl-5">
+                        <Checkbox
+                          id="gif-layer-interpolate"
+                          checked={playerOptions.interpolateMotion}
+                          onCheckedChange={(checked) =>
+                            setPlayerOptions({
+                              ...playerOptions,
+                              interpolateMotion: checked === true,
+                            })
+                          }
+                        />
+                        <Label
+                          htmlFor="gif-layer-interpolate"
+                          className="text-xs font-normal"
+                        >
+                          Interpolate motion
+                        </Label>
+                      </div>
+                    </>
+                  )}
+                </>
+              )}
             </fieldset>
           </div>
 
@@ -435,7 +539,7 @@ export function ExportGifDialog({
                 <img
                   src={result.url}
                   alt={`${matchTitle} ${sequenceLabel} animated pitch`}
-                  className="mx-auto block max-h-[320px] w-auto object-contain"
+                  className="mx-auto block max-h-[260px] w-auto object-contain"
                 />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">

@@ -1,5 +1,7 @@
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Label } from "@/components/ui/label"
 import {
   Select,
   SelectContent,
@@ -10,6 +12,7 @@ import {
 import { Slider } from "@/components/ui/slider"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import type { BallTimeline, TrailStyle } from "@/lib/pitchAnimation"
+import type { Player360Options } from "@/lib/pitchPlayers360"
 
 export type PlaybackSpeed = 0.5 | 1 | 2
 
@@ -28,6 +31,10 @@ interface PitchPlaybackBarProps {
   onSeek: (timeMs: number) => void
   onSpeedChange: (speed: PlaybackSpeed) => void
   onTrailStyleChange: (style: TrailStyle) => void
+  has360Frames?: boolean
+  hasShotFreezeFrames?: boolean
+  playerOptions?: Player360Options
+  onPlayerOptionsChange?: (options: Player360Options) => void
 }
 
 const SPEED_OPTIONS: PlaybackSpeed[] = [0.5, 1, 2]
@@ -47,10 +54,17 @@ export function PitchPlaybackBar({
   onSeek,
   onSpeedChange,
   onTrailStyleChange,
+  has360Frames = false,
+  hasShotFreezeFrames = false,
+  playerOptions,
+  onPlayerOptionsChange,
 }: PitchPlaybackBarProps) {
   const hasEvents = timeline.segments.length > 0
   const maxMs = Math.max(1, timeline.totalDurationMs)
   const clampedMs = Math.max(0, Math.min(maxMs, currentTimeMs))
+  const showPlayerControls =
+    Boolean(playerOptions && onPlayerOptionsChange) &&
+    (has360Frames || hasShotFreezeFrames)
 
   return (
     <div className="mt-3 flex flex-col gap-2.5 border-b border-border pb-3">
@@ -172,6 +186,87 @@ export function PitchPlaybackBar({
           </div>
         )}
       </div>
+
+      {showPlayerControls && playerOptions && onPlayerOptionsChange && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-0.5 text-xs text-muted-foreground">
+          <div className="flex items-center gap-1.5">
+            <Checkbox
+              id="playback-360-players"
+              checked={playerOptions.showPlayers}
+              onCheckedChange={(checked) =>
+                onPlayerOptionsChange({
+                  ...playerOptions,
+                  showPlayers: checked === true,
+                })
+              }
+            />
+            <Label
+              htmlFor="playback-360-players"
+              className="cursor-pointer text-xs font-medium text-foreground"
+            >
+              {has360Frames ? "360 Players" : "Shot players"}
+            </Label>
+          </div>
+          {has360Frames && playerOptions.showPlayers && (
+            <>
+              <div className="flex items-center gap-1.5">
+                <Checkbox
+                  id="playback-360-cone"
+                  checked={playerOptions.showCameraCone}
+                  onCheckedChange={(checked) =>
+                    onPlayerOptionsChange({
+                      ...playerOptions,
+                      showCameraCone: checked === true,
+                    })
+                  }
+                />
+                <Label
+                  htmlFor="playback-360-cone"
+                  className="cursor-pointer text-xs font-normal"
+                >
+                  Camera cone
+                </Label>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Checkbox
+                  id="playback-360-tails"
+                  checked={playerOptions.showMotionTails}
+                  onCheckedChange={(checked) =>
+                    onPlayerOptionsChange({
+                      ...playerOptions,
+                      showMotionTails: checked === true,
+                    })
+                  }
+                />
+                <Label
+                  htmlFor="playback-360-tails"
+                  className="cursor-pointer text-xs font-normal"
+                >
+                  Motion tails
+                </Label>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Checkbox
+                  id="playback-360-interpolate"
+                  checked={playerOptions.interpolateMotion}
+                  onCheckedChange={(checked) =>
+                    onPlayerOptionsChange({
+                      ...playerOptions,
+                      interpolateMotion: checked === true,
+                    })
+                  }
+                />
+                <Label
+                  htmlFor="playback-360-interpolate"
+                  className="cursor-pointer text-xs font-normal"
+                >
+                  Interpolate
+                </Label>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }

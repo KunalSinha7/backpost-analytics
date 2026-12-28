@@ -126,3 +126,128 @@ test("narrow viewport playback does not scroll the page down to the event log", 
     .textContent()
   expect(counterAfterPlay).not.toBe(counterBeforePlay)
 })
+
+test("renders Solid vs Ringed 360 players, camera cone, and toggles in Animate mode and GIF export", async ({
+  page,
+}) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on("pageerror", (error) => pageErrors.push(error.message))
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text())
+  })
+
+  const match = await findMatchWithEvents(page)
+  test.skip(!match && !process.env.CI, "no match with events has been ingested")
+  expect(match).toBeDefined()
+
+  const token = await page.evaluate(() => localStorage.getItem("access_token"))
+  const eventsResponse = await page.request.get(
+    `/api/v1/soccer/events/?match_id=${match!.id}&limit=50`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  expect(eventsResponse.ok()).toBe(true)
+  const { data: events } = (await eventsResponse.json()) as {
+    data: Array<{
+      statsbomb_id: string
+      possession: number | null
+      location_x: number | null
+      location_y: number | null
+    }>
+  }
+  const spatialByPossession = new Map<number, string[]>()
+  for (const event of events) {
+    if (
+      event.possession == null ||
+      event.location_x == null ||
+      event.location_y == null
+    ) {
+      continue
+    }
+    const list = spatialByPossession.get(event.possession) ?? []
+    list.push(event.statsbomb_id)
+    spatialByPossession.set(event.possession, list)
+  }
+  const targetEntry = [...spatialByPossession.entries()].find(
+    ([, ids]) => ids.length >= 2,
+  )
+  expect(targetEntry).toBeDefined()
+  const [targetPossession, eventIds] = targetEntry!
+
+  await page.route("**/api/v1/soccer/frames/?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        count: eventIds.length,
+        data: eventIds.map((eventStatsbombId, idx) => ({
+          id: `00000000-0000-4000-8000-00000000900${idx}`,
+          match_id: match!.id,
+          event_statsbomb_id: eventStatsbombId,
+          visible_area: [30, 80, 45, 8, 95, 8, 112, 80, 30, 80],
+          freeze_frame: [
+            {
+              location: [60 + idx * 3, 40],
+              teammate: true,
+              actor: true,
+              keeper: false,
+            },
+            {
+              location: [72 + idx * 2, 30],
+              teammate: true,
+              actor: false,
+              keeper: false,
+            },
+            {
+              location: [75 + idx, 42],
+              teammate: false,
+              actor: false,
+              keeper: false,
+            },
+            {
+              location: [115, 40],
+              teammate: false,
+              actor: false,
+              keeper: true,
+            },
+          ],
+        })),
+      }),
+    })
+  })
+
+  await page.goto(
+    `/match/${match!.id}/visualize?sequence=possession&possession=${targetPossession}`,
+  )
+  await page.getByRole("tab", { name: "Animate" }).click()
+
+  const pitchSvg = page.locator('svg[aria-label="Soccer pitch"]')
+  const playersLayer = pitchSvg.locator('[data-layer="players-360"]')
+  await expect(playersLayer).toBeVisible()
+  await expect(pitchSvg.locator('[data-camera-cone="true"]')).toBeVisible()
+  await expect(
+    playersLayer.locator('[data-player-team="home"]').first(),
+  ).toBeVisible()
+  await expect(
+    playersLayer.locator('[data-player-team="away"]').first(),
+  ).toBeVisible()
+  await expect(playersLayer).toContainText("GK")
+
+  await page.getByLabel("Camera cone").click()
+  await expect(pitchSvg.locator('[data-camera-cone="true"]')).toHaveCount(0)
+
+  await page.getByRole("button", { name: "Export GIF" }).click()
+  const dialog = page.getByRole("dialog", { name: "Export GIF" })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByLabel("360 players")).toBeChecked()
+  await expect(dialog.getByLabel("Camera cone")).not.toBeChecked()
+
+  await dialog.getByRole("button", { name: "Generate GIF" }).click()
+  await expect(dialog.locator('img[src^="blob:"]')).toBeVisible({
+    timeout: 30_000,
+  })
+  await dialog.getByRole("button", { name: "Close" }).first().click()
+  await expect(dialog).toBeHidden()
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
