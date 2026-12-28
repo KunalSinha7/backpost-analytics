@@ -567,3 +567,85 @@ def test_foundations_stats_on_team_endpoints(
             )
             == 1
         )
+
+
+def test_progression_section_on_team_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    team, opp = (89955, "Progression FC"), (89956, "Block FC")
+    with procrastinate_app.open():
+        match_id = store_and_transform(
+            db,
+            89055,
+            matches=match_payload(
+                89055, competition_id=89055, season_id=89055, home=team, away=opp
+            ),
+            events=events_payload(
+                event_payload(
+                    1,
+                    type_name="Pass",
+                    team=team,
+                    location=[85.0, 40.0],
+                    **{"pass": {"end_location": [105.0, 40.0]}},
+                ),
+                event_payload(
+                    2,
+                    type_name="Pass",
+                    team=team,
+                    location=[90.0, 40.0],
+                    **{"pass": {"end_location": [95.0, 40.0]}},
+                ),
+                event_payload(
+                    3,
+                    type_name="Pass",
+                    team=team,
+                    location=[80.0, 40.0],
+                    **{"pass": {"end_location": [85.0, 40.0]}},
+                ),
+                event_payload(
+                    4,
+                    type_name="Pass",
+                    team=opp,
+                    location=[82.0, 40.0],
+                    **{"pass": {"end_location": [90.0, 40.0]}},
+                ),
+            ),
+            lineups=lineups_payload((team, [lineup_player(*PLAYER)])),
+        )
+        run_stats_jobs(db)
+
+    team_id = _team_id(db, team)
+    t_match = _get(client, headers, f"/{team_id}/matches/{match_id}")
+    t_stats = _get(client, headers, f"/{team_id}/stats")
+    for key_list in (
+        t_match["key_stats"],
+        t_stats["seasons"][0]["key_stats"],
+        t_stats["career"]["key_stats"],
+    ):
+        prog = {s["name"]: s for s in key_list if s["group"] == "Progression"}
+        assert "Progressive passes received" not in prog
+        assert prog["Final third passes"]["rated"] is True
+        assert prog["Final third passes"]["decimal"] is False
+        assert (
+            prog["Final third passes"].get(
+                "count", prog["Final third passes"].get("total")
+            )
+            == 3
+        )
+        assert prog["Final third passes"]["pct"] == 75.0
+        assert (
+            prog["Progressive passes"].get(
+                "count", prog["Progressive passes"].get("total")
+            )
+            == 1
+        )
+        assert (
+            prog["Passes into penalty area"].get(
+                "count", prog["Passes into penalty area"].get("total")
+            )
+            == 1
+        )
+        assert (
+            prog["Deep completions"].get("count", prog["Deep completions"].get("total"))
+            == 1
+        )

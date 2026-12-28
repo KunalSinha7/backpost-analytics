@@ -891,3 +891,83 @@ def test_foundations_stats_on_player_endpoints(
             )
             == 1
         )
+
+
+def test_progression_section_on_player_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    passer, receiver = (92075, "Prog Passer"), (92076, "Prog Receiver")
+    with procrastinate_app.open():
+        match_id = store_and_transform(
+            db,
+            92075,
+            matches=match_payload(
+                92075, competition_id=92075, season_id=92075, home=HOME, away=AWAY
+            ),
+            events=events_payload(
+                event_payload(
+                    1,
+                    type_name="Pass",
+                    team=HOME,
+                    player=passer,
+                    location=[60.0, 40.0],
+                    **{
+                        "pass": {
+                            "end_location": [85.0, 40.0],
+                            "recipient": {"id": receiver[0], "name": receiver[1]},
+                        }
+                    },
+                ),
+                event_payload(
+                    2,
+                    type_name="Carry",
+                    team=HOME,
+                    player=receiver,
+                    location=[100.0, 40.0],
+                    carry={"end_location": [108.0, 40.0]},
+                ),
+                event_payload(3, type_name="Half End", team=HOME, minute=90),
+            ),
+            lineups=lineups_payload(
+                (HOME, [lineup_player(*passer), lineup_player(*receiver)])
+            ),
+        )
+        run_stats_jobs(db)
+
+    passer_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92075)).one()
+    receiver_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92076)).one()
+    p_match = _get(client, headers, f"/{passer_id}/matches/{match_id}")
+    p_stats = _get(client, headers, f"/{passer_id}/stats")
+    for key_list in (
+        p_match["key_stats"],
+        p_stats["seasons"][0]["key_stats"],
+        p_stats["career"]["key_stats"],
+    ):
+        prog = {s["name"]: s for s in key_list if s["group"] == "Progression"}
+        assert (
+            prog["Progressive passes"].get(
+                "count", prog["Progressive passes"].get("total")
+            )
+            == 1
+        )
+        assert prog["Progressive pass distance"]["decimal"] is True
+        assert (
+            prog["Progressive pass distance"].get(
+                "count", prog["Progressive pass distance"].get("total")
+            )
+            == 25.0
+        )
+        assert (
+            prog["Passes into final third"].get(
+                "count", prog["Passes into final third"].get("total")
+            )
+            == 1
+        )
+        assert "Final third passes" not in prog
+
+    r_stats = _get(client, headers, f"/{receiver_id}/stats")["career"]["key_stats"]
+    r_prog = {s["name"]: s for s in r_stats if s["group"] == "Progression"}
+    assert r_prog["Progressive passes received"]["total"] == 1
+    assert r_prog["Progressive carries"]["total"] == 1
+    assert r_prog["Carries into penalty area"]["total"] == 1
+    assert r_prog["Progressive carry distance"]["total"] == 8.0
