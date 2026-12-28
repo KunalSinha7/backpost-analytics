@@ -162,23 +162,122 @@ export function buildBallTimeline(
   }
 }
 
+export interface AnimationScopeFilters {
+  sequence?: "off" | "index" | "possession"
+  possession?: number
+  from?: number
+  to?: number
+}
+
+export interface AnimationScope {
+  events: EventPublic[]
+  possession: number | null
+  label: string
+  triggerEventId: string | null
+}
+
+function isPlottable(event: EventPublic): boolean {
+  return event.location_x != null && event.location_y != null
+}
+
+export function resolveAnimationScope(
+  allMatchEvents: EventPublic[],
+  filteredEvents: EventPublic[],
+  filters: AnimationScopeFilters,
+  selectedEvent: EventPublic | null,
+): AnimationScope {
+  if (
+    filters.sequence === "index" &&
+    filters.from != null &&
+    filters.to != null
+  ) {
+    const possessions = new Set<number>()
+    for (const event of filteredEvents) {
+      if (event.possession != null) possessions.add(event.possession)
+    }
+    const possession = possessions.size === 1 ? [...possessions][0] : null
+    return {
+      events: filteredEvents,
+      possession,
+      label: `Index ${filters.from}–${filters.to}`,
+      triggerEventId: selectedEvent?.id ?? null,
+    }
+  }
+
+  if (filters.sequence === "possession" && filters.possession != null) {
+    return {
+      events: filteredEvents,
+      possession: filters.possession,
+      label: `Possession #${filters.possession}`,
+      triggerEventId: selectedEvent?.id ?? null,
+    }
+  }
+
+  let targetPossession = selectedEvent?.possession ?? null
+  if (targetPossession == null) {
+    const plottableCountByPossession = new Map<number, number>()
+    for (const event of allMatchEvents) {
+      if (event.possession == null || !isPlottable(event)) continue
+      plottableCountByPossession.set(
+        event.possession,
+        (plottableCountByPossession.get(event.possession) ?? 0) + 1,
+      )
+    }
+
+    let fallbackPossession: number | null = null
+    for (const event of filteredEvents) {
+      if (event.possession == null || !isPlottable(event)) continue
+      if (fallbackPossession == null) {
+        fallbackPossession = event.possession
+      }
+      if ((plottableCountByPossession.get(event.possession) ?? 0) >= 2) {
+        targetPossession = event.possession
+        break
+      }
+    }
+    if (targetPossession == null) {
+      targetPossession = fallbackPossession
+    }
+  }
+
+  const events =
+    targetPossession != null
+      ? allMatchEvents.filter((event) => event.possession === targetPossession)
+      : []
+
+  return {
+    events,
+    possession: targetPossession,
+    label:
+      targetPossession != null
+        ? `Possession #${targetPossession}`
+        : "Filtered events",
+    triggerEventId:
+      selectedEvent != null && selectedEvent.possession === targetPossession
+        ? selectedEvent.id
+        : null,
+  }
+}
+
 export function sampleTimelineAt(
   timeline: BallTimeline,
   timeMs: number,
 ): TimelineSample | null {
-  if (timeline.segments.length === 0) return null
+  const { segments } = timeline
+  if (segments.length === 0) return null
 
   const clampedMs = Math.max(0, Math.min(timeline.totalDurationMs, timeMs))
-  let segment = timeline.segments[0]
-  for (const candidate of timeline.segments) {
-    segment = candidate
-    if (
-      clampedMs >= candidate.startTimeMs &&
-      clampedMs <= candidate.endTimeMs
-    ) {
-      break
+  let lo = 0
+  let hi = segments.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    if (segments[mid].endTimeMs < clampedMs) {
+      lo = mid + 1
+    } else {
+      hi = mid
     }
   }
+  const segment = segments[lo]
 
   const rawProgress =
     segment.durationMs > 0

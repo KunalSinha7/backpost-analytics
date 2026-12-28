@@ -1,8 +1,4 @@
-import {
-  keepPreviousData,
-  useQuery,
-  useSuspenseQuery,
-} from "@tanstack/react-query"
+import { useSuspenseQuery } from "@tanstack/react-query"
 import { ChevronDown, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import type { EventPublic } from "@/client"
@@ -68,6 +64,7 @@ interface EventFilterPanelProps {
   onOverrideDefault?: () => void
   onTypesListChange?: (types: string[]) => void
   onFiltersChange: (filters: EventFilters) => void
+  onAllEventsChange?: (events: EventPublic[]) => void
   onFilteredEventsChange: (events: EventPublic[]) => void
   onLoadingChange?: (isLoading: boolean) => void
   onTeamsChange?: (teams: string[]) => void
@@ -81,6 +78,7 @@ export function EventFilterPanel({
   onOverrideDefault,
   onTypesListChange,
   onFiltersChange,
+  onAllEventsChange,
   onFilteredEventsChange,
   onLoadingChange,
   onTeamsChange,
@@ -152,63 +150,50 @@ export function EventFilterPanel({
   const [dragRange, setDragRange] = useState<number[] | null>(null)
   const [shownStart, shownEnd] = dragRange ?? [rangeStart, rangeEnd]
 
-  const { data: displayEvents, isFetching: isFetchingDisplayEvents } = useQuery(
-    {
-      queryKey: [
-        "events",
-        matchId,
-        "display",
-        sequenceMode,
-        teamFilter,
-        playerFilter,
-        possessionFilter,
-        rangeStart,
-        rangeEnd,
-      ],
-      queryFn: () =>
-        sequenceMode === "index"
-          ? SoccerService.readEvents({
-              matchId,
-              skip: rangeStart - 1,
-              limit: rangeEnd - rangeStart + 1,
-            })
-          : SoccerService.readEvents({
-              matchId,
-              skip: 0,
-              limit: 10000,
-              team: teamFilter === "all" ? undefined : teamFilter,
-              player: playerFilter === "all" ? undefined : playerFilter,
-              possession:
-                sequenceMode === "possession" && possessionFilter !== "all"
-                  ? Number(possessionFilter)
-                  : undefined,
-            }),
-      enabled: sequenceMode !== "index" || rangeEnd >= rangeStart,
-      placeholderData: keepPreviousData,
-    },
-  )
+  useEffect(() => {
+    onAllEventsChange?.(allEvents.data)
+  }, [allEvents.data, onAllEventsChange])
 
   const filteredEvents = useMemo(() => {
-    const base = displayEvents?.data ?? []
+    const selectedPossession =
+      sequenceMode === "possession" && possessionFilter !== "all"
+        ? Number(possessionFilter)
+        : null
 
-    return base.filter((e) => {
+    return allEvents.data.filter((e) => {
       if (selectedTypes.size > 0 && !selectedTypes.has(e.type_name))
         return false
-      if (sequenceMode === "index") {
-        if (teamFilter !== "all" && e.team !== teamFilter) return false
-        if (playerFilter !== "all" && e.player !== playerFilter) return false
+      if (teamFilter !== "all" && e.team !== teamFilter) return false
+      if (playerFilter !== "all" && e.player !== playerFilter) return false
+      if (
+        sequenceMode === "index" &&
+        (e.index < rangeStart || e.index > rangeEnd)
+      ) {
+        return false
+      }
+      if (selectedPossession != null && e.possession !== selectedPossession) {
+        return false
       }
       return true
     })
-  }, [displayEvents, selectedTypes, sequenceMode, teamFilter, playerFilter])
+  }, [
+    allEvents.data,
+    selectedTypes,
+    teamFilter,
+    playerFilter,
+    sequenceMode,
+    possessionFilter,
+    rangeStart,
+    rangeEnd,
+  ])
 
   useEffect(() => {
     onFilteredEventsChange(filteredEvents)
   }, [filteredEvents, onFilteredEventsChange])
 
   useEffect(() => {
-    onLoadingChange?.(isFetchingDisplayEvents)
-  }, [isFetchingDisplayEvents, onLoadingChange])
+    onLoadingChange?.(false)
+  }, [onLoadingChange])
 
   const selectAllTypes = () => {
     onOverrideDefault?.()
@@ -217,6 +202,10 @@ export function EventFilterPanel({
 
   const toggleType = (type: string) => {
     onOverrideDefault?.()
+    if (isUsingDefaultShot && type !== "Shot") {
+      update({ types: [type] })
+      return
+    }
     const next = selectedTypes.has(type)
       ? [...selectedTypes].filter((t) => t !== type)
       : [...selectedTypes, type]

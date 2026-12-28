@@ -4,6 +4,7 @@ import {
   buildBallTimeline,
   clampSegmentDurationMs,
   getCutWindowStart,
+  resolveAnimationScope,
   resolvePitchPoint,
   sampleTimelineAt,
 } from "../../src/lib/pitchAnimation"
@@ -209,5 +210,92 @@ describe("pitchAnimation", () => {
 
     expect(timeline.segments[0].frame360).toEqual(frame360)
     expect(timeline.segments[1].shotFreezeFrame).toEqual(shotFreezeFrame)
+  })
+
+  test("sampleTimelineAt binary search handles boundaries, single segment, and 2000 segments", () => {
+    const single = buildBallTimeline(
+      [makeEvent({ id: "only", index: 1 })],
+      null,
+    )
+    expect(sampleTimelineAt(single, -50)?.segmentIndex).toBe(0)
+    expect(sampleTimelineAt(single, 0)?.segmentIndex).toBe(0)
+    expect(sampleTimelineAt(single, single.totalDurationMs)?.segmentIndex).toBe(
+      0,
+    )
+    expect(
+      sampleTimelineAt(single, single.totalDurationMs + 500)?.segmentIndex,
+    ).toBe(0)
+
+    const manyEvents = Array.from({ length: 2000 }, (_, i) =>
+      makeEvent({ id: `ev-${i}`, index: i + 1, duration: 1.0 }),
+    )
+    const timeline = buildBallTimeline(manyEvents, null)
+    expect(sampleTimelineAt(timeline, 0)?.segmentIndex).toBe(0)
+    const seg123 = timeline.segments[123]
+    expect(sampleTimelineAt(timeline, seg123.startTimeMs)?.segmentIndex).toBe(
+      122,
+    )
+    expect(
+      sampleTimelineAt(timeline, seg123.startTimeMs + 1)?.segmentIndex,
+    ).toBe(123)
+    expect(sampleTimelineAt(timeline, seg123.endTimeMs)?.segmentIndex).toBe(123)
+    expect(sampleTimelineAt(timeline, seg123.endTimeMs + 1)?.segmentIndex).toBe(
+      124,
+    )
+    expect(
+      sampleTimelineAt(timeline, timeline.totalDurationMs)?.segmentIndex,
+    ).toBe(1999)
+  })
+
+  test("resolveAnimationScope scopes to selected possession, multi-event fallback, explicit possession, and index range", () => {
+    const allEvents = [
+      makeEvent({ id: "p1-1", index: 1, possession: 1, type_name: "Shot" }),
+      makeEvent({ id: "p2-1", index: 2, possession: 2, type_name: "Pass" }),
+      makeEvent({ id: "p2-2", index: 3, possession: 2, type_name: "Carry" }),
+      makeEvent({ id: "p2-3", index: 4, possession: 2, type_name: "Shot" }),
+      makeEvent({ id: "p3-1", index: 5, possession: 3, type_name: "Pass" }),
+      makeEvent({ id: "p3-2", index: 6, possession: 3, type_name: "Shot" }),
+    ]
+    const shots = allEvents.filter((e) => e.type_name === "Shot")
+
+    const fallback = resolveAnimationScope(allEvents, shots, {}, null)
+    expect(fallback.possession).toBe(2)
+    expect(fallback.label).toBe("Possession #2")
+    expect(fallback.events.map((e) => e.id)).toEqual(["p2-1", "p2-2", "p2-3"])
+    expect(fallback.triggerEventId).toBeNull()
+
+    const selected = resolveAnimationScope(allEvents, shots, {}, shots[2])
+    expect(selected.possession).toBe(3)
+    expect(selected.events.map((e) => e.id)).toEqual(["p3-1", "p3-2"])
+    expect(selected.triggerEventId).toBe("p3-2")
+
+    const explicitPoss = resolveAnimationScope(
+      allEvents,
+      allEvents.filter((e) => e.possession === 2),
+      { sequence: "possession", possession: 2 },
+      null,
+    )
+    expect(explicitPoss.possession).toBe(2)
+    expect(explicitPoss.label).toBe("Possession #2")
+    expect(explicitPoss.events).toHaveLength(3)
+
+    const mixedIndex = resolveAnimationScope(
+      allEvents,
+      allEvents.slice(0, 3),
+      { sequence: "index", from: 1, to: 3 },
+      null,
+    )
+    expect(mixedIndex.possession).toBeNull()
+    expect(mixedIndex.label).toBe("Index 1–3")
+    expect(mixedIndex.events).toHaveLength(3)
+
+    const singlePossIndex = resolveAnimationScope(
+      allEvents,
+      allEvents.slice(1, 4),
+      { sequence: "index", from: 2, to: 4 },
+      null,
+    )
+    expect(singlePossIndex.possession).toBe(2)
+    expect(singlePossIndex.label).toBe("Index 2–4")
   })
 })

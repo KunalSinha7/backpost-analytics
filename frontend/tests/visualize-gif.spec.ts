@@ -112,19 +112,16 @@ test("narrow viewport playback does not scroll the page down to the event log", 
     expect(scrollY).toBe(scrollYBefore)
   }
 
-  const counterBeforePlay = await page
-    .getByText(/Event \d+ \/ \d+ ·/)
-    .textContent()
+  const counterLocator = page.getByText(/Event \d+ \/ \d+ ·/)
+  const counterBeforePlay = await counterLocator.textContent()
   await playButton.click()
-  await page.waitForTimeout(1200)
+  await expect(counterLocator).not.toHaveText(counterBeforePlay!, {
+    timeout: 4000,
+  })
   await page.getByRole("button", { name: "Pause animation" }).click()
 
   const scrollYAfterPlay = await page.evaluate(() => window.scrollY)
   expect(scrollYAfterPlay).toBe(scrollYBefore)
-  const counterAfterPlay = await page
-    .getByText(/Event \d+ \/ \d+ ·/)
-    .textContent()
-  expect(counterAfterPlay).not.toBe(counterBeforePlay)
 })
 
 test("renders Solid vs Ringed 360 players, camera cone, and toggles in Animate mode and GIF export", async ({
@@ -248,6 +245,78 @@ test("renders Solid vs Ringed 360 players, camera cone, and toggles in Animate m
   })
   await dialog.getByRole("button", { name: "Close" }).first().click()
   await expect(dialog).toBeHidden()
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
+
+test("switching from default Shot view to Pass renders smoothly and clicking a shot auto-plays its possession chain", async ({
+  page,
+}) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  const frameRequests: string[] = []
+  page.on("pageerror", (error) => pageErrors.push(error.message))
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text())
+  })
+  page.on("request", (request) => {
+    if (request.url().includes("/api/v1/soccer/frames/")) {
+      frameRequests.push(request.url())
+    }
+  })
+
+  const match = await findMatchWithEvents(page)
+  test.skip(!match && !process.env.CI, "no match with events has been ingested")
+  expect(match).toBeDefined()
+
+  const token = await page.evaluate(() => localStorage.getItem("access_token"))
+  const passResponse = await page.request.get(
+    `/api/v1/soccer/events/?match_id=${match!.id}&type_name=Pass&limit=500`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  expect(passResponse.ok()).toBe(true)
+  const { count: passCount } = (await passResponse.json()) as { count: number }
+
+  await page.goto(`/match/${match!.id}/visualize`)
+  await expect(page.getByText("default Shot view")).toBeVisible()
+
+  await page.getByRole("button", { name: "Filter by event type" }).click()
+  await page.getByRole("menuitemcheckbox", { name: "Pass" }).click()
+  await page.keyboard.press("Escape")
+  await expect(page).toHaveURL(/types=.*Pass/)
+
+  if (passCount > 250) {
+    await expect(
+      page.locator('canvas[data-layer="pitch-static-canvas"]'),
+    ).toBeVisible()
+  }
+
+  expect(frameRequests).toEqual([])
+
+  await page.goto(`/match/${match!.id}/visualize`)
+  await expect(page.getByText("default Shot view")).toBeVisible()
+
+  const shotRow = page.locator("tbody tr").first()
+  await shotRow.click()
+
+  await expect(
+    page.getByRole("button", { name: "Pause animation" }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: "Back to Shots" }),
+  ).toBeVisible()
+  expect(frameRequests.length).toBeGreaterThan(0)
+  for (const url of frameRequests) {
+    expect(url).toContain("possession=")
+  }
+
+  await page.getByRole("button", { name: "Export GIF" }).click()
+  const dialog = page.getByRole("dialog", { name: "Export GIF" })
+  await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText(/Possession #\d+/)
+  await dialog.getByRole("button", { name: "Close" }).first().click()
+  await expect(dialog).toBeHidden()
+
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
 })
