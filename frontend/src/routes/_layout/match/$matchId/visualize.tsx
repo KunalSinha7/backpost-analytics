@@ -30,16 +30,25 @@ import {
   PitchPlaybackBar,
   type PlaybackSpeed,
 } from "@/components/Pitch/PitchPlaybackBar"
+import { PitchPlayers360Layer } from "@/components/Pitch/PitchPlayers360Layer"
 import { PitchSvg } from "@/components/Pitch/PitchSvg"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useMatch } from "@/hooks/useMatch"
 import {
   buildBallTimeline,
+  type Frame360Snapshot,
   formatEventClock,
+  type ShotFreezePlayer,
   sampleTimelineAt,
   type TrailStyle,
 } from "@/lib/pitchAnimation"
+import {
+  buildPlayerTimelineModel,
+  DEFAULT_PLAYER_360_OPTIONS,
+  type Player360Options,
+  samplePlayersAt,
+} from "@/lib/pitchPlayers360"
 import { asPositiveInt, asString } from "@/lib/search"
 import { cn } from "@/lib/utils"
 
@@ -135,26 +144,107 @@ function MatchVisualizeContent({
   const [trailStyle, setTrailStyle] = useState<TrailStyle>("fading")
   const [currentTimeMs, setCurrentTimeMs] = useState(0)
   const [exportOpen, setExportOpen] = useState(false)
+  const [player360Options, setPlayer360Options] = useState<Player360Options>(
+    DEFAULT_PLAYER_360_OPTIONS,
+  )
   const lastFrameRef = useRef<number | null>(null)
   const logScrollRef = useRef<HTMLDivElement | null>(null)
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map())
+
+  const framesEnabled = viewMode === "animate" || exportOpen
+  const activePossession =
+    filters.sequence === "possession" && filters.possession != null
+      ? filters.possession
+      : undefined
 
   const { data: lineupsData } = useQuery({
     queryKey: ["lineups", match.id],
     queryFn: () => SoccerService.readLineups({ matchId: match.id }),
   })
 
-  const { jerseyByPlayerId, jerseyByPlayerName } = useMemo(() => {
+  const { data: frames360Data } = useQuery({
+    queryKey: ["frames360", match.id, activePossession ?? "all"],
+    queryFn: () =>
+      SoccerService.readFrames({
+        matchId: match.id,
+        limit: 5000,
+        possession: activePossession,
+      }),
+    enabled: framesEnabled,
+  })
+
+  const { data: shotFreezeData } = useQuery({
+    queryKey: ["shotFreezeFrames", match.id, activePossession ?? "all"],
+    queryFn: () =>
+      SoccerService.readShotFreezeFrames({
+        matchId: match.id,
+        possession: activePossession,
+      }),
+    enabled: framesEnabled,
+  })
+
+  const framesByEventId = useMemo(() => {
+    const map: Record<string, Frame360Snapshot> = {}
+    for (const frame of frames360Data?.data ?? []) {
+      const freezeFrame = Array.isArray(frame.freeze_frame)
+        ? (frame.freeze_frame as Frame360Snapshot["freeze_frame"])
+        : []
+      const visibleArea = Array.isArray(frame.visible_area)
+        ? (frame.visible_area as number[])
+        : []
+      map[frame.event_statsbomb_id] = {
+        visible_area: visibleArea,
+        freeze_frame: freezeFrame,
+      }
+    }
+    return map
+  }, [frames360Data])
+
+  const shotFramesByEventId = useMemo(() => {
+    const map: Record<string, ShotFreezePlayer[]> = {}
+    for (const entry of shotFreezeData?.data ?? []) {
+      const players: ShotFreezePlayer[] = entry.players.map((p) => ({
+        player_id: p.player_id ?? null,
+        player_name: p.player_name ?? null,
+        jersey_number: p.jersey_number ?? null,
+        location_x: p.location_x,
+        location_y: p.location_y,
+        is_teammate: p.is_teammate,
+        is_keeper: p.is_keeper,
+      }))
+      map[entry.event_id] = players
+      map[entry.event_statsbomb_id] = players
+    }
+    return map
+  }, [shotFreezeData])
+
+  const {
+    jerseyByPlayerId,
+    jerseyByPlayerName,
+    displayNameByPlayerId,
+    displayNameByPlayerName,
+  } = useMemo(() => {
     const byId: Record<string, number> = {}
     const byName: Record<string, number> = {}
+    const nameById: Record<string, string> = {}
+    const nameByFullName: Record<string, string> = {}
     for (const entry of lineupsData?.data ?? []) {
       byId[entry.player_id] = entry.jersey_number
       byName[entry.player_name] = entry.jersey_number
+      const shortName = entry.player_nickname || entry.player_name
+      nameById[entry.player_id] = shortName
+      nameByFullName[entry.player_name] = shortName
       if (entry.player_nickname) {
         byName[entry.player_nickname] = entry.jersey_number
+        nameByFullName[entry.player_nickname] = entry.player_nickname
       }
     }
-    return { jerseyByPlayerId: byId, jerseyByPlayerName: byName }
+    return {
+      jerseyByPlayerId: byId,
+      jerseyByPlayerName: byName,
+      displayNameByPlayerId: nameById,
+      displayNameByPlayerName: nameByFullName,
+    }
   }, [lineupsData])
 
   const orderedTeams = useMemo(() => {
@@ -191,15 +281,52 @@ function MatchVisualizeContent({
   const effectiveTypes = isDefaultShot ? DEFAULT_SHOT_TYPES : undefined
 
   const mirroredTeam = orderedTeams.length >= 2 ? orderedTeams[1] : null
+  const homeTeamName = orderedTeams[0] ?? match.home_team
 
   const timeline = useMemo(
-    () => buildBallTimeline(filteredEvents, mirroredTeam),
-    [filteredEvents, mirroredTeam],
+    () =>
+      buildBallTimeline(filteredEvents, mirroredTeam, {
+        framesByEventId,
+        shotFramesByEventId,
+      }),
+    [filteredEvents, mirroredTeam, framesByEventId, shotFramesByEventId],
   )
 
   const timelineSample = useMemo(
     () => sampleTimelineAt(timeline, currentTimeMs),
     [timeline, currentTimeMs],
+  )
+
+  const has360Frames = useMemo(
+    () => timeline.segments.some((segment) => segment.frame360 != null),
+    [timeline],
+  )
+
+  const hasShotFreezeFrames = useMemo(
+    () =>
+      timeline.segments.some(
+        (segment) => (segment.shotFreezeFrame?.length ?? 0) > 0,
+      ),
+    [timeline],
+  )
+
+  const playerTimelineModel = useMemo(
+    () =>
+      buildPlayerTimelineModel(
+        timeline,
+        homeTeamName,
+        jerseyByPlayerId,
+        jerseyByPlayerName,
+      ),
+    [timeline, homeTeamName, jerseyByPlayerId, jerseyByPlayerName],
+  )
+
+  const playerFrameSample = useMemo(
+    () =>
+      timelineSample
+        ? samplePlayersAt(playerTimelineModel, timelineSample, player360Options)
+        : null,
+    [playerTimelineModel, timelineSample, player360Options],
   )
 
   const segmentIndexByEventId = useMemo(() => {
@@ -460,17 +587,27 @@ function MatchVisualizeContent({
                       colorByTeam={colorByTeam}
                       jerseyByPlayerId={jerseyByPlayerId}
                       jerseyByPlayerName={jerseyByPlayerName}
+                      displayNameByPlayerId={displayNameByPlayerId}
+                      displayNameByPlayerName={displayNameByPlayerName}
                     />
                   ) : undefined
                 }
               >
                 {viewMode === "animate" && timelineSample ? (
-                  <PitchAnimationLayer
-                    timeline={timeline}
-                    sample={timelineSample}
-                    colorByTeam={colorByTeam}
-                    trailStyle={trailStyle}
-                  />
+                  <>
+                    {playerFrameSample && (
+                      <PitchPlayers360Layer
+                        sample={playerFrameSample}
+                        options={player360Options}
+                      />
+                    )}
+                    <PitchAnimationLayer
+                      timeline={timeline}
+                      sample={timelineSample}
+                      colorByTeam={colorByTeam}
+                      trailStyle={trailStyle}
+                    />
+                  </>
                 ) : (
                   <PitchEventLayer
                     events={filteredEvents}
@@ -519,6 +656,10 @@ function MatchVisualizeContent({
                 onSeek={handleSeek}
                 onSpeedChange={setSpeed}
                 onTrailStyleChange={setTrailStyle}
+                has360Frames={has360Frames}
+                hasShotFreezeFrames={hasShotFreezeFrames}
+                playerOptions={player360Options}
+                onPlayerOptionsChange={setPlayer360Options}
               />
             ) : (
               <p className="mt-2 min-h-5 truncate text-xs text-muted-foreground">
@@ -679,6 +820,12 @@ function MatchVisualizeContent({
           sequenceLabel={sequenceLabel}
           jerseyByPlayerId={jerseyByPlayerId}
           jerseyByPlayerName={jerseyByPlayerName}
+          displayNameByPlayerId={displayNameByPlayerId}
+          displayNameByPlayerName={displayNameByPlayerName}
+          playerModel={playerTimelineModel}
+          defaultPlayerOptions={player360Options}
+          has360Frames={has360Frames}
+          hasShotFreezeFrames={hasShotFreezeFrames}
         />
       </div>
     </Suspense>

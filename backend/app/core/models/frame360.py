@@ -30,3 +30,24 @@ class Frame360Public(Frame360Base):
 class Frames360Public(SQLModel):
     data: list[Frame360Public]
     count: int
+
+
+class ShotFreezePlayerPublic(SQLModel):
+    player_id: uuid.UUID | None = None
+    player_name: str | None = None
+    jersey_number: int | None = None
+    location_x: float
+    location_y: float
+    is_teammate: bool
+    is_keeper: bool
+
+
+class ShotFreezeFrameEventPublic(SQLModel):
+    event_id: uuid.UUID
+    event_statsbomb_id: str
+    players: list[ShotFreezePlayerPublic]
+
+
+class ShotFreezeFramesPublic(SQLModel):
+    data: list[ShotFreezeFrameEventPublic]
+    count: int

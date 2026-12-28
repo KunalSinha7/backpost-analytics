@@ -80,6 +80,10 @@
   --pitch-band: oklch(0.3518 0.0557 162.08);
   --pitch-frame: oklch(0.3038 0.0461 163.02);
   --pitch-line: rgba(247, 244, 236, 0.56);
+  --pitch-off-cam: rgba(13, 28, 21, 0.54);
+  --pitch-frustum: rgba(247, 244, 236, 0.42);
+  --pitch-away-center: #faf8f4;
+  --pitch-away-ink: #141c1f;
   --team-home: oklch(0.6124 0.1834 30.81);
   --team-away: oklch(0.8041 0.1461 84.16);
   --team-alt-1: oklch(0.7915 0.1258 233.72);
@@ -122,6 +126,10 @@
   --pitch-band: oklch(0.3004 0.0454 162.38);
   --pitch-frame: oklch(0.3108 0.0152 161.09);
   --pitch-line: rgba(237, 234, 226, 0.48);
+  --pitch-off-cam: rgba(7, 13, 10, 0.62);
+  --pitch-frustum: rgba(237, 234, 226, 0.36);
+  --pitch-away-center: #193b2c;
+  --pitch-away-ink: #edeae2;
   --team-home: oklch(0.661 0.1707 31.06);
   --team-away: oklch(0.8301 0.1399 85.72);
   --team-alt-1: oklch(0.7915 0.1258 233.72);

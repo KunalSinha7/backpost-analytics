@@ -20,6 +20,7 @@ import {
   readPlayerMatches,
   readPlayerSeasonStats,
   readPlayers,
+  readShotFreezeFrames,
   readTeam,
   readTeamMatch,
   readTeamMatches,
@@ -57,6 +58,7 @@ import type {
   ReadEventsData,
   ReadMatchesData,
   ReadPlayersData,
+  ShotFreezeFramesPublic,
   SoccerMatchDetailPublic,
   SoccerMatchesPublic,
   StatsBombCompetition,
@@ -400,10 +402,15 @@ export class SoccerService {
     match_id?: string
     skip?: number
     limit?: number
+    possession?: number | null
+    eventIds?: string[] | null
+    event_ids?: string[] | null
     query?: {
       match_id: string
       skip?: number
       limit?: number
+      possession?: number | null
+      event_ids?: string[] | null
     }
   }): Promise<Frames360Public> {
     const raw = options && "query" in options ? options.query : options
@@ -412,8 +419,33 @@ export class SoccerService {
       match_id,
       skip: raw?.skip,
       limit: raw?.limit,
+      possession: raw?.possession,
+      event_ids: raw?.event_ids ?? (raw as any)?.eventIds,
     }
     const res = await readFrames({ query })
+    return res.data
+  }
+
+  public static async readShotFreezeFrames(options: {
+    matchId?: string
+    match_id?: string
+    possession?: number | null
+    eventIds?: string[] | null
+    event_ids?: string[] | null
+    query?: {
+      match_id: string
+      possession?: number | null
+      event_ids?: string[] | null
+    }
+  }): Promise<ShotFreezeFramesPublic> {
+    const raw = options && "query" in options ? options.query : options
+    const match_id = (raw?.match_id || (raw as any)?.matchId)!
+    const query = {
+      match_id,
+      possession: raw?.possession,
+      event_ids: raw?.event_ids ?? (raw as any)?.eventIds,
+    }
+    const res = await readShotFreezeFrames({ query })
     return res.data
   }
 

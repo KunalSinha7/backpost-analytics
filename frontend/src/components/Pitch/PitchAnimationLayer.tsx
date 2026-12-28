@@ -179,12 +179,23 @@ function formatLabeledPlayer(
   jerseyByPlayerId?: Record<string, number>,
   jerseyByPlayerName?: Record<string, number>,
   playerId?: string | null,
+  displayNameByPlayerId?: Record<string, string>,
+  displayNameByPlayerName?: Record<string, string>,
 ): string {
   if (!name) return "—"
+  const shortName =
+    (playerId ? displayNameByPlayerId?.[playerId] : undefined) ??
+    displayNameByPlayerName?.[name] ??
+    name
   const jersey =
     (playerId ? jerseyByPlayerId?.[playerId] : undefined) ??
     jerseyByPlayerName?.[name]
-  return jersey != null ? `#${jersey} ${name}` : name
+  return jersey != null ? `#${jersey} ${shortName}` : shortName
+}
+
+function truncateText(value: string, maxChars: number): string {
+  if (value.length <= maxChars) return value
+  return `${value.slice(0, maxChars - 1).trimEnd()}…`
 }
 
 interface PitchBottomCaptionProps {
@@ -192,6 +203,8 @@ interface PitchBottomCaptionProps {
   colorByTeam: Record<string, string>
   jerseyByPlayerId?: Record<string, number>
   jerseyByPlayerName?: Record<string, number>
+  displayNameByPlayerId?: Record<string, string>
+  displayNameByPlayerName?: Record<string, string>
 }
 
 export function PitchBottomCaption({
@@ -199,11 +212,41 @@ export function PitchBottomCaption({
   colorByTeam,
   jerseyByPlayerId,
   jerseyByPlayerName,
+  displayNameByPlayerId,
+  displayNameByPlayerName,
 }: PitchBottomCaptionProps) {
   const coords =
     event && event.location_x != null && event.location_y != null
       ? `${event.location_x.toFixed(1)}, ${event.location_y.toFixed(1)}`
       : null
+  const clock = event ? formatEventClock(event) : ""
+  const actor = event
+    ? formatLabeledPlayer(
+        event.player,
+        jerseyByPlayerId,
+        jerseyByPlayerName,
+        event.player_id,
+        displayNameByPlayerId,
+        displayNameByPlayerName,
+      )
+    : ""
+  const actionBase = event ? ` · ${event.type_name}` : ""
+  const recipientPart = event?.pass_recipient
+    ? ` → ${formatLabeledPlayer(
+        event.pass_recipient,
+        jerseyByPlayerId,
+        jerseyByPlayerName,
+        null,
+        displayNameByPlayerId,
+        displayNameByPlayerName,
+      )}`
+    : ""
+  const maxTotalChars = coords ? 62 : 76
+  const usedByPrefix = clock.length + 3 + actor.length
+  const actionText = truncateText(
+    `${actionBase}${recipientPart}`,
+    Math.max(12, maxTotalChars - usedByPrefix),
+  )
 
   return (
     <g>
@@ -232,27 +275,14 @@ export function PitchBottomCaption({
               fontFamily="ui-monospace, 'SF Mono', Menlo, monospace"
               fill="var(--pitch-line)"
             >
-              {formatEventClock(event)}
+              {clock}
             </tspan>
             <tspan fill="var(--pitch-line)">{" · "}</tspan>
             <tspan fontWeight={700} fill={RAIL_TEXT_COLOR}>
-              {formatLabeledPlayer(
-                event.player,
-                jerseyByPlayerId,
-                jerseyByPlayerName,
-                event.player_id,
-              )}
+              {truncateText(actor, 34)}
             </tspan>
             <tspan fill={RAIL_TEXT_COLOR} fillOpacity={0.9}>
-              {` · ${event.type_name}${
-                event.pass_recipient
-                  ? ` → ${formatLabeledPlayer(
-                      event.pass_recipient,
-                      jerseyByPlayerId,
-                      jerseyByPlayerName,
-                    )}`
-                  : ""
-              }`}
+              {actionText}
             </tspan>
           </text>
           {coords && (

@@ -982,6 +982,72 @@ export type PrivateUserCreate = {
 };
 
 /**
+ * ShotFreezeFrameEventPublic
+ */
+export type ShotFreezeFrameEventPublic = {
+    /**
+     * Event Id
+     */
+    event_id: string;
+    /**
+     * Event Statsbomb Id
+     */
+    event_statsbomb_id: string;
+    /**
+     * Players
+     */
+    players: Array<ShotFreezePlayerPublic>;
+};
+
+/**
+ * ShotFreezeFramesPublic
+ */
+export type ShotFreezeFramesPublic = {
+    /**
+     * Data
+     */
+    data: Array<ShotFreezeFrameEventPublic>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * ShotFreezePlayerPublic
+ */
+export type ShotFreezePlayerPublic = {
+    /**
+     * Player Id
+     */
+    player_id?: string | null;
+    /**
+     * Player Name
+     */
+    player_name?: string | null;
+    /**
+     * Jersey Number
+     */
+    jersey_number?: number | null;
+    /**
+     * Location X
+     */
+    location_x: number;
+    /**
+     * Location Y
+     */
+    location_y: number;
+    /**
+     * Is Teammate
+     */
+    is_teammate: boolean;
+    /**
+     * Is Keeper
+     */
+    is_keeper: boolean;
+};
+
+/**
  * SoccerMatchDetailPublic
  *
  * One match with the names of its competition and season, so the match
@@ -2687,6 +2753,14 @@ export type ReadFramesData = {
          * Limit
          */
         limit?: number;
+        /**
+         * Possession
+         */
+        possession?: number | null;
+        /**
+         * Event Ids
+         */
+        event_ids?: Array<string> | null;
     };
     url: '/api/v1/soccer/frames/';
 };
@@ -2708,6 +2782,44 @@ export type ReadFramesResponses = {
 };
 
 export type ReadFramesResponse = ReadFramesResponses[keyof ReadFramesResponses];
+
+export type ReadShotFreezeFramesData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Match Id
+         */
+        match_id: string;
+        /**
+         * Possession
+         */
+        possession?: number | null;
+        /**
+         * Event Ids
+         */
+        event_ids?: Array<string> | null;
+    };
+    url: '/api/v1/soccer/frames/shots';
+};
+
+export type ReadShotFreezeFramesErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadShotFreezeFramesError = ReadShotFreezeFramesErrors[keyof ReadShotFreezeFramesErrors];
+
+export type ReadShotFreezeFramesResponses = {
+    /**
+     * Successful Response
+     */
+    200: ShotFreezeFramesPublic;
+};
+
+export type ReadShotFreezeFramesResponse = ReadShotFreezeFramesResponses[keyof ReadShotFreezeFramesResponses];
 
 export type ReadPlayersData = {
     body?: never;
