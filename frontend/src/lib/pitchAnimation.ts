@@ -107,21 +107,42 @@ export function buildBallTimeline(
     }
 
     const mirror = mirroredTeam != null && event.team === mirroredTeam
-    const [startX, startY] = resolvePitchPoint(
-      event.location_x,
-      event.location_y,
-      mirror,
-    )
-    const hasTravel =
-      event.end_location_x != null && event.end_location_y != null
-    const [endX, endY] = hasTravel
-      ? resolvePitchPoint(event.end_location_x!, event.end_location_y!, mirror)
-      : [startX, startY]
-
     const isCut =
       previousEvent != null &&
       (event.period !== previousEvent.period ||
         event.index - previousEvent.index > MAX_CONTIGUOUS_INDEX_GAP)
+
+    const previousSegment = segments[segments.length - 1] ?? null
+    const parkBallOnPressure =
+      event.type_name === "Pressure" && !isCut && previousSegment != null
+
+    let startX: number
+    let startY: number
+    let endX: number
+    let endY: number
+    let hasTravel: boolean
+
+    if (parkBallOnPressure) {
+      startX = previousSegment.endX
+      startY = previousSegment.endY
+      endX = previousSegment.endX
+      endY = previousSegment.endY
+      hasTravel = false
+    } else {
+      ;[startX, startY] = resolvePitchPoint(
+        event.location_x,
+        event.location_y,
+        mirror,
+      )
+      hasTravel = event.end_location_x != null && event.end_location_y != null
+      ;[endX, endY] = hasTravel
+        ? resolvePitchPoint(
+            event.end_location_x!,
+            event.end_location_y!,
+            mirror,
+          )
+        : [startX, startY]
+    }
 
     const durationMs = clampSegmentDurationMs(event)
     const frame360 =

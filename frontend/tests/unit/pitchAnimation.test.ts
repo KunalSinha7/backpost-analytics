@@ -320,4 +320,67 @@ describe("pitchAnimation", () => {
     expect(singlePossIndex.possession).toBe(2)
     expect(singlePossIndex.label).toBe("Index 2–4")
   })
+
+  test("parks the ball during contiguous Pressure events and keeps standalone Pressure coordinates", () => {
+    const timeline = buildBallTimeline(
+      [
+        makeEvent({
+          id: "pass-1",
+          index: 274,
+          team: "Away FC",
+          type_name: "Pass",
+          location_x: 72.7,
+          location_y: 80.0,
+          end_location_x: 93.6,
+          end_location_y: 76.4,
+        }),
+        makeEvent({
+          id: "press-1",
+          index: 275,
+          team: "Home FC",
+          type_name: "Pressure",
+          location_x: 24.8,
+          location_y: 4.2,
+          end_location_x: null,
+          end_location_y: null,
+        }),
+        makeEvent({
+          id: "receipt-1",
+          index: 276,
+          team: "Away FC",
+          type_name: "Ball Receipt*",
+          location_x: 93.6,
+          location_y: 76.4,
+          end_location_x: null,
+          end_location_y: null,
+        }),
+      ],
+      "Away FC",
+    )
+
+    const [passSeg, pressSeg, receiptSeg] = timeline.segments
+    expect(pressSeg.startX).toBeCloseTo(passSeg.endX, 4)
+    expect(pressSeg.startY).toBeCloseTo(passSeg.endY, 4)
+    expect(pressSeg.endX).toBeCloseTo(receiptSeg.startX, 4)
+    expect(pressSeg.endY).toBeCloseTo(receiptSeg.startY, 4)
+    expect(pressSeg.hasTravel).toBe(false)
+
+    const standalone = buildBallTimeline(
+      [
+        makeEvent({
+          id: "solo-press",
+          index: 10,
+          team: "Home FC",
+          type_name: "Pressure",
+          location_x: 24.8,
+          location_y: 4.2,
+          end_location_x: null,
+          end_location_y: null,
+        }),
+      ],
+      "Away FC",
+    )
+    expect(standalone.segments[0].startX).toBeCloseTo(24.8, 4)
+    expect(standalone.segments[0].startY).toBeCloseTo(4.2, 4)
+  })
 })

@@ -1,6 +1,8 @@
 import {
   type BallSegment,
   type BallTimeline,
+  PITCH_LENGTH,
+  PITCH_WIDTH,
   resolvePitchPoint,
   type TimelineSample,
 } from "@/lib/pitchAnimation"
@@ -368,6 +370,26 @@ function markRecipientPlayer(
   return best
 }
 
+export function resolveFrame360Mirror(segment: BallSegment): boolean {
+  const actor = segment.frame360?.freeze_frame.find((entry) => entry.actor)
+  const { location_x: eventX, location_y: eventY } = segment.event
+  if (!actor || eventX == null || eventY == null) {
+    return segment.mirror
+  }
+  const distSame = Math.hypot(
+    actor.location[0] - eventX,
+    actor.location[1] - eventY,
+  )
+  const distFlipped = Math.hypot(
+    actor.location[0] - (PITCH_LENGTH - eventX),
+    actor.location[1] - (PITCH_WIDTH - eventY),
+  )
+  if (distSame > 10 && distFlipped + 5 < distSame) {
+    return !segment.mirror
+  }
+  return segment.mirror
+}
+
 export function buildPlayerTimelineModel(
   timeline: BallTimeline,
   homeTeam: string,
@@ -406,12 +428,13 @@ export function buildPlayerTimelineModel(
     )
 
     if (segment.frame360) {
+      const frameMirror = resolveFrame360Mirror(segment)
       const players: NormalizedPlayer[] = segment.frame360.freeze_frame.map(
         (entry) => {
           const [x, y] = resolvePitchPoint(
             entry.location[0],
             entry.location[1],
-            segment.mirror,
+            frameMirror,
           )
           return {
             trackId: 0,
@@ -483,7 +506,7 @@ export function buildPlayerTimelineModel(
         players,
         visibleArea: resamplePolygon(
           segment.frame360.visible_area,
-          segment.mirror,
+          frameMirror,
         ),
         nextMatchesByCurr: new Map(),
         matchedNextIndices: new Set(),
