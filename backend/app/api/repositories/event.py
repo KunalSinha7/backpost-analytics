@@ -109,6 +109,45 @@ class EventRepository:
         )
         return events, self._name_map(events)
 
+    def get_by_id(self, match_id: uuid.UUID, event_id: uuid.UUID) -> Event | None:
+        return self.session.exec(
+            select(Event).where(Event.match_id == match_id, Event.id == event_id)
+        ).first()
+
+    def list_index_window(
+        self, match_id: uuid.UUID, min_index: int, max_index: int
+    ) -> tuple[list[Event], dict[uuid.UUID, str]]:
+        events = list(
+            self.session.exec(
+                select(Event)
+                .where(
+                    Event.match_id == match_id,
+                    Event.index >= min_index,
+                    Event.index <= max_index,
+                )
+                .order_by(col(Event.index), col(Event.id))
+            ).all()
+        )
+        return events, self._name_map(events)
+
+    def count_spatial_by_possession(self, match_id: uuid.UUID, possession: int) -> int:
+        return self.session.exec(
+            select(func.count())
+            .select_from(Event)
+            .where(
+                Event.match_id == match_id,
+                Event.possession == possession,
+                (
+                    col(Event.location_x).is_not(None)
+                    & col(Event.location_y).is_not(None)
+                )
+                | (
+                    col(Event.ball_location_x).is_not(None)
+                    & col(Event.ball_location_y).is_not(None)
+                ),
+            )
+        ).one()
+
     def _name_map(self, events: list[Event]) -> dict[uuid.UUID, str]:
         """One id -> name lookup covering every entity the page references.
 

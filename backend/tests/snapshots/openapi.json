@@ -760,6 +760,91 @@
         "title": "LineupsPublic",
         "type": "object"
       },
+      "MatchClipPublic": {
+        "properties": {
+          "clip_event_count": {
+            "default": 0,
+            "title": "Clip Event Count",
+            "type": "integer"
+          },
+          "collapsed_receipt_count": {
+            "default": 0,
+            "title": "Collapsed Receipt Count",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EventPublic"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/Frame360Public"
+            },
+            "title": "Frames",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "event",
+              "clip",
+              "possession"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "possession": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Possession"
+          },
+          "possession_event_count": {
+            "default": 0,
+            "title": "Possession Event Count",
+            "type": "integer"
+          },
+          "shot_freeze_frames": {
+            "items": {
+              "$ref": "#/components/schemas/ShotFreezeFrameEventPublic"
+            },
+            "title": "Shot Freeze Frames",
+            "type": "array"
+          },
+          "trigger_event_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trigger Event Id"
+          }
+        },
+        "required": [
+          "mode",
+          "label",
+          "events",
+          "frames",
+          "shot_freeze_frames"
+        ],
+        "title": "MatchClipPublic",
+        "type": "object"
+      },
       "Message": {
         "properties": {
           "message": {
@@ -4665,6 +4750,115 @@
           }
         ],
         "summary": "Read Match",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/matches/{match_id}/clip": {
+      "get": {
+        "description": "Return a single-event, smart 10-15 event clip, or full possession with frames.",
+        "operationId": "readMatchClip",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Match Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "event_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "default": "clip",
+              "enum": [
+                "event",
+                "clip",
+                "possession"
+              ],
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "possession",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Possession"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_events",
+            "required": false,
+            "schema": {
+              "default": 14,
+              "maximum": 60,
+              "minimum": 1,
+              "title": "Max Events",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchClipPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Match Clip",
         "tags": [
           "soccer"
         ]

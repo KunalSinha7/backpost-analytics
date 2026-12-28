@@ -95,6 +95,7 @@ const EVENT_LOG_LIMIT = 300
 const MAX_INDEX_FRAME_EVENTS = 250
 
 type ViewMode = "static" | "animate"
+type ClipReplayMode = "event" | "clip" | "possession"
 
 function formatTime(event: EventPublic): string {
   return `${event.minute}:${String(event.second).padStart(2, "0")}`
@@ -152,7 +153,7 @@ function MatchVisualizeContent({
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
   const [hoveredEvent, setHoveredEvent] = useState<EventPublic | null>(null)
   const [viewMode, setViewMode] = useState<ViewMode>("static")
-  const [replayFullPossession, setReplayFullPossession] = useState(false)
+  const [clipReplayMode, setClipReplayMode] = useState<ClipReplayMode>("event")
   const [isPlaying, setIsPlaying] = useState(false)
   const [pendingAutoPlay, setPendingAutoPlay] = useState(false)
   const [speed, setSpeed] = useState<PlaybackSpeed>(1)
@@ -238,6 +239,9 @@ function MatchVisualizeContent({
   const mirroredTeam = orderedTeams.length >= 2 ? orderedTeams[1] : null
   const homeTeamName = orderedTeams[0] ?? match.home_team
 
+  const hasExplicitSequence =
+    filters.sequence === "possession" || filters.sequence === "index"
+
   const selectedForScope = useMemo(
     () =>
       selectedEventId
@@ -248,25 +252,65 @@ function MatchVisualizeContent({
     [selectedEventId, filteredEvents, allMatchEvents],
   )
 
-  const animationScope = useMemo(
-    () =>
-      resolveAnimationScope(
-        allMatchEvents,
-        filteredEvents,
-        filters,
-        selectedForScope,
-        { includeFullPossession: replayFullPossession },
-      ),
-    [
+  const clipTargetEvent = useMemo(() => {
+    if (selectedForScope) return selectedForScope
+    return (
+      filteredEvents.find(
+        (event) =>
+          (event.ball_location_x ?? event.location_x) != null &&
+          (event.ball_location_y ?? event.location_y) != null,
+      ) ?? null
+    )
+  }, [selectedForScope, filteredEvents])
+
+  const useServerClip =
+    framesEnabled && !hasExplicitSequence && clipTargetEvent != null
+
+  const { data: matchClipData, isLoading: isLoadingMatchClip } = useQuery({
+    queryKey: [
+      "matchClip",
+      match.id,
+      clipReplayMode,
+      clipTargetEvent?.id ?? null,
+    ],
+    queryFn: () =>
+      SoccerService.readMatchClip({
+        matchId: match.id,
+        eventId: clipTargetEvent!.id,
+        mode: clipReplayMode,
+      }),
+    enabled: useServerClip,
+  })
+
+  const animationScope = useMemo(() => {
+    if (!hasExplicitSequence && matchClipData) {
+      return {
+        events: matchClipData.events,
+        possession: matchClipData.possession ?? null,
+        label: matchClipData.label,
+        triggerEventId: matchClipData.trigger_event_id ?? null,
+        mode: matchClipData.mode,
+      }
+    }
+    return resolveAnimationScope(
       allMatchEvents,
       filteredEvents,
       filters,
       selectedForScope,
-      replayFullPossession,
-    ],
-  )
+      { includeFullPossession: clipReplayMode === "possession" },
+    )
+  }, [
+    hasExplicitSequence,
+    matchClipData,
+    allMatchEvents,
+    filteredEvents,
+    filters,
+    selectedForScope,
+    clipReplayMode,
+  ])
 
   const targetEvent = useMemo(() => {
+    if (!hasExplicitSequence && clipTargetEvent) return clipTargetEvent
     if (animationScope.triggerEventId) {
       return (
         animationScope.events.find(
@@ -277,16 +321,30 @@ function MatchVisualizeContent({
       )
     }
     return selectedForScope
-  }, [animationScope.triggerEventId, animationScope.events, selectedForScope])
+  }, [
+    hasExplicitSequence,
+    clipTargetEvent,
+    animationScope.triggerEventId,
+    animationScope.events,
+    selectedForScope,
+  ])
 
   const targetPossessionCount = useMemo(() => {
+    if (!hasExplicitSequence && matchClipData) {
+      return matchClipData.possession_event_count ?? 0
+    }
     if (targetEvent?.possession == null) return 0
     let count = 0
     for (const event of allMatchEvents) {
       if (event.possession === targetEvent.possession) count += 1
     }
     return count
-  }, [allMatchEvents, targetEvent?.possession])
+  }, [
+    hasExplicitSequence,
+    matchClipData,
+    allMatchEvents,
+    targetEvent?.possession,
+  ])
 
   const scopedEventIds = useMemo(() => {
     if (
@@ -301,6 +359,7 @@ function MatchVisualizeContent({
 
   const framesQueryEnabled =
     framesEnabled &&
+    hasExplicitSequence &&
     (animationScope.possession != null || scopedEventIds != null)
 
   const framesScopeKey =
@@ -347,12 +406,17 @@ function MatchVisualizeContent({
     enabled: framesQueryEnabled,
   })
 
-  const isLoadingFrames =
-    framesQueryEnabled && (isLoadingFrames360 || isLoadingShotFreeze)
+  const isLoadingFrames = useServerClip
+    ? isLoadingMatchClip
+    : framesQueryEnabled && (isLoadingFrames360 || isLoadingShotFreeze)
 
   const framesByEventId = useMemo(() => {
+    const sourceFrames =
+      !hasExplicitSequence && matchClipData
+        ? matchClipData.frames
+        : (frames360Data?.data ?? [])
     const map: Record<string, Frame360Snapshot> = {}
-    for (const frame of frames360Data?.data ?? []) {
+    for (const frame of sourceFrames) {
       const freezeFrame = Array.isArray(frame.freeze_frame)
         ? (frame.freeze_frame as Frame360Snapshot["freeze_frame"])
         : []
@@ -365,11 +429,15 @@ function MatchVisualizeContent({
       }
     }
     return map
-  }, [frames360Data])
+  }, [hasExplicitSequence, matchClipData, frames360Data])
 
   const shotFramesByEventId = useMemo(() => {
+    const sourceShots =
+      !hasExplicitSequence && matchClipData
+        ? matchClipData.shot_freeze_frames
+        : (shotFreezeData?.data ?? [])
     const map: Record<string, ShotFreezePlayer[]> = {}
-    for (const entry of shotFreezeData?.data ?? []) {
+    for (const entry of sourceShots) {
       const players: ShotFreezePlayer[] = entry.players.map((p) => ({
         player_id: p.player_id ?? null,
         player_name: p.player_name ?? null,
@@ -383,7 +451,7 @@ function MatchVisualizeContent({
       map[entry.event_statsbomb_id] = players
     }
     return map
-  }, [shotFreezeData])
+  }, [hasExplicitSequence, matchClipData, shotFreezeData])
 
   const timeline = useMemo(
     () =>
@@ -456,7 +524,7 @@ function MatchVisualizeContent({
       lastEventsKeyRef.current = nextKey
       setIsPlaying(false)
       setPendingAutoPlay(false)
-      setReplayFullPossession(false)
+      setClipReplayMode("event")
       setHoveredEvent(null)
       setCurrentTimeMs(0)
       setSelectedEventId(null)
@@ -519,8 +587,6 @@ function MatchVisualizeContent({
       ? (timelineSample?.segment.event ?? null)
       : selectedForScope
 
-  const hasExplicitSequence =
-    filters.sequence === "possession" || filters.sequence === "index"
   const logSelectedEventId = hasExplicitSequence
     ? activeEventId
     : (targetEvent?.id ?? selectedEventId)
@@ -537,7 +603,7 @@ function MatchVisualizeContent({
   const startEventReplay = useCallback((event: EventPublic) => {
     setSelectedEventId(event.id)
     setHoveredEvent(null)
-    setReplayFullPossession(false)
+    setClipReplayMode("event")
     setViewMode("animate")
     setCurrentTimeMs(0)
     setIsPlaying(false)
@@ -628,28 +694,24 @@ function MatchVisualizeContent({
   const handleReturnToStatic = useCallback(() => {
     setPendingAutoPlay(false)
     setIsPlaying(false)
-    setReplayFullPossession(false)
+    setClipReplayMode("event")
     setHoveredEvent(null)
     setViewMode("static")
   }, [])
 
-  const handlePlayFullPossession = useCallback(() => {
-    if (targetEvent?.possession == null) return
-    setSelectedEventId(targetEvent.id)
-    setReplayFullPossession(true)
-    setCurrentTimeMs(0)
-    setIsPlaying(false)
-    setPendingAutoPlay(true)
-    lastFrameRef.current = null
-  }, [targetEvent])
-
-  const handlePlaySingleEvent = useCallback(() => {
-    setReplayFullPossession(false)
-    setCurrentTimeMs(0)
-    setIsPlaying(false)
-    setPendingAutoPlay(true)
-    lastFrameRef.current = null
-  }, [])
+  const handleSetClipReplayMode = useCallback(
+    (nextMode: ClipReplayMode) => {
+      if (targetEvent) {
+        setSelectedEventId(targetEvent.id)
+      }
+      setClipReplayMode(nextMode)
+      setCurrentTimeMs(0)
+      setIsPlaying(false)
+      setPendingAutoPlay(true)
+      lastFrameRef.current = null
+    },
+    [targetEvent],
+  )
 
   const hasPlottableEvents =
     viewMode === "animate"
@@ -884,7 +946,18 @@ function MatchVisualizeContent({
             {viewMode === "animate" && !hasExplicitSequence && targetEvent && (
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border bg-muted/40 px-3 py-1.5 text-xs">
                 <span className="truncate text-muted-foreground tabular-nums">
-                  {replayFullPossession && animationScope.possession != null ? (
+                  {clipReplayMode === "event" ? (
+                    <>
+                      <span className="font-mono text-foreground">
+                        {formatTime(targetEvent)}
+                      </span>
+                      {" · "}
+                      <span className="font-medium text-foreground">
+                        {targetEvent.type_name}
+                      </span>
+                      {targetEvent.player ? ` by ${targetEvent.player}` : ""}
+                    </>
+                  ) : (
                     <>
                       <span className="font-medium text-foreground">
                         {animationScope.label}
@@ -898,43 +971,69 @@ function MatchVisualizeContent({
                       {" at "}
                       {formatTime(targetEvent)}
                     </>
-                  ) : (
-                    <>
-                      <span className="font-mono text-foreground">
-                        {formatTime(targetEvent)}
-                      </span>
-                      {" · "}
-                      <span className="font-medium text-foreground">
-                        {targetEvent.type_name}
-                      </span>
-                      {targetEvent.player ? ` by ${targetEvent.player}` : ""}
-                    </>
                   )}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {!replayFullPossession && targetEvent.possession != null && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-7 px-2 text-xs tabular-nums"
-                      onClick={handlePlayFullPossession}
-                    >
-                      Play possession #{targetEvent.possession} (
-                      {targetPossessionCount}{" "}
-                      {targetPossessionCount === 1 ? "event" : "events"})
-                    </Button>
-                  )}
-                  {replayFullPossession && (
+                  {clipReplayMode === "event" && (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       className="h-7 px-2 text-xs"
-                      onClick={handlePlaySingleEvent}
+                      onClick={() => handleSetClipReplayMode("clip")}
                     >
-                      Single event only
+                      Play clip (10–15)
                     </Button>
+                  )}
+                  {clipReplayMode === "clip" && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => handleSetClipReplayMode("event")}
+                      >
+                        Single event
+                      </Button>
+                      {targetEvent.possession != null &&
+                        targetPossessionCount >
+                          animationScope.events.length && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-7 px-2 text-xs tabular-nums"
+                            onClick={() =>
+                              handleSetClipReplayMode("possession")
+                            }
+                          >
+                            Full possession ({targetPossessionCount})
+                          </Button>
+                        )}
+                    </>
+                  )}
+                  {clipReplayMode === "possession" && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => handleSetClipReplayMode("clip")}
+                      >
+                        Play clip (10–15)
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => handleSetClipReplayMode("event")}
+                      >
+                        Single event
+                      </Button>
+                    </>
                   )}
                   <Button
                     type="button"

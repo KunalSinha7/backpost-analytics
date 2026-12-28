@@ -428,6 +428,52 @@ export type LineupsPublic = {
 };
 
 /**
+ * MatchClipPublic
+ */
+export type MatchClipPublic = {
+    /**
+     * Mode
+     */
+    mode: 'event' | 'clip' | 'possession';
+    /**
+     * Label
+     */
+    label: string;
+    /**
+     * Possession
+     */
+    possession?: number | null;
+    /**
+     * Trigger Event Id
+     */
+    trigger_event_id?: string | null;
+    /**
+     * Events
+     */
+    events: Array<EventPublic>;
+    /**
+     * Frames
+     */
+    frames: Array<Frame360Public>;
+    /**
+     * Shot Freeze Frames
+     */
+    shot_freeze_frames: Array<ShotFreezeFrameEventPublic>;
+    /**
+     * Possession Event Count
+     */
+    possession_event_count?: number;
+    /**
+     * Clip Event Count
+     */
+    clip_event_count?: number;
+    /**
+     * Collapsed Receipt Count
+     */
+    collapsed_receipt_count?: number;
+};
+
+/**
  * Message
  */
 export type Message = {
@@ -2610,6 +2656,53 @@ export type ReadMatchResponses = {
 };
 
 export type ReadMatchResponse = ReadMatchResponses[keyof ReadMatchResponses];
+
+export type ReadMatchClipData = {
+    body?: never;
+    path: {
+        /**
+         * Match Id
+         */
+        match_id: string;
+    };
+    query?: {
+        /**
+         * Event Id
+         */
+        event_id?: string | null;
+        /**
+         * Mode
+         */
+        mode?: 'event' | 'clip' | 'possession';
+        /**
+         * Possession
+         */
+        possession?: number | null;
+        /**
+         * Max Events
+         */
+        max_events?: number;
+    };
+    url: '/api/v1/soccer/matches/{match_id}/clip';
+};
+
+export type ReadMatchClipErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ReadMatchClipError = ReadMatchClipErrors[keyof ReadMatchClipErrors];
+
+export type ReadMatchClipResponses = {
+    /**
+     * Successful Response
+     */
+    200: MatchClipPublic;
+};
+
+export type ReadMatchClipResponse = ReadMatchClipResponses[keyof ReadMatchClipResponses];
 
 export type ReadEventsData = {
     body?: never;

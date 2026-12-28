@@ -2,11 +2,13 @@ import logging
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from app.api.deps import SessionDep
+from app.api.services.clip import DEFAULT_MAX_CLIP_EVENTS, ClipService
 from app.api.services.match import MatchService
 from app.api.sorting import MatchSort, SortOrder
+from app.core.models.clip import ClipMode, MatchClipPublic
 from app.core.models.match import (
     SoccerMatchDetailPublic,
     SoccerMatchesPublic,
@@ -62,3 +64,35 @@ def read_match(session: SessionDep, match_id: uuid.UUID) -> Any:
     if match is None:
         raise HTTPException(status_code=404, detail="Match not found")
     return match
+
+
+@router.get(
+    "/{match_id}/clip",
+    response_model=MatchClipPublic,
+    operation_id="readMatchClip",
+)
+def read_match_clip(
+    session: SessionDep,
+    match_id: uuid.UUID,
+    event_id: uuid.UUID | None = None,
+    mode: ClipMode = "clip",
+    possession: int | None = None,
+    max_events: int = Query(default=DEFAULT_MAX_CLIP_EVENTS, ge=1, le=60),
+) -> Any:
+    """Return a single-event, smart 10-15 event clip, or full possession with frames."""
+    if event_id is None and possession is None:
+        raise HTTPException(
+            status_code=400, detail="Provide either event_id or possession"
+        )
+    if mode == "event" and event_id is None:
+        raise HTTPException(status_code=400, detail="mode='event' requires event_id")
+    clip = ClipService(session).get_clip(
+        match_id,
+        event_id=event_id,
+        mode=mode,
+        possession=possession,
+        max_events=max_events,
+    )
+    if clip is None:
+        raise HTTPException(status_code=404, detail="Clip not found")
+    return clip

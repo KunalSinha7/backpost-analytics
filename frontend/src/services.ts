@@ -14,6 +14,7 @@ import {
   readJob,
   readLineups,
   readMatch,
+  readMatchClip,
   readMatches,
   readPlayer,
   readPlayerMatch,
@@ -47,6 +48,7 @@ import type {
   Frames360Public,
   JobPublic,
   LineupsPublic,
+  MatchClipPublic,
   Message,
   NewPassword,
   PlayerMatchesPublic,
@@ -313,6 +315,25 @@ export class SoccerService {
     matchId: string,
   ): Promise<SoccerMatchDetailPublic> {
     const res = await readMatch({ path: { match_id: matchId } })
+    return res.data
+  }
+
+  public static async readMatchClip(options: {
+    matchId: string
+    eventId?: string | null
+    mode?: "event" | "clip" | "possession"
+    possession?: number | null
+    maxEvents?: number
+  }): Promise<MatchClipPublic> {
+    const res = await readMatchClip({
+      path: { match_id: options.matchId },
+      query: {
+        event_id: options.eventId ?? undefined,
+        mode: options.mode ?? "clip",
+        possession: options.possession ?? undefined,
+        max_events: options.maxEvents,
+      },
+    })
     return res.data
   }
 

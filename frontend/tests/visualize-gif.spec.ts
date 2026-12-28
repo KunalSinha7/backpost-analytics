@@ -249,17 +249,21 @@ test("renders Solid vs Ringed 360 players, camera cone, and toggles in Animate m
   expect(consoleErrors).toEqual([])
 })
 
-test("switching from default Shot view to Pass renders smoothly and clicking a shot plays single event with optional possession replay", async ({
+test("switching from default Shot view to Pass renders smoothly and clicking a shot plays single event with smart server clip", async ({
   page,
 }) => {
   const pageErrors: string[] = []
   const consoleErrors: string[] = []
+  const clipRequests: string[] = []
   const frameRequests: string[] = []
   page.on("pageerror", (error) => pageErrors.push(error.message))
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text())
   })
   page.on("request", (request) => {
+    if (request.url().includes("/clip")) {
+      clipRequests.push(request.url())
+    }
     if (request.url().includes("/api/v1/soccer/frames/")) {
       frameRequests.push(request.url())
     }
@@ -291,6 +295,7 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
     ).toBeVisible()
   }
 
+  expect(clipRequests).toEqual([])
   expect(frameRequests).toEqual([])
 
   await page.goto(`/match/${match!.id}/visualize`)
@@ -306,37 +311,36 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
   await expect(
     page.getByRole("button", { name: "Back to Shots" }),
   ).toBeVisible()
-  expect(frameRequests.length).toBeGreaterThan(0)
-  expect(frameRequests.every((url) => url.includes("event_ids="))).toBe(true)
+  expect(clipRequests.some((url) => url.includes("mode=event"))).toBe(true)
+  expect(frameRequests).toEqual([])
 
-  const expandButton = page.getByRole("button", {
-    name: /Play possession #\d+/,
-  })
-  await expect(expandButton).toBeVisible()
-  frameRequests.length = 0
-  await expandButton.click()
+  const clipButton = page.getByRole("button", { name: "Play clip (10–15)" })
+  await expect(clipButton).toBeVisible()
+  await clipButton.click()
 
   await expect
-    .poll(() => frameRequests.some((url) => url.includes("possession=")))
+    .poll(() => clipRequests.some((url) => url.includes("mode=clip")))
     .toBe(true)
-  await expect(
-    page.getByRole("button", { name: "Single event only" }),
-  ).toBeVisible()
+  await expect(page.getByRole("button", { name: "Single event" })).toBeVisible()
+  const counterText = await page.getByText(/Event \d+ \/ \d+ ·/).textContent()
+  const matchCount = counterText?.match(/\/ (\d+) ·/)
+  expect(matchCount).not.toBeNull()
+  expect(Number(matchCount![1])).toBeLessThanOrEqual(15)
 
   const rowCount = await page.locator("tbody tr").count()
-  for (let idx = 1; idx < Math.min(5, rowCount); idx += 1) {
+  for (let idx = 1; idx < Math.min(4, rowCount); idx += 1) {
     await page.locator("tbody tr").nth(idx).click()
     await expect(page.getByText(/Event 1 \/ 1 ·/)).toBeVisible()
-    await page.getByRole("button", { name: /Play possession #\d+/ }).click()
+    await page.getByRole("button", { name: "Play clip (10–15)" }).click()
     await expect(
-      page.getByRole("button", { name: "Single event only" }),
+      page.getByRole("button", { name: "Single event" }),
     ).toBeVisible()
   }
 
   await page.getByRole("button", { name: "Export GIF" }).click()
   const dialog = page.getByRole("dialog", { name: "Export GIF" })
   await expect(dialog).toBeVisible()
-  await expect(dialog).toContainText(/Possession #\d+/)
+  await expect(dialog).toContainText(/clip/i)
   await dialog.getByRole("button", { name: "Close" }).first().click()
   await expect(dialog).toBeHidden()
 
