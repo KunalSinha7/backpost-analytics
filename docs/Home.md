@@ -4,10 +4,10 @@ A soccer analytics dashboard for exploring competitions, matches, players, event
 
 ## Documentation
 
-- [Data Architecture](data-architecture) — How StatsBomb data flows through the raw, clean, and calculated layers to the API.
-- [Development](development) — Local Docker Compose stack, services, tooling, and pre-commit hooks.
-- [Deployment](deployment) — Staging and production deployment with Docker Compose, Traefik, and GitHub Actions.
-- [Release Notes](release-notes) — Changelog of updates and releases.
+- [Data Architecture](Data-Architecture) — How StatsBomb data flows through the raw, clean, and calculated layers to the API.
+- [Development](Development) — Local Docker Compose stack, services, tooling, and pre-commit hooks.
+- [Deployment](Deployment) — Staging and production deployment with Docker Compose, Traefik, and GitHub Actions.
+- [Release Notes](Release-Notes) — Changelog of updates and releases.
 
 ## Component Docs & Contributing
 

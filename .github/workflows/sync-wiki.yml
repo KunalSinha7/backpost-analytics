@@ -6,6 +6,8 @@ on:
       - master
     paths:
       - "docs/**"
+      - "scripts/sync_wiki.py"
+      - ".github/workflows/sync-wiki.yml"
   workflow_dispatch:
 
 permissions: {}
@@ -39,7 +41,7 @@ jobs:
           git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
             clone "https://github.com/${GITHUB_REPOSITORY}.wiki.git" "$WIKI_DIR"
 
-          rsync -av --delete --exclude='.git' docs/ "${WIKI_DIR}/"
+          python3 scripts/sync_wiki.py docs "${WIKI_DIR}" --repo-url "https://github.com/${GITHUB_REPOSITORY}"
 
           cd "$WIKI_DIR"
           if [ -z "$(git status --porcelain)" ]; then
