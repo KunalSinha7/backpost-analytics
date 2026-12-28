@@ -2889,3 +2889,468 @@ def test_possession_buildup_and_directness(db: Session) -> None:
     assert a_career["_possessions"] == 1.0
     assert a_career["_possession_passes"] == 1.0
     _assert_sums(db)
+
+
+def test_ppda_is_team_only_with_zone_and_action_filters(db: Session) -> None:
+    home, away = _team(200), _team(201)
+    p_home, p_away = _player(200), _player(201)
+    events = [
+        {"player": p_home, "team": home, "type_name": "Pass", "location": [30.0, 40.0]},
+        {"player": p_home, "team": home, "type_name": "Pass", "location": [71.9, 40.0]},
+        {"player": p_home, "team": home, "type_name": "Pass", "location": [72.0, 40.0]},
+        {
+            "player": p_home,
+            "team": home,
+            "type_name": "Pass",
+            "location": [40.0, 40.0],
+            "pass": {"outcome": {"id": 9, "name": "Incomplete"}},
+        },
+        {
+            "player": p_away,
+            "team": away,
+            "type_name": "Duel",
+            "location": [48.0, 40.0],
+            "duel": {
+                "type": {"id": 11, "name": "Tackle"},
+                "outcome": {"id": 4, "name": "Won"},
+            },
+        },
+        {
+            "player": p_away,
+            "team": away,
+            "type_name": "Interception",
+            "location": [60.0, 40.0],
+            "interception": {"outcome": {"id": 4, "name": "Won"}},
+        },
+        {
+            "player": p_away,
+            "team": away,
+            "type_name": "Foul Committed",
+            "location": [50.0, 40.0],
+        },
+        {
+            "player": p_away,
+            "team": away,
+            "type_name": "Dribbled Past",
+            "location": [55.0, 40.0],
+        },
+        {
+            "player": p_away,
+            "team": away,
+            "type_name": "Duel",
+            "location": [47.9, 40.0],
+            "duel": {
+                "type": {"id": 11, "name": "Tackle"},
+                "outcome": {"id": 4, "name": "Won"},
+            },
+        },
+        {
+            "player": p_away,
+            "team": away,
+            "type_name": "Duel",
+            "location": [70.0, 40.0],
+            "duel": {"type": {"id": 10, "name": "Aerial Lost"}},
+        },
+        {
+            "player": p_away,
+            "team": away,
+            "type_name": "Pressure",
+            "location": [80.0, 40.0],
+        },
+    ]
+    _store_match(
+        db,
+        94200,
+        [lineup_player(*p_home), lineup_player(*p_away)],
+        events,
+        competition_id=94200,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    away_metrics = _metric_map(db, "team_match_metric", "team_id", _team_id(db, away))
+    home_metrics = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
+    player_metrics = _metric_map(
+        db, "player_match_metric", "player_id", _player_id(db, p_away)
+    )
+    assert away_metrics["_ppda_opp_passes"] == 2.0
+    assert away_metrics["_ppda_def_actions"] == 4.0
+    assert "_ppda_opp_passes" not in home_metrics
+    assert "_ppda_def_actions" not in home_metrics
+    assert "_ppda_opp_passes" not in player_metrics
+    assert "_ppda_def_actions" not in player_metrics
+    _assert_sums(db)
+
+
+def test_pressure_and_counterpress_regains(db: Session) -> None:
+    home, away = _team(202), _team(203)
+    p1 = _player(202)
+    events = [
+        # Regained in 5s by play event (counterpress=True) -> both counts
+        {
+            "player": p1,
+            "team": home,
+            "type_name": "Pressure",
+            "period": 1,
+            "minute": 1,
+            "second": 10,
+            "counterpress": True,
+            "possession_team": {"id": away[0], "name": away[1]},
+        },
+        {
+            "player": p1,
+            "team": home,
+            "type_name": "Ball Recovery",
+            "period": 1,
+            "minute": 1,
+            "second": 15,
+            "possession_team": {"id": home[0], "name": home[1]},
+        },
+        # Regained in 6s -> excluded
+        {
+            "player": p1,
+            "team": home,
+            "type_name": "Pressure",
+            "period": 1,
+            "minute": 2,
+            "second": 0,
+            "possession_team": {"id": away[0], "name": away[1]},
+        },
+        {
+            "player": p1,
+            "team": home,
+            "type_name": "Pass",
+            "period": 1,
+            "minute": 2,
+            "second": 6,
+            "possession_team": {"id": home[0], "name": home[1]},
+        },
+        # Only non-play event within 5s -> excluded
+        {
+            "player": p1,
+            "team": home,
+            "type_name": "Pressure",
+            "period": 1,
+            "minute": 3,
+            "second": 0,
+            "possession_team": {"id": away[0], "name": away[1]},
+        },
+        {
+            "team": home,
+            "type_name": "Substitution",
+            "period": 1,
+            "minute": 3,
+            "second": 2,
+            "possession_team": {"id": home[0], "name": home[1]},
+        },
+        # Non-counterpress regained in 2s -> Pressure regains only
+        {
+            "player": p1,
+            "team": home,
+            "type_name": "Pressure",
+            "period": 1,
+            "minute": 4,
+            "second": 0,
+            "possession_team": {"id": away[0], "name": away[1]},
+        },
+        {
+            "player": p1,
+            "team": home,
+            "type_name": "Interception",
+            "period": 1,
+            "minute": 4,
+            "second": 2,
+            "possession_team": {"id": home[0], "name": home[1]},
+        },
+        # Next period within clock delta -> excluded
+        {
+            "player": p1,
+            "team": home,
+            "type_name": "Pressure",
+            "period": 1,
+            "minute": 45,
+            "second": 0,
+            "possession_team": {"id": away[0], "name": away[1]},
+        },
+        {
+            "player": p1,
+            "team": home,
+            "type_name": "Pass",
+            "period": 2,
+            "minute": 45,
+            "second": 1,
+            "possession_team": {"id": home[0], "name": home[1]},
+        },
+    ]
+    _store_match(
+        db,
+        94201,
+        [lineup_player(*p1)],
+        events,
+        competition_id=94201,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    pm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p1))
+    tm = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
+    assert pm["Pressure regains"] == 2.0
+    assert pm["Counterpress regains"] == 1.0
+    assert tm["Pressure regains"] == 2.0
+    assert tm["Counterpress regains"] == 1.0
+    _assert_sums(db)
+
+
+def test_high_turnovers_and_shots(db: Session) -> None:
+    home, away = _team(204), _team(205)
+    p1 = _player(204)
+    events = [
+        # Ball Recovery >= 80 with shot in same possession -> both
+        {
+            "player": p1,
+            "team": home,
+            "possession": 1,
+            "type_name": "Ball Recovery",
+            "location": [80.0, 40.0],
+        },
+        {
+            "player": p1,
+            "team": home,
+            "possession": 1,
+            "type_name": "Shot",
+            "location": [100.0, 40.0],
+        },
+        # Interception won >= 80, shot is in a later possession -> turnover only
+        {
+            "player": p1,
+            "team": home,
+            "possession": 2,
+            "type_name": "Interception",
+            "location": [90.0, 40.0],
+            "interception": {"outcome": {"id": 4, "name": "Won"}},
+        },
+        {
+            "player": p1,
+            "team": home,
+            "possession": 3,
+            "type_name": "Shot",
+            "location": [100.0, 40.0],
+        },
+        # Tackle won >= 80 -> turnover only
+        {
+            "player": p1,
+            "team": home,
+            "possession": 4,
+            "type_name": "Duel",
+            "location": [85.0, 40.0],
+            "duel": {
+                "type": {"id": 11, "name": "Tackle"},
+                "outcome": {"id": 16, "name": "Success In Play"},
+            },
+        },
+        # Recovery failure >= 80 -> excluded
+        {
+            "player": p1,
+            "team": home,
+            "possession": 5,
+            "type_name": "Ball Recovery",
+            "location": [95.0, 40.0],
+            "ball_recovery": {"recovery_failure": True},
+        },
+        # Unsuccessful interception >= 80 -> excluded
+        {
+            "player": p1,
+            "team": home,
+            "possession": 6,
+            "type_name": "Interception",
+            "location": [95.0, 40.0],
+            "interception": {"outcome": {"id": 13, "name": "Lost In Play"}},
+        },
+        # Unsuccessful tackle >= 80 -> excluded
+        {
+            "player": p1,
+            "team": home,
+            "possession": 7,
+            "type_name": "Duel",
+            "location": [95.0, 40.0],
+            "duel": {
+                "type": {"id": 11, "name": "Tackle"},
+                "outcome": {"id": 14, "name": "Lost Out"},
+            },
+        },
+        # Recovery < 80 -> excluded
+        {
+            "player": p1,
+            "team": home,
+            "possession": 8,
+            "type_name": "Ball Recovery",
+            "location": [79.9, 40.0],
+        },
+    ]
+    _store_match(
+        db,
+        94202,
+        [lineup_player(*p1)],
+        events,
+        competition_id=94202,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    pm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p1))
+    tm = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
+    assert pm["High turnovers"] == 3.0
+    assert pm["High turnovers to shot"] == 1.0
+    assert tm["High turnovers"] == 3.0
+    assert tm["High turnovers to shot"] == 1.0
+    _assert_sums(db)
+
+
+def test_defensive_action_height_and_padj_possession(db: Session) -> None:
+    home, away = _team(206), _team(207)
+    starter, bench = _player(206), _player(207)
+    away_player = _player(208)
+    events = [
+        # Possession 1 (home): 0s..10s = 10s
+        {
+            "player": starter,
+            "team": home,
+            "possession": 1,
+            "possession_team": {"id": home[0], "name": home[1]},
+            "minute": 0,
+            "second": 0,
+            "duration": 2.0,
+            "type_name": "Pass",
+            "location": [40.0, 40.0],
+        },
+        {
+            "player": starter,
+            "team": home,
+            "possession": 1,
+            "possession_team": {"id": home[0], "name": home[1]},
+            "minute": 0,
+            "second": 8,
+            "duration": 2.0,
+            "type_name": "Interception",
+            "location": [40.0, 40.0],
+        },
+        # Possession 2 (away): 10s..40s = 30s (home gets opp_poss=30, total=40)
+        {
+            "player": away_player,
+            "team": away,
+            "possession": 2,
+            "possession_team": {"id": away[0], "name": away[1]},
+            "minute": 0,
+            "second": 10,
+            "duration": 10.0,
+            "type_name": "Pass",
+            "location": [50.0, 40.0],
+        },
+        {
+            "player": starter,
+            "team": home,
+            "possession": 2,
+            "possession_team": {"id": away[0], "name": away[1]},
+            "minute": 0,
+            "second": 20,
+            "duration": 0.0,
+            "type_name": "Clearance",
+            "location": [20.0, 40.0],
+        },
+        {
+            "player": starter,
+            "team": home,
+            "possession": 2,
+            "possession_team": {"id": away[0], "name": away[1]},
+            "minute": 0,
+            "second": 25,
+            "duration": 0.0,
+            "type_name": "Pressure",
+            "location": [70.0, 40.0],
+        },
+        {
+            "player": starter,
+            "team": home,
+            "possession": 2,
+            "possession_team": {"id": away[0], "name": away[1]},
+            "minute": 0,
+            "second": 30,
+            "duration": 0.0,
+            "type_name": "Duel",
+            "location": [50.0, 40.0],
+            "duel": {"type": {"id": 11, "name": "Tackle"}},
+        },
+        # Non-height actions ignored
+        {
+            "player": starter,
+            "team": home,
+            "possession": 2,
+            "possession_team": {"id": away[0], "name": away[1]},
+            "minute": 0,
+            "second": 32,
+            "duration": 0.0,
+            "type_name": "Foul Committed",
+            "location": [99.0, 40.0],
+        },
+        {
+            "player": away_player,
+            "team": away,
+            "possession": 2,
+            "possession_team": {"id": away[0], "name": away[1]},
+            "minute": 0,
+            "second": 38,
+            "duration": 2.0,
+            "type_name": "Pass",
+            "location": [60.0, 40.0],
+        },
+        # Possession 3 has no event by possession_team -> ignored
+        {
+            "player": starter,
+            "team": home,
+            "possession": 3,
+            "possession_team": {"id": away[0], "name": away[1]},
+            "minute": 1,
+            "second": 0,
+            "duration": 100.0,
+            "type_name": "Dribbled Past",
+            "location": [10.0, 40.0],
+        },
+    ]
+    _store_match(
+        db,
+        94203,
+        [
+            lineup_player(*starter),
+            lineup_player(*bench, positions=[]),
+            lineup_player(*away_player),
+        ],
+        events,
+        final=False,
+        competition_id=94203,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    sm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, starter))
+    bm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, bench))
+    hm = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
+    am = _metric_map(db, "team_match_metric", "team_id", _team_id(db, away))
+
+    assert sm["_def_action_x_sum"] == pytest.approx(180.0)
+    assert sm["_def_action_count"] == 4.0
+    assert hm["_def_action_x_sum"] == pytest.approx(180.0)
+    assert hm["_def_action_count"] == 4.0
+
+    assert sm["_padj_opp_poss_seconds"] == pytest.approx(30.0)
+    assert sm["_padj_match_poss_seconds"] == pytest.approx(40.0)
+    assert hm["_padj_opp_poss_seconds"] == pytest.approx(30.0)
+    assert hm["_padj_match_poss_seconds"] == pytest.approx(40.0)
+    assert am["_padj_opp_poss_seconds"] == pytest.approx(10.0)
+    assert am["_padj_match_poss_seconds"] == pytest.approx(40.0)
+    assert "_padj_opp_poss_seconds" not in bm
+    assert "_padj_match_poss_seconds" not in bm
+    _assert_sums(db)

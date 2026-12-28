@@ -20,6 +20,7 @@ from app.api.services.event_counts import (
     Layout,
     Placed,
     by_type,
+    defending,
     finishing,
     goalkeeping,
     in_sections,
@@ -74,6 +75,7 @@ def _placed(
             xg_faced=xg_faced,
         )
         | finishing(metrics)
+        | defending(stored, metrics, team=False)
     )
     combined = key_stats(stored) + metric_stats(metrics, stored)
     placed = in_sections(with_values(combined, values), layout)

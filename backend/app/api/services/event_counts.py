@@ -106,6 +106,12 @@ DECIMAL = frozenset(
         "Passes / possession",
         "Avg possession (s)",
         "Direct speed (yd/s)",
+        "Challenge win %",
+        "Avg def action height",
+        "PPDA",
+        "PAdj tackles",
+        "PAdj interceptions",
+        "PAdj pressures",
     }
 ) | frozenset(m.name for m in METRICS if m.decimal)
 
@@ -118,6 +124,9 @@ RATIO_STATS = frozenset(
         "Passes / possession",
         "Avg possession (s)",
         "Direct speed (yd/s)",
+        "Challenge win %",
+        "Avg def action height",
+        "PPDA",
     }
 )
 
@@ -150,6 +159,38 @@ def possession(stored_metrics: Mapping[str, float]) -> dict[str, float]:
         "Avg possession (s)": poss_seconds / possessions if possessions else 0.0,
         "Direct speed (yd/s)": direct_yards / direct_seconds if direct_seconds else 0.0,
     }
+
+
+def defending(
+    stored_key_stats: Mapping[str, int],
+    stored_metrics: Mapping[str, float],
+    *,
+    team: bool = False,
+) -> dict[str, float]:
+    tackles = stored_key_stats.get("Tackles", 0)
+    tackles_won = stored_key_stats.get("Tackles won", 0)
+    dribbled_past = stored_key_stats.get("Dribbled past", 0)
+    challenge_total = tackles + dribbled_past
+    x_sum = stored_metrics.get("_def_action_x_sum", 0.0)
+    x_count = stored_metrics.get("_def_action_count", 0.0)
+    opp_poss = stored_metrics.get("_padj_opp_poss_seconds", 0.0)
+    match_poss = stored_metrics.get("_padj_match_poss_seconds", 0.0)
+    opp_share = opp_poss / match_poss if match_poss else 0.0
+    scale = 0.5 / opp_share if opp_share > 0 else 0.0
+    result = {
+        "Challenge win %": 100.0 * tackles_won / challenge_total
+        if challenge_total
+        else 0.0,
+        "Avg def action height": x_sum / x_count if x_count else 0.0,
+        "PAdj tackles": tackles * scale,
+        "PAdj interceptions": stored_key_stats.get("Interceptions", 0) * scale,
+        "PAdj pressures": stored_key_stats.get("Pressures", 0) * scale,
+    }
+    if team:
+        opp_passes = stored_metrics.get("_ppda_opp_passes", 0.0)
+        def_actions = stored_metrics.get("_ppda_def_actions", 0.0)
+        result["PPDA"] = opp_passes / def_actions if def_actions else 0.0
+    return result
 
 
 GOALKEEPING = "Goalkeeping"

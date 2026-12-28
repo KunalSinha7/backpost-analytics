@@ -821,3 +821,184 @@ def test_passing_and_possession_ratio_invariance_on_team_endpoints(
     assert passing["Short passes"]["total"] == 1
     assert passing["Medium passes"]["total"] == 2
     assert passing["Passes under pressure"]["total"] == 1
+
+
+def test_pressing_and_defending_on_team_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    team, opp = (89970, "Pressing FC"), (89971, "BuildUp FC")
+    with procrastinate_app.open():
+        for m_id, date in ((89070, "2099-09-01"), (89071, "2099-09-08")):
+            store_and_transform(
+                db,
+                m_id,
+                matches=match_payload(
+                    m_id,
+                    competition_id=89070,
+                    season_id=89070,
+                    home=team,
+                    away=opp,
+                    match_date=date,
+                ),
+                events=events_payload(
+                    event_payload(
+                        1,
+                        type_name="Pass",
+                        team=team,
+                        minute=0,
+                        second=0,
+                        duration=40.0,
+                        possession=1,
+                        possession_team={"id": team[0], "name": team[1]},
+                        location=[50.0, 40.0],
+                    ),
+                    event_payload(
+                        2,
+                        type_name="Pass",
+                        team=opp,
+                        minute=1,
+                        second=0,
+                        duration=20.0,
+                        possession=2,
+                        possession_team={"id": opp[0], "name": opp[1]},
+                        location=[30.0, 40.0],
+                    ),
+                    event_payload(
+                        3,
+                        type_name="Pass",
+                        team=opp,
+                        minute=1,
+                        second=20,
+                        duration=20.0,
+                        possession=2,
+                        possession_team={"id": opp[0], "name": opp[1]},
+                        location=[40.0, 40.0],
+                    ),
+                    event_payload(
+                        4,
+                        type_name="Pass",
+                        team=opp,
+                        minute=1,
+                        second=40,
+                        duration=20.0,
+                        possession=2,
+                        possession_team={"id": opp[0], "name": opp[1]},
+                        location=[50.0, 40.0],
+                    ),
+                    event_payload(
+                        5,
+                        type_name="Pass",
+                        team=opp,
+                        minute=2,
+                        second=0,
+                        duration=20.0,
+                        possession=2,
+                        possession_team={"id": opp[0], "name": opp[1]},
+                        location=[60.0, 40.0],
+                    ),
+                    event_payload(
+                        6,
+                        type_name="Duel",
+                        team=team,
+                        minute=2,
+                        second=10,
+                        duration=0.0,
+                        possession=2,
+                        possession_team={"id": opp[0], "name": opp[1]},
+                        location=[50.0, 40.0],
+                        duel={
+                            "type": {"id": 11, "name": "Tackle"},
+                            "outcome": {"id": 4, "name": "Won"},
+                        },
+                    ),
+                    event_payload(
+                        7,
+                        type_name="Dribbled Past",
+                        team=team,
+                        minute=2,
+                        second=12,
+                        duration=0.0,
+                        possession=2,
+                        possession_team={"id": opp[0], "name": opp[1]},
+                        location=[70.0, 40.0],
+                    ),
+                    event_payload(
+                        8,
+                        type_name="Interception",
+                        team=team,
+                        minute=2,
+                        second=15,
+                        duration=0.0,
+                        possession=2,
+                        possession_team={"id": opp[0], "name": opp[1]},
+                        location=[70.0, 40.0],
+                        interception={"outcome": {"id": 4, "name": "Won"}},
+                    ),
+                    event_payload(
+                        9,
+                        type_name="Pressure",
+                        team=team,
+                        minute=2,
+                        second=20,
+                        duration=0.0,
+                        possession=2,
+                        possession_team={"id": opp[0], "name": opp[1]},
+                        location=[90.0, 40.0],
+                        counterpress=True,
+                    ),
+                    event_payload(
+                        10,
+                        type_name="Ball Recovery",
+                        team=team,
+                        minute=2,
+                        second=22,
+                        duration=0.0,
+                        possession=3,
+                        possession_team={"id": team[0], "name": team[1]},
+                        location=[85.0, 40.0],
+                    ),
+                    event_payload(
+                        11,
+                        type_name="Shot",
+                        team=team,
+                        minute=2,
+                        second=24,
+                        duration=0.0,
+                        possession=3,
+                        possession_team={"id": team[0], "name": team[1]},
+                        location=[105.0, 40.0],
+                    ),
+                ),
+                lineups=lineups_payload((team, [lineup_player(*PLAYER)])),
+            )
+        run_stats_jobs(db)
+
+    team_id = _team_id(db, team)
+    career = _get(client, headers, f"/{team_id}/stats")["career"]["key_stats"]
+    pressing = {s["name"]: s for s in career if s["group"] == "Pressing"}
+    defense = {s["name"]: s for s in career if s["group"] == "Defense"}
+
+    assert pressing["Pressure regains"]["total"] == 2
+    assert pressing["Counterpress regains"]["total"] == 2
+    assert pressing["High turnovers"]["total"] == 2
+    assert pressing["High turnovers to shot"]["total"] == 2
+    assert defense["Dribbled past"]["total"] == 2
+
+    # PPDA = 4 opp passes / 3 def actions (tackle, dribbled past, interception) = 1.33
+    # Challenge win % = 2 / (2 + 2) = 50.0; Avg def action height = (50 + 70 + 90) / 3 = 70.0
+    for stat, expected in (
+        (pressing["PPDA"], 1.33),
+        (defense["Challenge win %"], 50.0),
+        (pressing["Avg def action height"], 70.0),
+    ):
+        assert stat["total"] == expected
+        assert stat["per_match"] == expected
+        assert stat["decimal"] is True
+
+    # PAdj scales with possession: team own = 42s, opp own = 80s, total = 122s -> scale = 0.5 / (80/122) = 0.7625
+    # Across 2 matches: tackles = 2 * 0.7625 = 1.53 (1.525 rounded), per_match = 0.76
+    assert defense["PAdj tackles"]["decimal"] is True
+    assert defense["PAdj interceptions"]["decimal"] is True
+    assert pressing["PAdj pressures"]["decimal"] is True
+    assert defense["PAdj tackles"]["total"] == pytest.approx(1.53, abs=0.01)
+    assert defense["PAdj tackles"]["per_match"] == pytest.approx(0.76, abs=0.01)

@@ -13,6 +13,7 @@ from app.api.services.event_counts import (
     RATED,
     RATIO_STATS,
     by_type,
+    defending,
     finishing,
     goalkeeping,
     in_sections,
@@ -60,6 +61,7 @@ ROWS = [
     ("Duel", "duel_outcome", "Won", 1),
     ("Duel", "duel_outcome", "Success In Play", 1),
     ("Duel", "duel_outcome", "Lost Out", 2),
+    ("Dribbled Past", "", "", 2),
     ("Interception", "", "", 2),
     ("Interception", "interception_outcome", "Success", 1),
     ("Foul Committed", "", "", 3),
@@ -107,6 +109,7 @@ def test_key_stats() -> None:
         "Turnovers": (4, None),
         "Tackles": (4, None),
         "Tackles won": (2, 50.0),
+        "Dribbled past": (2, None),
         # 2 Aerial Lost + 4 aerial wins across Pass/Shot/Clearance/Miscontrol.
         "Aerial duels": (6, None),
         "Aerial duels won": (4, 66.7),
@@ -209,6 +212,12 @@ def test_every_key_stat_is_placed_in_a_section(db: Session) -> None:
             "Passes / possession",
             "Avg possession (s)",
             "Direct speed (yd/s)",
+            "Challenge win %",
+            "Avg def action height",
+            "PPDA",
+            "PAdj tackles",
+            "PAdj interceptions",
+            "PAdj pressures",
         }
     )
 
@@ -353,6 +362,9 @@ def test_metric_stats_and_flags() -> None:
             "Passes / possession",
             "Avg possession (s)",
             "Direct speed (yd/s)",
+            "Challenge win %",
+            "Avg def action height",
+            "PPDA",
         }
     )
     for stat in (
@@ -363,6 +375,12 @@ def test_metric_stats_and_flags() -> None:
         "Passes / possession",
         "Avg possession (s)",
         "Direct speed (yd/s)",
+        "Challenge win %",
+        "Avg def action height",
+        "PPDA",
+        "PAdj tackles",
+        "PAdj interceptions",
+        "PAdj pressures",
     ):
         assert stat in DECIMAL
 
@@ -389,6 +407,61 @@ def test_possession_values_and_zero_denominators() -> None:
         "Avg possession (s)": 0.0,
         "Direct speed (yd/s)": 0.0,
     }
+
+
+def test_defending_values_and_zero_denominators() -> None:
+    key = {
+        "Tackles": 3,
+        "Tackles won": 2,
+        "Dribbled past": 1,
+        "Interceptions": 4,
+        "Pressures": 10,
+    }
+    metrics = {
+        "_def_action_x_sum": 250.0,
+        "_def_action_count": 5.0,
+        "_ppda_opp_passes": 40.0,
+        "_ppda_def_actions": 8.0,
+        "_padj_opp_poss_seconds": 25.0,
+        "_padj_match_poss_seconds": 100.0,
+    }
+    assert defending(key, metrics, team=False) == {
+        "Challenge win %": 50.0,
+        "Avg def action height": 50.0,
+        "PAdj tackles": 6.0,
+        "PAdj interceptions": 8.0,
+        "PAdj pressures": 20.0,
+    }
+    assert defending(key, metrics, team=True) == {
+        "Challenge win %": 50.0,
+        "Avg def action height": 50.0,
+        "PPDA": 5.0,
+        "PAdj tackles": 6.0,
+        "PAdj interceptions": 8.0,
+        "PAdj pressures": 20.0,
+    }
+    assert defending({}, {}, team=False) == {
+        "Challenge win %": 0.0,
+        "Avg def action height": 0.0,
+        "PAdj tackles": 0.0,
+        "PAdj interceptions": 0.0,
+        "PAdj pressures": 0.0,
+    }
+    assert defending({}, {}, team=True) == {
+        "Challenge win %": 0.0,
+        "Avg def action height": 0.0,
+        "PPDA": 0.0,
+        "PAdj tackles": 0.0,
+        "PAdj interceptions": 0.0,
+        "PAdj pressures": 0.0,
+    }
+    for count_metric in (
+        "Pressure regains",
+        "Counterpress regains",
+        "High turnovers",
+        "High turnovers to shot",
+    ):
+        assert count_metric not in DECIMAL, count_metric
 
 
 def test_finishing_values_and_zero_denominators() -> None:
