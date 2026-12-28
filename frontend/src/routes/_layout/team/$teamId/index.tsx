@@ -66,7 +66,7 @@ function TeamOverview() {
             <TabsTrigger value="matches">Matches</TabsTrigger>
             <TabsTrigger value="events">Events by type</TabsTrigger>
           </TabsList>
-          {activeTab === "stats" && (
+          {activeTab === "stats" && seasonStats?.career != null && (
             <div className="pb-1.5">
               <Tabs
                 variant="segmented"

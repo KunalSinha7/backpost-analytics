@@ -10,8 +10,8 @@ import {
 } from "@/components/Common/DataTable"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
 
-const mono = (v: string | number) => (
-  <span className="font-mono text-xs">{v}</span>
+const numeric = (v: string | number) => (
+  <span className="tabular-nums text-xs">{v}</span>
 )
 
 export function TeamMatchTable({ teamId }: { teamId: string }) {
@@ -66,7 +66,7 @@ export function TeamMatchTable({ teamId }: { teamId: string }) {
         const { goals_for, goals_against } = row.original
         if (goals_for == null || goals_against == null) return "—"
         return (
-          <span className="font-mono font-medium">
+          <span className="font-medium tabular-nums">
             {goals_for} – {goals_against}
           </span>
         )
@@ -80,12 +80,12 @@ export function TeamMatchTable({ teamId }: { teamId: string }) {
     {
       accessorKey: "xg_for",
       header: "xG",
-      cell: ({ row }) => mono(row.original.xg_for.toFixed(2)),
+      cell: ({ row }) => numeric(row.original.xg_for.toFixed(2)),
     },
     {
       accessorKey: "xg_against",
       header: "xGA",
-      cell: ({ row }) => mono(row.original.xg_against.toFixed(2)),
+      cell: ({ row }) => numeric(row.original.xg_against.toFixed(2)),
     },
   ]
 

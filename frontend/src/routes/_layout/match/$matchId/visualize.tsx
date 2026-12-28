@@ -281,7 +281,7 @@ function MatchVisualizeContent({
                 </span>
               }
             >
-              <div className="max-h-[460px] min-w-0 overflow-y-auto">
+              <div className="max-h-[460px] min-w-0 overflow-x-auto overflow-y-auto">
                 <table className="w-full border-collapse text-sm">
                   <thead className="sticky top-0 z-10 bg-background">
                     <tr className="border-b border-border text-left text-xs font-medium text-muted-foreground">
@@ -323,7 +323,7 @@ function MatchVisualizeContent({
                               }
                             }}
                             tabIndex={0}
-                            aria-selected={isSelected}
+                            aria-current={isSelected ? "true" : undefined}
                             onClick={() => setSelectedEventId(event.id)}
                             onKeyDown={(e) => handleRowKeyDown(e, event.id)}
                             className={cn(

@@ -75,6 +75,6 @@ test("Unreachable backend shows an error with Retry, not a degraded shell", asyn
   await page.unroute("**/api/v1/users/me")
   await page.getByRole("button", { name: "Retry" }).click()
   await expect(
-    page.getByText("Welcome back, nice to see you again!"),
+    page.getByRole("heading", { name: "Matchday overview" }),
   ).toBeVisible()
 })

@@ -274,6 +274,7 @@ export function EventFilterPanel({
           <DropdownMenuTrigger asChild>
             <button
               type="button"
+              aria-label="Filter by event type"
               className="flex h-8 w-44 items-center justify-between gap-2 rounded-sm border border-input bg-card px-3 text-sm text-foreground whitespace-nowrap shadow-none outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               <span className="truncate">{typesTriggerLabel}</span>
