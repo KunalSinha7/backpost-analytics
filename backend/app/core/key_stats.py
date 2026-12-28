@@ -100,6 +100,9 @@ KEY_STATS = (
         of="Passes",
     ),
     KeyStat("Crosses", (_is("Pass", "pass_cross", "true"),)),
+    KeyStat("Through balls", (_is("Pass", "pass_through_ball", "true"),)),
+    KeyStat("Cutbacks", (_is("Pass", "pass_cut_back", "true"),)),
+    KeyStat("Switches", (_is("Pass", "pass_switch", "true"),)),
     KeyStat("Dribbles", (Term("Dribble"),)),
     KeyStat(
         "Dribbles completed",

@@ -16,9 +16,11 @@ from app.api.services.event_counts import (
     DECIMAL,
     KEEPER_STATS,
     RATED,
+    RATIO_STATS,
     Layout,
     Placed,
     by_type,
+    finishing,
     goalkeeping,
     in_sections,
     key_stats,
@@ -63,11 +65,15 @@ def _placed(
     """The key stats with xG and the Goalkeeping values, in their sections.
     Only a player who has kept goal gets the Goalkeeping section, or the
     keeper stats."""
-    values = {"xG": xg} | goalkeeping(
-        stored,
-        clean_sheets=clean_sheets,
-        goals_conceded=goals_conceded,
-        xg_faced=xg_faced,
+    values = (
+        {"xG": xg}
+        | goalkeeping(
+            stored,
+            clean_sheets=clean_sheets,
+            goals_conceded=goals_conceded,
+            xg_faced=xg_faced,
+        )
+        | finishing(metrics)
     )
     combined = key_stats(stored) + metric_stats(metrics, stored)
     placed = in_sections(with_values(combined, values), layout)
@@ -114,11 +120,15 @@ def _totals(
                 rated=name in RATED,
                 decimal=name in DECIMAL,
                 total=round(total, 2),
-                # A keeper stat per 90 minutes in goal.
-                per_90=_per_90(
-                    total, row.minutes_in_goal if name in KEEPER_STATS else minutes
+                # A keeper stat per 90 minutes in goal; ratio stats stay invariant.
+                per_90=(
+                    round(total, 2)
+                    if name in RATIO_STATS
+                    else _per_90(
+                        total, row.minutes_in_goal if name in KEEPER_STATS else minutes
+                    )
                 ),
-                per_match=per_match(total),
+                per_match=round(total, 2) if name in RATIO_STATS else per_match(total),
                 pct=pct,
             )
             for name, group, total, pct in _placed(
@@ -269,11 +279,15 @@ class PlayerService:
                     rated=name in RATED,
                     decimal=name in DECIMAL,
                     count=round(count, 2),
-                    per_90=_per_90(
-                        count,
-                        stats.minutes_in_goal
-                        if name in KEEPER_STATS
-                        else stats.minutes_played,
+                    per_90=(
+                        round(count, 2)
+                        if name in RATIO_STATS
+                        else _per_90(
+                            count,
+                            stats.minutes_in_goal
+                            if name in KEEPER_STATS
+                            else stats.minutes_played,
+                        )
                     ),
                     pct=pct,
                 )

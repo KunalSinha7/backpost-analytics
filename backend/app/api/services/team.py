@@ -15,9 +15,11 @@ from app.api.services.event_counts import (
     DECIMAL,
     GOALKEEPING,
     RATED,
+    RATIO_STATS,
     Layout,
     Placed,
     by_type,
+    finishing,
     goalkeeping,
     in_sections,
     key_stats,
@@ -57,11 +59,15 @@ def _placed(
 ) -> Placed:
     """The key stats with xG, xGA and the Goalkeeping values, in their
     sections. A team's Goalkeeping section comes last, after its own play."""
-    values = {"xG": xg_for, "xGA": xg_against} | goalkeeping(
-        stored,
-        clean_sheets=clean_sheets,
-        goals_conceded=goals_against,
-        xg_faced=xg_against,
+    values = (
+        {"xG": xg_for, "xGA": xg_against}
+        | goalkeeping(
+            stored,
+            clean_sheets=clean_sheets,
+            goals_conceded=goals_against,
+            xg_faced=xg_against,
+        )
+        | finishing(metrics)
     )
     combined = key_stats(stored, team=True) + metric_stats(metrics, stored, team=True)
     placed = in_sections(with_values(combined, values), layout)
@@ -105,7 +111,11 @@ def _totals(
                 rated=name in RATED,
                 decimal=name in DECIMAL,
                 total=round(total, 2),
-                per_match=_per_match(total, played),
+                per_match=(
+                    round(total, 2)
+                    if name in RATIO_STATS
+                    else _per_match(total, played)
+                ),
                 pct=pct,
             )
             for name, group, total, pct in _placed(

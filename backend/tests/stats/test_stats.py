@@ -2399,3 +2399,218 @@ def test_opponents_bypassed_from_frame360(db: Session) -> None:
     assert pm["Opponents bypassed"] == 3.0
     assert tm["Opponents bypassed"] == 3.0
     _assert_sums(db)
+
+
+def test_chance_creation_finishing_and_creative_passing(db: Session) -> None:
+    home = _team(180)
+    creator, scorer = _player(180), _player(181)
+    events = [
+        # Pass assisting open-play big chance goal (distance = 10)
+        {
+            "event_id": "94180-kp-1",
+            "player": creator,
+            "type_name": "Pass",
+            "location": [95.0, 40.0],
+            "pass": {
+                "end_location": [110.0, 40.0],
+                "through_ball": True,
+                "cut_back": True,
+                "switch": True,
+                "assisted_shot_id": "94180-sh-1",
+                "shot_assist": True,
+            },
+        },
+        {
+            "event_id": "94180-sh-1",
+            "player": scorer,
+            "type_name": "Shot",
+            "location": [110.0, 40.0],
+            "play_pattern": {"id": 1, "name": "Regular Play"},
+            "shot": {
+                "statsbomb_xg": 0.4,
+                "type": {"id": 87, "name": "Open Play"},
+                "outcome": {"id": 97, "name": "Goal"},
+                "key_pass_id": "94180-kp-1",
+            },
+        },
+        # Direct free-kick shot (set piece, not big chance, distance = 25)
+        {
+            "event_id": "94180-sh-2",
+            "player": scorer,
+            "type_name": "Shot",
+            "location": [95.0, 40.0],
+            "play_pattern": {"id": 1, "name": "Regular Play"},
+            "shot": {
+                "statsbomb_xg": 0.05,
+                "type": {"id": 62, "name": "Free Kick"},
+                "outcome": {"id": 98, "name": "Off T"},
+            },
+        },
+        # Corner-pattern shot assisted by creator (one-on-one = big chance created, distance = 15)
+        {
+            "event_id": "94180-kp-2",
+            "player": creator,
+            "type_name": "Pass",
+            "location": [120.0, 0.0],
+            "pass": {
+                "end_location": [105.0, 40.0],
+                "assisted_shot_id": "94180-sh-3",
+                "shot_assist": True,
+            },
+        },
+        {
+            "event_id": "94180-sh-3",
+            "player": scorer,
+            "type_name": "Shot",
+            "location": [105.0, 40.0],
+            "play_pattern": {"id": 2, "name": "From Corner"},
+            "shot": {
+                "statsbomb_xg": 0.15,
+                "one_on_one": True,
+                "type": {"id": 87, "name": "Open Play"},
+                "outcome": {"id": 100, "name": "Saved"},
+                "key_pass_id": "94180-kp-2",
+            },
+        },
+        # Penalty scored & penalty missed (excluded from npG, npxG, _np_shots, distance, big chances)
+        {
+            "event_id": "94180-sh-4",
+            "player": scorer,
+            "type_name": "Shot",
+            "location": [108.0, 40.0],
+            "shot": {
+                "statsbomb_xg": 0.78,
+                "type": {"id": 88, "name": "Penalty"},
+                "outcome": {"id": 97, "name": "Goal"},
+            },
+        },
+        {
+            "event_id": "94180-sh-5",
+            "player": scorer,
+            "type_name": "Shot",
+            "location": [108.0, 40.0],
+            "shot": {
+                "statsbomb_xg": 0.78,
+                "type": {"id": 88, "name": "Penalty"},
+                "outcome": {"id": 98, "name": "Off T"},
+            },
+        },
+        # Period 5 shootout shot: excluded
+        {
+            "event_id": "94180-sh-6",
+            "player": scorer,
+            "type_name": "Shot",
+            "period": 5,
+            "location": [108.0, 40.0],
+            "shot": {
+                "statsbomb_xg": 0.78,
+                "type": {"id": 88, "name": "Penalty"},
+                "outcome": {"id": 97, "name": "Goal"},
+            },
+        },
+    ]
+    _store_match(
+        db,
+        94180,
+        [lineup_player(*creator), lineup_player(*scorer)],
+        events,
+        competition_id=94180,
+        home=home,
+    )
+    run_stats_jobs(db)
+
+    creator_id = _player_id(db, creator)
+    scorer_id = _player_id(db, scorer)
+    cm = _metric_map(db, "player_match_metric", "player_id", creator_id)
+    sm = _metric_map(db, "player_match_metric", "player_id", scorer_id)
+    assert cm["xAG"] == pytest.approx(0.55, abs=1e-6)
+    assert cm["Big chances created"] == 2.0
+    assert sm["Non-penalty goals"] == 1.0
+    assert sm["npxG"] == pytest.approx(0.6, abs=1e-6)
+    assert sm["_np_shots"] == 3.0
+    assert sm["Big chances"] == 2.0
+    assert sm["Penalties"] == 2.0
+    assert sm["Penalties scored"] == 1.0
+    assert sm["Open-play shots"] == 1.0
+    assert sm["Open-play xG"] == pytest.approx(0.4, abs=1e-6)
+    assert sm["Set-piece shots"] == 2.0
+    assert sm["Set-piece xG"] == pytest.approx(0.2, abs=1e-6)
+    assert sm["_shot_distance_sum"] == pytest.approx(50.0, abs=1e-4)
+    assert sm["_shot_distance_count"] == 3.0
+
+    ck = dict(
+        db.execute(
+            text("SELECT name, total FROM player_match_key_stat WHERE player_id = :e"),
+            {"e": creator_id},
+        ).all()
+    )
+    assert ck["Through balls"] == 1
+    assert ck["Cutbacks"] == 1
+    assert ck["Switches"] == 1
+    _assert_sums(db)
+
+
+def test_shot_and_goal_creating_actions(db: Session) -> None:
+    home, away = _team(181), _team(182)
+    p1, p2, p3, opp = _player(182), _player(183), _player(184), _player(185)
+    events = [
+        # Possession 1 (goal): Pass1 -> Receipt -> 1yd Carry (ignored) -> Pass2 -> 6yd Carry -> Shot (Goal)
+        {"player": p1, "possession": 1, "type_name": "Pass"},
+        {"player": p2, "possession": 1, "type_name": "Ball Receipt*"},
+        {
+            "player": p2,
+            "possession": 1,
+            "type_name": "Carry",
+            "location": [80.0, 40.0],
+            "carry": {"end_location": [81.0, 40.0]},
+        },
+        {"player": p2, "possession": 1, "type_name": "Pass"},
+        {
+            "player": p3,
+            "possession": 1,
+            "type_name": "Carry",
+            "location": [90.0, 40.0],
+            "carry": {"end_location": [96.0, 40.0]},
+        },
+        {
+            "player": p3,
+            "possession": 1,
+            "type_name": "Shot",
+            "shot": {"outcome": {"id": 97, "name": "Goal"}},
+        },
+        # Possession 2 (non-goal rebound shot): Foul Won -> Dribble Complete -> Shot1 -> opp event -> Shot2
+        {"player": p1, "possession": 2, "type_name": "Foul Won"},
+        {
+            "player": p1,
+            "possession": 2,
+            "type_name": "Dribble",
+            "dribble": {"outcome": {"id": 8, "name": "Complete"}},
+        },
+        {"player": p1, "possession": 2, "type_name": "Shot"},
+        {"player": opp, "team": away, "possession": 2, "type_name": "Pass"},
+        {"player": p2, "possession": 2, "type_name": "Shot"},
+    ]
+    _store_match(
+        db,
+        94181,
+        [lineup_player(*p1), lineup_player(*p2), lineup_player(*p3)],
+        events,
+        competition_id=94181,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    m1 = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p1))
+    m2 = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p2))
+    m3 = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p3))
+    # p1: Foul Won (SCA for Shot1) + Dribble (SCA for Shot1 & Shot2) + Shot1 (rebound SCA for Shot2) = 4 SCA, 0 GCA
+    assert m1["SCA"] == 4.0
+    assert "GCA" not in m1
+    # p2: Pass2 (SCA+GCA for Goal)
+    assert m2["SCA"] == 1.0
+    assert m2["GCA"] == 1.0
+    # p3: 6yd Carry (SCA+GCA for Goal)
+    assert m3["SCA"] == 1.0
+    assert m3["GCA"] == 1.0
+    _assert_sums(db)

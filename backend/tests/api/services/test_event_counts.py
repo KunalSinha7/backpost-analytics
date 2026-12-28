@@ -11,7 +11,9 @@ from app.api.services.event_counts import (
     KEY_STATS,
     OTHER,
     RATED,
+    RATIO_STATS,
     by_type,
+    finishing,
     goalkeeping,
     in_sections,
     key_stats,
@@ -31,6 +33,9 @@ ROWS = [
     ("Pass", "pass_goal_assist", "true", 1),
     ("Pass", "pass_shot_assist", "true", 2),
     ("Pass", "pass_cross", "true", 3),
+    ("Pass", "pass_through_ball", "true", 2),
+    ("Pass", "pass_cut_back", "true", 1),
+    ("Pass", "pass_switch", "true", 4),
     ("Pass", "pass_aerial_won", "true", 1),
     ("Shot", "", "", 5),
     ("Shot", "shot_outcome", "Goal", 2),
@@ -89,6 +94,9 @@ def test_key_stats() -> None:
         # Every pass with an outcome is incomplete.
         "Passes completed": (7, 70.0),
         "Crosses": (3, None),
+        "Through balls": (2, None),
+        "Cutbacks": (1, None),
+        "Switches": (4, None),
         "Dribbles": (4, None),
         "Dribbles completed": (3, 75.0),
         "Tackles": (4, None),
@@ -188,6 +196,9 @@ def test_every_key_stat_is_placed_in_a_section(db: Session) -> None:
             "Goals conceded",
             "xG faced",
             "Goals prevented",
+            "npG - npxG",
+            "npxG / shot",
+            "Avg shot distance",
         }
     )
 
@@ -313,8 +324,37 @@ def test_metric_stats_and_flags() -> None:
 
     assert "Crosses completed" in RATED
     assert "Final third passes" in RATED
+    assert "Penalties scored" in RATED
     assert "Progressive pass distance" in DECIMAL
     assert "Progressive carry distance" in DECIMAL
+    assert "xAG" in DECIMAL
+    assert "npxG" in DECIMAL
+    assert "Open-play xG" in DECIMAL
+    assert "Set-piece xG" in DECIMAL
+    assert RATIO_STATS == frozenset({"npxG / shot", "Avg shot distance"})
+    for stat in ("npG - npxG", "npxG / shot", "Avg shot distance"):
+        assert stat in DECIMAL
+
+
+def test_finishing_values_and_zero_denominators() -> None:
+    assert finishing(
+        {
+            "Non-penalty goals": 3.0,
+            "npxG": 2.0,
+            "_np_shots": 10.0,
+            "_shot_distance_sum": 150.0,
+            "_shot_distance_count": 10.0,
+        }
+    ) == {
+        "npG - npxG": 1.0,
+        "npxG / shot": 0.2,
+        "Avg shot distance": 15.0,
+    }
+    assert finishing({}) == {
+        "npG - npxG": 0.0,
+        "npxG / shot": 0.0,
+        "Avg shot distance": 0.0,
+    }
     for count_metric in (
         "Crosses completed",
         "Progressive passes",
