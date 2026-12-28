@@ -1,8 +1,8 @@
 # Pitch Visualizer Ball Animation, 360 Players & GIF Export — Design Spec
 
-**Date:** 2026-12-28  
-**Issue:** `#186` (sub-issues `#188`–`#194`)  
-**Baseline:** The Almanac Redesign (`PR #187`, Pitch Visualizer `#183`)  
+**Date:** 2026-12-28
+**Issue:** `#186` (sub-issues `#188`–`#194`)
+**Baseline:** The Almanac Redesign (`PR #187`, Pitch Visualizer `#183`)
 **Scope:** Phase 1 (`frontend/` only, zero backend changes) + Phase 2 (`backend/` frames query + `frontend/` 360 player layer)
 
 ---
