@@ -34,7 +34,7 @@ export function PageHeader({
           {title}
         </h1>
         {subtitle && (
-          <p className="text-sm text-muted-foreground mt-1">{subtitle}</p>
+          <div className="text-sm text-muted-foreground mt-1">{subtitle}</div>
         )}
       </div>
       {right && <div className="shrink-0">{right}</div>}

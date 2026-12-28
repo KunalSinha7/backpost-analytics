@@ -81,9 +81,9 @@ export function PlayerTable() {
     },
     {
       accessorKey: "statsbomb_id",
-      header: () => <span className="block text-right">StatsBomb ID</span>,
+      header: "StatsBomb ID",
       cell: ({ row }) => (
-        <span className="block text-right font-mono text-xs text-muted-foreground">
+        <span className="font-mono text-xs text-muted-foreground">
           {row.original.statsbomb_id}
         </span>
       ),
@@ -101,7 +101,13 @@ export function PlayerTable() {
 
   return (
     <div className="flex flex-col gap-5">
-      <FilterBar count={data ? `${data.count} players` : undefined}>
+      <FilterBar
+        count={
+          data
+            ? `${data.count} ${data.count === 1 ? "player" : "players"}`
+            : undefined
+        }
+      >
         <SearchInput
           placeholder="Search player…"
           value={search}

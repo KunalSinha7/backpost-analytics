@@ -281,14 +281,14 @@ function MatchVisualizeContent({
                 </span>
               }
             >
-              <div className="max-h-[460px] min-w-0 overflow-x-auto overflow-y-auto">
+              <div className="max-h-[460px] min-w-0 overflow-x-auto overflow-y-auto [scrollbar-gutter:stable]">
                 <table className="w-full border-collapse text-sm">
                   <thead className="sticky top-0 z-10 bg-background">
                     <tr className="border-b border-border text-left text-xs font-medium text-muted-foreground">
-                      <th className="py-2 pr-3 font-medium">Time</th>
-                      <th className="py-2 pr-3 font-medium">Player</th>
-                      <th className="py-2 pr-3 font-medium">Type</th>
-                      <th className="py-2 text-right font-medium">
+                      <th className="py-2 pr-2 sm:pr-3 font-medium">Time</th>
+                      <th className="py-2 pr-2 sm:pr-3 font-medium">Player</th>
+                      <th className="py-2 pr-2 sm:pr-3 font-medium">Type</th>
+                      <th className="py-2 pr-2 sm:pr-3 text-right font-medium whitespace-nowrap">
                         Loc / Flags
                       </th>
                     </tr>
@@ -331,10 +331,10 @@ function MatchVisualizeContent({
                               isSelected && "bg-muted",
                             )}
                           >
-                            <td className="py-2 pr-3 font-mono text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+                            <td className="py-2 pr-2 sm:pr-3 font-mono text-xs text-muted-foreground whitespace-nowrap tabular-nums">
                               {formatTime(event)}
                             </td>
-                            <td className="max-w-[140px] py-2 pr-3">
+                            <td className="max-w-[100px] sm:max-w-[140px] py-2 pr-2 sm:pr-3">
                               <div className="flex items-center gap-1.5">
                                 <span
                                   className="size-2 shrink-0 rounded-full"
@@ -349,7 +349,7 @@ function MatchVisualizeContent({
                                 </span>
                               </div>
                             </td>
-                            <td className="max-w-[160px] py-2 pr-3">
+                            <td className="max-w-[96px] sm:max-w-[160px] py-2 pr-2 sm:pr-3">
                               <div className="text-xs text-foreground">
                                 {event.type_name}
                               </div>
@@ -359,7 +359,7 @@ function MatchVisualizeContent({
                                 </div>
                               )}
                             </td>
-                            <td className="py-2 text-right font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                            <td className="py-2 pr-2 sm:pr-3 text-right font-mono text-[11px] text-muted-foreground whitespace-nowrap">
                               {coords && <div>{coords}</div>}
                               {flags.length > 0 && (
                                 <div>{flags.join(" · ")}</div>

@@ -53,8 +53,7 @@ const overview: ExtraColumn<Row>[] = [
 const RATES = ["per_match"] as const
 
 const hasNoEventData = (season: TeamStatsTotals) =>
-  season.matches_played > 0 &&
-  season.key_stats.every((stat) => (stat.total ?? 0) === 0)
+  season.matches_played > 0 && season.stats.length === 0
 
 export function TeamSeasonStats({
   teamId,
