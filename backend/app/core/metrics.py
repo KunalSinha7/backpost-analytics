@@ -55,4 +55,16 @@ METRICS: tuple[MetricDef, ...] = (
     MetricDef("Open-play xG", decimal=True),
     MetricDef("Set-piece shots", decimal=False),
     MetricDef("Set-piece xG", decimal=True),
+    MetricDef("Short passes", decimal=False),
+    MetricDef("Short passes completed", of="Short passes", decimal=False),
+    MetricDef("Medium passes", decimal=False),
+    MetricDef("Medium passes completed", of="Medium passes", decimal=False),
+    MetricDef("Long passes", decimal=False),
+    MetricDef("Long passes completed", of="Long passes", decimal=False),
+    MetricDef("Passes under pressure", decimal=False),
+    MetricDef(
+        "Passes under pressure completed",
+        of="Passes under pressure",
+        decimal=False,
+    ),
 )

@@ -2614,3 +2614,278 @@ def test_shot_and_goal_creating_actions(db: Session) -> None:
     assert m3["SCA"] == 1.0
     assert m3["GCA"] == 1.0
     _assert_sums(db)
+
+
+def test_passing_profile_and_turnovers(db: Session) -> None:
+    home, away = _team(185), _team(186)
+    passer = _player(186)
+    incomplete = {"outcome": {"id": 9, "name": "Incomplete"}}
+    events = [
+        {
+            "player": passer,
+            "type_name": "Pass",
+            "under_pressure": True,
+            "pass": {"length": 10.0},
+        },
+        {
+            "player": passer,
+            "type_name": "Pass",
+            "pass": {"length": 14.9, **incomplete},
+        },
+        {
+            "player": passer,
+            "type_name": "Pass",
+            "pass": {"length": 15.0},
+        },
+        {
+            "player": passer,
+            "type_name": "Pass",
+            "under_pressure": True,
+            "pass": {"length": 30.0},
+        },
+        {
+            "player": passer,
+            "type_name": "Pass",
+            "under_pressure": True,
+            "pass": {"length": 30.1, **incomplete},
+        },
+        {
+            "player": passer,
+            "type_name": "Pass",
+            "pass": {},
+        },
+        {
+            "player": passer,
+            "type_name": "Pass",
+            "period": 5,
+            "under_pressure": True,
+            "pass": {"length": 10.0},
+        },
+        {"player": passer, "type_name": "Dispossessed"},
+        {"player": passer, "type_name": "Miscontrol"},
+        {
+            "player": passer,
+            "type_name": "Dribble",
+            "dribble": {"outcome": {"id": 9, "name": "Incomplete"}},
+        },
+        {
+            "player": passer,
+            "type_name": "Dribble",
+            "dribble": {"outcome": {"id": 8, "name": "Complete"}},
+        },
+    ]
+    _store_match(
+        db,
+        94185,
+        [lineup_player(*passer)],
+        events,
+        competition_id=94185,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    passer_id = _player_id(db, passer)
+    home_id = _team_id(db, home)
+    for table, col_name, entity_id in (
+        ("player_match_metric", "player_id", passer_id),
+        ("team_match_metric", "team_id", home_id),
+    ):
+        metrics = _metric_map(db, table, col_name, entity_id)
+        assert metrics["Short passes"] == 2.0
+        assert metrics["Short passes completed"] == 1.0
+        assert metrics["Medium passes"] == 2.0
+        assert metrics["Medium passes completed"] == 2.0
+        assert metrics["Long passes"] == 1.0
+        assert "Long passes completed" not in metrics
+        assert metrics["Passes under pressure"] == 3.0
+        assert metrics["Passes under pressure completed"] == 2.0
+
+    key_totals = dict(
+        db.execute(
+            text("SELECT name, total FROM player_match_key_stat WHERE player_id = :e"),
+            {"e": passer_id},
+        ).all()
+    )
+    assert key_totals["Dispossessed"] == 1
+    assert key_totals["Miscontrols"] == 1
+    assert key_totals["Turnovers"] == 3
+    _assert_sums(db)
+
+
+def test_possession_buildup_and_directness(db: Session) -> None:
+    home, away = _team(187), _team(188)
+    p1 = _player(187)
+    home_ref = {"id": home[0], "name": home[1]}
+    away_ref = {"id": away[0], "name": away[1]}
+
+    match_1_id = _store_match(
+        db,
+        94186,
+        [lineup_player(*p1)],
+        [
+            {
+                "type_name": "Pressure",
+                "team": away,
+                "possession": 1,
+                "possession_team": home_ref,
+                "location": [99.0, 40.0],
+                "minute": 0,
+                "second": 0,
+                "duration": 0.0,
+            },
+            {
+                "player": p1,
+                "type_name": "Pass",
+                "team": home,
+                "possession": 1,
+                "possession_team": home_ref,
+                "location": [20.0, 40.0],
+                "pass": {"end_location": [40.0, 40.0]},
+                "minute": 0,
+                "second": 1,
+                "duration": 2.0,
+            },
+            {
+                "player": p1,
+                "type_name": "Pass",
+                "team": home,
+                "possession": 1,
+                "possession_team": home_ref,
+                "location": [40.0, 40.0],
+                "pass": {"end_location": [70.0, 40.0]},
+                "minute": 0,
+                "second": 5,
+                "duration": 3.0,
+            },
+            {
+                "type_name": "Pressure",
+                "team": away,
+                "possession": 1,
+                "possession_team": home_ref,
+                "location": [5.0, 40.0],
+                "minute": 0,
+                "second": 8,
+                "duration": 2.0,
+            },
+            {
+                "type_name": "Half End",
+                "team": home,
+                "possession": 1,
+                "possession_team": home_ref,
+                "minute": 45,
+                "second": 0,
+                "duration": 0.0,
+            },
+            {
+                "type_name": "Pass",
+                "team": away,
+                "possession": 2,
+                "possession_team": away_ref,
+                "location": [80.0, 40.0],
+                "pass": {"end_location": [60.0, 40.0]},
+                "minute": 1,
+                "second": 0,
+                "duration": 5.0,
+            },
+            {
+                "type_name": "Pressure",
+                "team": away,
+                "possession": 3,
+                "possession_team": home_ref,
+                "location": [50.0, 40.0],
+                "minute": 2,
+                "second": 0,
+                "duration": 10.0,
+            },
+            {
+                "type_name": "Pass",
+                "team": home,
+                "period": 5,
+                "possession": 4,
+                "possession_team": home_ref,
+                "location": [20.0, 40.0],
+                "pass": {"end_location": [100.0, 40.0]},
+                "minute": 120,
+                "second": 0,
+                "duration": 10.0,
+            },
+        ],
+        competition_id=94186,
+        home=home,
+        away=away,
+        final=False,
+    )
+    match_2_id = _store_match(
+        db,
+        94187,
+        [lineup_player(*p1)],
+        [
+            {
+                "player": p1,
+                "type_name": "Pass",
+                "team": home,
+                "possession": 1,
+                "possession_team": home_ref,
+                "location": [30.0, 40.0],
+                "pass": {"end_location": [40.0, 40.0]},
+                "minute": 0,
+                "second": 0,
+                "duration": 5.0,
+            },
+        ],
+        competition_id=94186,
+        home=home,
+        away=away,
+        final=False,
+    )
+    run_stats_jobs(db)
+
+    home_id, away_id = _team_id(db, home), _team_id(db, away)
+
+    def match_metrics(team_id: uuid.UUID, m_id: uuid.UUID) -> dict[str, float]:
+        return dict(
+            db.execute(
+                text(
+                    "SELECT name, total FROM team_match_metric"
+                    " WHERE team_id = :t AND match_id = :m"
+                ),
+                {"t": team_id, "m": m_id},
+            ).all()
+        )
+
+    hm1 = match_metrics(home_id, match_1_id)
+    assert hm1["_possession_seconds"] == pytest.approx(10.0)
+    assert hm1["_match_possession_seconds"] == pytest.approx(15.0)
+    assert hm1["_possessions"] == 1.0
+    assert hm1["_possession_passes"] == 2.0
+    assert hm1["_direct_forward_yards"] == pytest.approx(50.0)
+    assert hm1["_direct_seconds"] == pytest.approx(10.0)
+
+    am1 = match_metrics(away_id, match_1_id)
+    assert am1["_possession_seconds"] == pytest.approx(5.0)
+    assert am1["_match_possession_seconds"] == pytest.approx(15.0)
+    assert am1["_possessions"] == 1.0
+    assert am1["_possession_passes"] == 1.0
+    assert "_direct_forward_yards" not in am1
+    assert am1["_direct_seconds"] == pytest.approx(5.0)
+
+    am2 = match_metrics(away_id, match_2_id)
+    assert "_possession_seconds" not in am2
+    assert am2["_match_possession_seconds"] == pytest.approx(5.0)
+    assert "_possessions" not in am2
+
+    h_career = _metric_map(db, "team_career_metric", "team_id", home_id)
+    assert h_career["_possession_seconds"] == pytest.approx(15.0)
+    assert h_career["_match_possession_seconds"] == pytest.approx(20.0)
+    assert h_career["_possessions"] == 2.0
+    assert h_career["_possession_passes"] == 3.0
+    assert h_career["_direct_forward_yards"] == pytest.approx(60.0)
+    assert h_career["_direct_seconds"] == pytest.approx(15.0)
+
+    a_career = _metric_map(db, "team_career_metric", "team_id", away_id)
+    assert a_career["_possession_seconds"] == pytest.approx(5.0)
+    assert a_career["_match_possession_seconds"] == pytest.approx(20.0)
+    assert a_career["_possessions"] == 1.0
+    assert a_career["_possession_passes"] == 1.0
+    _assert_sums(db)

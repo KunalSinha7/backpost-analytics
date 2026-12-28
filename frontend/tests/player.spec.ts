@@ -99,7 +99,7 @@ test("a player opens from the Players table, then one of their matches", async (
   for (const section of ["Overview", "Attacking", "Midfield", "Defense"])
     await expect(page.getByRole("heading", { name: section })).toBeVisible()
   await expect(
-    page.getByRole("columnheader", { name: "Passes completed %" }),
+    page.getByRole("columnheader", { name: "Passes completed %", exact: true }),
   ).toBeVisible()
   await expect(
     page.getByRole("heading", { name: "Events by type" }),

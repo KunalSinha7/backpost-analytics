@@ -1052,3 +1052,95 @@ def test_finishing_and_chance_creation_on_player_endpoints(
         assert fin[name]["per_90"] == expected
         assert fin[name]["per_match"] == expected
         assert fin[name]["decimal"] is True
+
+
+def test_passing_section_and_turnovers_on_player_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    player = (92085, "Ball Carrier")
+    incomplete = {"outcome": {"id": 9, "name": "Incomplete"}}
+    with procrastinate_app.open():
+        match_id = store_and_transform(
+            db,
+            92085,
+            matches=match_payload(
+                92085, competition_id=92085, season_id=92085, home=HOME, away=AWAY
+            ),
+            events=events_payload(
+                event_payload(
+                    1,
+                    type_name="Pass",
+                    team=HOME,
+                    player=player,
+                    under_pressure=True,
+                    **{"pass": {"length": 10.0}},
+                ),
+                event_payload(
+                    2,
+                    type_name="Pass",
+                    team=HOME,
+                    player=player,
+                    **{"pass": {"length": 20.0, **incomplete}},
+                ),
+                event_payload(
+                    3,
+                    type_name="Pass",
+                    team=HOME,
+                    player=player,
+                    **{"pass": {"length": 35.0}},
+                ),
+                event_payload(4, type_name="Dispossessed", team=HOME, player=player),
+                event_payload(5, type_name="Miscontrol", team=HOME, player=player),
+                event_payload(
+                    6,
+                    type_name="Dribble",
+                    team=HOME,
+                    player=player,
+                    dribble={"outcome": {"id": 9, "name": "Incomplete"}},
+                ),
+                event_payload(7, type_name="Half End", team=HOME, minute=90),
+            ),
+            lineups=lineups_payload((HOME, [lineup_player(*player)])),
+        )
+        run_stats_jobs(db)
+
+    player_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92085)).one()
+    p_match = _get(client, headers, f"/{player_id}/matches/{match_id}")
+    p_stats = _get(client, headers, f"/{player_id}/stats")
+    for key_list in (
+        p_match["key_stats"],
+        p_stats["seasons"][0]["key_stats"],
+        p_stats["career"]["key_stats"],
+    ):
+        passing = {s["name"]: s for s in key_list if s["group"] == "Passing"}
+        for team_only in (
+            "Possession %",
+            "Passes / possession",
+            "Avg possession (s)",
+            "Direct speed (yd/s)",
+        ):
+            assert team_only not in passing
+        assert (
+            passing["Short passes completed"].get(
+                "count", passing["Short passes completed"].get("total")
+            )
+            == 1
+        )
+        assert passing["Short passes completed"]["pct"] == 100.0
+        assert passing["Short passes completed"]["rated"] is True
+        assert passing["Medium passes completed"]["pct"] == 0.0
+        assert passing["Long passes completed"]["pct"] == 100.0
+        assert passing["Passes under pressure completed"]["pct"] == 100.0
+
+        midfield = {s["name"]: s for s in key_list if s["group"] == "Midfield"}
+        assert (
+            midfield["Turnovers"].get("count", midfield["Turnovers"].get("total")) == 3
+        )
+        assert (
+            midfield["Dispossessed"].get("count", midfield["Dispossessed"].get("total"))
+            == 1
+        )
+        assert (
+            midfield["Miscontrols"].get("count", midfield["Miscontrols"].get("total"))
+            == 1
+        )

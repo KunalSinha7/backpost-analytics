@@ -18,6 +18,7 @@ from app.api.services.event_counts import (
     in_sections,
     key_stats,
     metric_stats,
+    possession,
     section_last,
     with_values,
     without_keeping,
@@ -51,6 +52,8 @@ ROWS = [
     ("Ball Recovery", "ball_recovery_recovery_failure", "true", 2),
     ("Dribble", "", "", 4),
     ("Dribble", "dribble_outcome", "Complete", 3),
+    ("Dribble", "dribble_outcome", "Incomplete", 1),
+    ("Dispossessed", "", "", 2),
     ("Duel", "", "", 6),
     ("Duel", "duel_type", "Tackle", 4),
     ("Duel", "duel_type", "Aerial Lost", 2),
@@ -99,6 +102,9 @@ def test_key_stats() -> None:
         "Switches": (4, None),
         "Dribbles": (4, None),
         "Dribbles completed": (3, 75.0),
+        "Dispossessed": (2, None),
+        "Miscontrols": (1, None),
+        "Turnovers": (4, None),
         "Tackles": (4, None),
         "Tackles won": (2, 50.0),
         # 2 Aerial Lost + 4 aerial wins across Pass/Shot/Clearance/Miscontrol.
@@ -199,6 +205,10 @@ def test_every_key_stat_is_placed_in_a_section(db: Session) -> None:
             "npG - npxG",
             "npxG / shot",
             "Avg shot distance",
+            "Possession %",
+            "Passes / possession",
+            "Avg possession (s)",
+            "Direct speed (yd/s)",
         }
     )
 
@@ -325,15 +335,60 @@ def test_metric_stats_and_flags() -> None:
     assert "Crosses completed" in RATED
     assert "Final third passes" in RATED
     assert "Penalties scored" in RATED
+    assert "Short passes completed" in RATED
+    assert "Medium passes completed" in RATED
+    assert "Long passes completed" in RATED
+    assert "Passes under pressure completed" in RATED
     assert "Progressive pass distance" in DECIMAL
     assert "Progressive carry distance" in DECIMAL
     assert "xAG" in DECIMAL
     assert "npxG" in DECIMAL
     assert "Open-play xG" in DECIMAL
     assert "Set-piece xG" in DECIMAL
-    assert RATIO_STATS == frozenset({"npxG / shot", "Avg shot distance"})
-    for stat in ("npG - npxG", "npxG / shot", "Avg shot distance"):
+    assert RATIO_STATS == frozenset(
+        {
+            "npxG / shot",
+            "Avg shot distance",
+            "Possession %",
+            "Passes / possession",
+            "Avg possession (s)",
+            "Direct speed (yd/s)",
+        }
+    )
+    for stat in (
+        "npG - npxG",
+        "npxG / shot",
+        "Avg shot distance",
+        "Possession %",
+        "Passes / possession",
+        "Avg possession (s)",
+        "Direct speed (yd/s)",
+    ):
         assert stat in DECIMAL
+
+
+def test_possession_values_and_zero_denominators() -> None:
+    assert possession(
+        {
+            "_possession_seconds": 30.0,
+            "_match_possession_seconds": 50.0,
+            "_possessions": 5.0,
+            "_possession_passes": 20.0,
+            "_direct_forward_yards": 40.0,
+            "_direct_seconds": 25.0,
+        }
+    ) == {
+        "Possession %": 60.0,
+        "Passes / possession": 4.0,
+        "Avg possession (s)": 6.0,
+        "Direct speed (yd/s)": 1.6,
+    }
+    assert possession({}) == {
+        "Possession %": 0.0,
+        "Passes / possession": 0.0,
+        "Avg possession (s)": 0.0,
+        "Direct speed (yd/s)": 0.0,
+    }
 
 
 def test_finishing_values_and_zero_denominators() -> None:
@@ -371,5 +426,13 @@ def test_finishing_values_and_zero_denominators() -> None:
         "Touches (Mid 3rd)",
         "Touches (Att 3rd)",
         "Touches (Att Pen)",
+        "Short passes",
+        "Short passes completed",
+        "Medium passes",
+        "Medium passes completed",
+        "Long passes",
+        "Long passes completed",
+        "Passes under pressure",
+        "Passes under pressure completed",
     ):
         assert count_metric not in DECIMAL, count_metric

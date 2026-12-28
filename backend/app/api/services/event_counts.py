@@ -102,11 +102,24 @@ DECIMAL = frozenset(
         "npG - npxG",
         "npxG / shot",
         "Avg shot distance",
+        "Possession %",
+        "Passes / possession",
+        "Avg possession (s)",
+        "Direct speed (yd/s)",
     }
 ) | frozenset(m.name for m in METRICS if m.decimal)
 
 # Already-averaged rates whose values must stay invariant in per-90 / per-match modes.
-RATIO_STATS = frozenset({"npxG / shot", "Avg shot distance"})
+RATIO_STATS = frozenset(
+    {
+        "npxG / shot",
+        "Avg shot distance",
+        "Possession %",
+        "Passes / possession",
+        "Avg possession (s)",
+        "Direct speed (yd/s)",
+    }
+)
 
 
 def finishing(stored_metrics: Mapping[str, float]) -> dict[str, float]:
@@ -119,6 +132,23 @@ def finishing(stored_metrics: Mapping[str, float]) -> dict[str, float]:
         "npG - npxG": npg - npxg,
         "npxG / shot": npxg / np_shots if np_shots else 0.0,
         "Avg shot distance": dist_sum / dist_count if dist_count else 0.0,
+    }
+
+
+def possession(stored_metrics: Mapping[str, float]) -> dict[str, float]:
+    poss_seconds = stored_metrics.get("_possession_seconds", 0.0)
+    match_poss_seconds = stored_metrics.get("_match_possession_seconds", 0.0)
+    possessions = stored_metrics.get("_possessions", 0.0)
+    poss_passes = stored_metrics.get("_possession_passes", 0.0)
+    direct_yards = stored_metrics.get("_direct_forward_yards", 0.0)
+    direct_seconds = stored_metrics.get("_direct_seconds", 0.0)
+    return {
+        "Possession %": (
+            100.0 * poss_seconds / match_poss_seconds if match_poss_seconds else 0.0
+        ),
+        "Passes / possession": poss_passes / possessions if possessions else 0.0,
+        "Avg possession (s)": poss_seconds / possessions if possessions else 0.0,
+        "Direct speed (yd/s)": direct_yards / direct_seconds if direct_seconds else 0.0,
     }
 
 
