@@ -93,9 +93,34 @@ def with_values(stats: list[Stat], values: Mapping[str, float]) -> list[Stat]:
 
 
 # Stats added by with_values: decimals, such as xG, rather than counts.
-DECIMAL = frozenset({"xG", "xGA", "xG faced", "Goals prevented"}) | frozenset(
-    m.name for m in METRICS if m.decimal
-)
+DECIMAL = frozenset(
+    {
+        "xG",
+        "xGA",
+        "xG faced",
+        "Goals prevented",
+        "npG - npxG",
+        "npxG / shot",
+        "Avg shot distance",
+    }
+) | frozenset(m.name for m in METRICS if m.decimal)
+
+# Already-averaged rates whose values must stay invariant in per-90 / per-match modes.
+RATIO_STATS = frozenset({"npxG / shot", "Avg shot distance"})
+
+
+def finishing(stored_metrics: Mapping[str, float]) -> dict[str, float]:
+    npg = stored_metrics.get("Non-penalty goals", 0.0)
+    npxg = stored_metrics.get("npxG", 0.0)
+    np_shots = stored_metrics.get("_np_shots", 0.0)
+    dist_sum = stored_metrics.get("_shot_distance_sum", 0.0)
+    dist_count = stored_metrics.get("_shot_distance_count", 0.0)
+    return {
+        "npG - npxG": npg - npxg,
+        "npxG / shot": npxg / np_shots if np_shots else 0.0,
+        "Avg shot distance": dist_sum / dist_count if dist_count else 0.0,
+    }
+
 
 GOALKEEPING = "Goalkeeping"
 

@@ -649,3 +649,52 @@ def test_progression_section_on_team_endpoints(
             prog["Deep completions"].get("count", prog["Deep completions"].get("total"))
             == 1
         )
+
+
+def test_finishing_ratio_invariance_on_team_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    team, opp = (89960, "Finishing FC"), (89961, "Target FC")
+    with procrastinate_app.open():
+        for m_id, date, shot_x, xg, outcome in (
+            (89060, "2099-08-01", 110.0, 0.4, "Goal"),
+            (89061, "2099-08-08", 100.0, 0.2, "Saved"),
+        ):
+            store_and_transform(
+                db,
+                m_id,
+                matches=match_payload(
+                    m_id,
+                    competition_id=89060,
+                    season_id=89060,
+                    home=team,
+                    away=opp,
+                    match_date=date,
+                ),
+                events=events_payload(
+                    event_payload(
+                        1,
+                        type_name="Shot",
+                        team=team,
+                        location=[shot_x, 40.0],
+                        shot={
+                            "statsbomb_xg": xg,
+                            "type": {"id": 87, "name": "Open Play"},
+                            "outcome": {"id": 1, "name": outcome},
+                        },
+                    ),
+                ),
+                lineups=lineups_payload((team, [lineup_player(*PLAYER)])),
+            )
+        run_stats_jobs(db)
+
+    team_id = _team_id(db, team)
+    career = _get(client, headers, f"/{team_id}/stats")["career"]["key_stats"]
+    fin = {s["name"]: s for s in career if s["group"] == "Finishing"}
+    assert fin["Non-penalty goals"]["total"] == 1
+    assert fin["npxG"]["total"] == 0.6
+    assert fin["npG - npxG"]["total"] == 0.4
+    for name, expected in (("npxG / shot", 0.3), ("Avg shot distance", 15.0)):
+        assert fin[name]["total"] == expected
+        assert fin[name]["per_match"] == expected
+        assert fin[name]["decimal"] is True

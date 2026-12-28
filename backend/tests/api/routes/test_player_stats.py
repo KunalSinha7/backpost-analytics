@@ -971,3 +971,84 @@ def test_progression_section_on_player_endpoints(
     assert r_prog["Progressive carries"]["total"] == 1
     assert r_prog["Carries into penalty area"]["total"] == 1
     assert r_prog["Progressive carry distance"]["total"] == 8.0
+
+
+def test_finishing_and_chance_creation_on_player_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    creator, shooter = (92080, "Creator"), (92081, "Finisher")
+    with procrastinate_app.open():
+        for m_id, date, shot_x, xg, outcome in (
+            (92080, "2099-08-01", 110.0, 0.4, "Goal"),
+            (92081, "2099-08-08", 100.0, 0.2, "Saved"),
+        ):
+            store_and_transform(
+                db,
+                m_id,
+                matches=match_payload(
+                    m_id,
+                    competition_id=92080,
+                    season_id=92080,
+                    home=HOME,
+                    away=AWAY,
+                    match_date=date,
+                ),
+                events=events_payload(
+                    event_payload(
+                        1,
+                        event_id=f"{m_id}-kp",
+                        type_name="Pass",
+                        team=HOME,
+                        player=creator,
+                        **{
+                            "pass": {
+                                "assisted_shot_id": f"{m_id}-sh",
+                                "shot_assist": True,
+                            }
+                        },
+                    ),
+                    event_payload(
+                        2,
+                        event_id=f"{m_id}-sh",
+                        type_name="Shot",
+                        team=HOME,
+                        player=shooter,
+                        location=[shot_x, 40.0],
+                        shot={
+                            "statsbomb_xg": xg,
+                            "type": {"id": 87, "name": "Open Play"},
+                            "outcome": {"id": 1, "name": outcome},
+                            "key_pass_id": f"{m_id}-kp",
+                        },
+                    ),
+                    event_payload(3, type_name="Half End", team=HOME, minute=90),
+                ),
+                lineups=lineups_payload(
+                    (HOME, [lineup_player(*creator), lineup_player(*shooter)])
+                ),
+            )
+        run_stats_jobs(db)
+
+    creator_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92080)).one()
+    shooter_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92081)).one()
+    c_career = _get(client, headers, f"/{creator_id}/stats")["career"]["key_stats"]
+    c_att = {s["name"]: s for s in c_career if s["group"] == "Attacking"}
+    assert c_att["xAG"]["total"] == 0.6
+    assert c_att["xAG"]["decimal"] is True
+    assert c_att["SCA"]["total"] == 2
+    assert c_att["GCA"]["total"] == 1
+    assert c_att["Big chances created"]["total"] == 1
+    c_ov = {s["name"]: s for s in c_career if s["group"] == "Overview"}
+    assert c_ov["xAG"]["total"] == 0.6
+
+    s_career = _get(client, headers, f"/{shooter_id}/stats")["career"]["key_stats"]
+    fin = {s["name"]: s for s in s_career if s["group"] == "Finishing"}
+    assert fin["Non-penalty goals"]["total"] == 1
+    assert fin["npxG"]["total"] == 0.6
+    assert fin["npG - npxG"]["total"] == 0.4
+    # Ratio stats must stay invariant across total, per_90, and per_match (2 matches, 180 min)
+    for name, expected in (("npxG / shot", 0.3), ("Avg shot distance", 15.0)):
+        assert fin[name]["total"] == expected
+        assert fin[name]["per_90"] == expected
+        assert fin[name]["per_match"] == expected
+        assert fin[name]["decimal"] is True
