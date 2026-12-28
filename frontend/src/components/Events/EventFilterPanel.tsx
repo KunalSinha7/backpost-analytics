@@ -3,15 +3,17 @@ import {
   useQuery,
   useSuspenseQuery,
 } from "@tanstack/react-query"
-import { X } from "lucide-react"
+import { ChevronDown, X } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import type { EventPublic } from "@/client"
 import { SoccerService } from "@/client"
+import { FilterBar } from "@/components/Common/FilterBar"
 import { Badge } from "@/components/ui/badge"
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -26,8 +28,6 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 export type SequenceMode = "off" | "index" | "possession"
 
-// Kept in the URL by the page, so a filtered view can be linked to.
-// Unset fields mean "no filter"; `from`/`to` bound the index range.
 export interface EventFilters {
   types?: string[]
   team?: string
@@ -63,6 +63,10 @@ function FilterPill({
 interface EventFilterPanelProps {
   matchId: string
   filters: EventFilters
+  effectiveTypes?: string[]
+  isUsingDefaultShot?: boolean
+  onOverrideDefault?: () => void
+  onTypesListChange?: (types: string[]) => void
   onFiltersChange: (filters: EventFilters) => void
   onFilteredEventsChange: (events: EventPublic[]) => void
   onLoadingChange?: (isLoading: boolean) => void
@@ -72,15 +76,17 @@ interface EventFilterPanelProps {
 export function EventFilterPanel({
   matchId,
   filters,
+  effectiveTypes,
+  isUsingDefaultShot = false,
+  onOverrideDefault,
+  onTypesListChange,
   onFiltersChange,
   onFilteredEventsChange,
   onLoadingChange,
   onTeamsChange,
 }: EventFilterPanelProps) {
-  const selectedTypes = useMemo(
-    () => new Set(filters.types ?? []),
-    [filters.types],
-  )
+  const activeTypes = effectiveTypes ?? filters.types
+  const selectedTypes = useMemo(() => new Set(activeTypes ?? []), [activeTypes])
   const teamFilter = filters.team ?? "all"
   const playerFilter = filters.player ?? "all"
   const sequenceMode = filters.sequence ?? "off"
@@ -123,10 +129,10 @@ export function EventFilterPanel({
     return [...map.entries()].sort((a, b) => a[0] - b[0])
   }, [allEvents.data])
 
-  // Reported up so team colors/mirroring can be keyed off the match's full
-  // roster instead of whichever teams survive the current filter — without
-  // this, isolating one team (or filtering to a subset with no events for
-  // the other) reshuffles that team's color and mirrored attacking side.
+  useEffect(() => {
+    onTypesListChange?.(types)
+  }, [types, onTypesListChange])
+
   useEffect(() => {
     onTeamsChange?.(teams)
   }, [teams, onTeamsChange])
@@ -137,14 +143,12 @@ export function EventFilterPanel({
     return [Math.min(...indices), Math.max(...indices)]
   }, [allEvents.data])
 
-  // The URL's range is clamped to this match, and ignored if reversed.
   const clamp = (v: number) => Math.min(Math.max(v, minIndex), maxIndex)
   const urlStart = clamp(filters.from ?? minIndex)
   const urlEnd = clamp(filters.to ?? maxIndex)
   const urlRangeValid = urlStart <= urlEnd
   const rangeStart = urlRangeValid ? urlStart : minIndex
   const rangeEnd = urlRangeValid ? urlEnd : maxIndex
-  // Held locally while the slider is dragged; written to the URL on release.
   const [dragRange, setDragRange] = useState<number[] | null>(null)
   const [shownStart, shownEnd] = dragRange ?? [rangeStart, rangeEnd]
 
@@ -180,9 +184,6 @@ export function EventFilterPanel({
                   : undefined,
             }),
       enabled: sequenceMode !== "index" || rangeEnd >= rangeStart,
-      // Keep showing the previous filter's markers while the new query is
-      // in flight instead of resetting to an empty pitch on every filter
-      // change (react-query clears `data` on queryKey change by default).
       placeholderData: keepPreviousData,
     },
   )
@@ -193,10 +194,6 @@ export function EventFilterPanel({
     return base.filter((e) => {
       if (selectedTypes.size > 0 && !selectedTypes.has(e.type_name))
         return false
-      // team/player aren't sent to the backend in index-range mode
-      // (skip/limit there is an absolute offset into match order, which
-      // combining with other WHERE filters would invalidate), so apply
-      // them client-side for that mode only.
       if (sequenceMode === "index") {
         if (teamFilter !== "all" && e.team !== teamFilter) return false
         if (playerFilter !== "all" && e.player !== playerFilter) return false
@@ -213,7 +210,13 @@ export function EventFilterPanel({
     onLoadingChange?.(isFetchingDisplayEvents)
   }, [isFetchingDisplayEvents, onLoadingChange])
 
+  const selectAllTypes = () => {
+    onOverrideDefault?.()
+    update({ types: undefined })
+  }
+
   const toggleType = (type: string) => {
+    onOverrideDefault?.()
     const next = selectedTypes.has(type)
       ? [...selectedTypes].filter((t) => t !== type)
       : [...selectedTypes, type]
@@ -239,7 +242,17 @@ export function EventFilterPanel({
       to: undefined,
     })
 
-  const clearFilters = () => onFiltersChange({})
+  const clearFilters = () => {
+    onOverrideDefault?.()
+    onFiltersChange({})
+  }
+
+  const typesTriggerLabel =
+    selectedTypes.size === 0
+      ? "All types"
+      : selectedTypes.size === 1
+        ? [...selectedTypes][0]
+        : `${selectedTypes.size} types`
 
   const sequencePillLabel =
     sequenceMode === "index"
@@ -256,21 +269,27 @@ export function EventFilterPanel({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-3 items-center">
+      <FilterBar>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex h-8 w-44 items-center justify-between rounded-md border bg-transparent px-3 text-sm shadow-xs"
+              aria-label="Filter by event type"
+              className="flex h-8 w-44 items-center justify-between gap-2 rounded-sm border border-input bg-card px-3 text-sm text-foreground whitespace-nowrap shadow-none outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
-              <span className="truncate">
-                {selectedTypes.size === 0
-                  ? "All types"
-                  : `${selectedTypes.size} type${selectedTypes.size > 1 ? "s" : ""}`}
-              </span>
+              <span className="truncate">{typesTriggerLabel}</span>
+              <ChevronDown className="size-4 shrink-0 text-muted-foreground opacity-50" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="max-h-72 overflow-y-auto">
+            <DropdownMenuCheckboxItem
+              checked={selectedTypes.size === 0}
+              onCheckedChange={selectAllTypes}
+              onSelect={(e) => e.preventDefault()}
+            >
+              All types
+            </DropdownMenuCheckboxItem>
+            <DropdownMenuSeparator />
             {types.map((t) => (
               <DropdownMenuCheckboxItem
                 key={t}
@@ -285,7 +304,7 @@ export function EventFilterPanel({
         </DropdownMenu>
 
         <Select value={teamFilter} onValueChange={setTeamFilter}>
-          <SelectTrigger className="w-40 h-8 text-sm">
+          <SelectTrigger size="sm" className="w-40 text-sm">
             <SelectValue placeholder="Team" />
           </SelectTrigger>
           <SelectContent>
@@ -299,7 +318,7 @@ export function EventFilterPanel({
         </Select>
 
         <Select value={playerFilter} onValueChange={setPlayerFilter}>
-          <SelectTrigger className="w-44 h-8 text-sm">
+          <SelectTrigger size="sm" className="w-44 text-sm">
             <SelectValue placeholder="Player" />
           </SelectTrigger>
           <SelectContent>
@@ -312,16 +331,31 @@ export function EventFilterPanel({
           </SelectContent>
         </Select>
 
-        {hasActiveFilters && (
+        <Tabs
+          variant="segmented"
+          value={sequenceMode}
+          onValueChange={(v) => {
+            onOverrideDefault?.()
+            update({ sequence: v === "off" ? undefined : (v as SequenceMode) })
+          }}
+        >
+          <TabsList>
+            <TabsTrigger value="off">No sequence</TabsTrigger>
+            <TabsTrigger value="index">Index range</TabsTrigger>
+            <TabsTrigger value="possession">Possession chain</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {(hasActiveFilters || isUsingDefaultShot) && (
           <button
             type="button"
             onClick={clearFilters}
-            className="text-xs text-muted-foreground hover:text-foreground underline"
+            className="text-xs text-muted-foreground underline hover:text-foreground"
           >
             Clear filters
           </button>
         )}
-      </div>
+      </FilterBar>
 
       {hasActiveFilters && (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -350,64 +384,49 @@ export function EventFilterPanel({
         </div>
       )}
 
-      <div className="flex flex-col gap-3">
-        <Tabs
-          value={sequenceMode}
+      {sequenceMode === "index" && (
+        <div className="flex max-w-md items-center gap-3">
+          <span className="w-8 font-mono text-xs text-muted-foreground tabular-nums">
+            {shownStart}
+          </span>
+          <Slider
+            min={minIndex}
+            max={maxIndex}
+            step={1}
+            value={[shownStart, shownEnd]}
+            onValueChange={setDragRange}
+            onValueCommit={(v) => {
+              setDragRange(null)
+              update({ from: v[0], to: v[1] })
+            }}
+            className="flex-1"
+          />
+          <span className="w-8 font-mono text-xs text-muted-foreground tabular-nums">
+            {shownEnd}
+          </span>
+        </div>
+      )}
+
+      {sequenceMode === "possession" && (
+        <Select
+          value={possessionFilter}
           onValueChange={(v) =>
-            update({ sequence: v === "off" ? undefined : (v as SequenceMode) })
+            update({ possession: v === "all" ? undefined : Number(v) })
           }
         >
-          <TabsList>
-            <TabsTrigger value="off">No sequence</TabsTrigger>
-            <TabsTrigger value="index">Index range</TabsTrigger>
-            <TabsTrigger value="possession">Possession chain</TabsTrigger>
-          </TabsList>
-        </Tabs>
-
-        {sequenceMode === "index" && (
-          <div className="flex items-center gap-3 max-w-md">
-            <span className="font-mono text-xs text-muted-foreground w-8">
-              {shownStart}
-            </span>
-            <Slider
-              min={minIndex}
-              max={maxIndex}
-              step={1}
-              value={[shownStart, shownEnd]}
-              onValueChange={setDragRange}
-              onValueCommit={(v) => {
-                setDragRange(null)
-                update({ from: v[0], to: v[1] })
-              }}
-              className="flex-1"
-            />
-            <span className="font-mono text-xs text-muted-foreground w-8">
-              {shownEnd}
-            </span>
-          </div>
-        )}
-
-        {sequenceMode === "possession" && (
-          <Select
-            value={possessionFilter}
-            onValueChange={(v) =>
-              update({ possession: v === "all" ? undefined : Number(v) })
-            }
-          >
-            <SelectTrigger className="w-64 h-8 text-sm">
-              <SelectValue placeholder="Possession" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All possessions</SelectItem>
-              {possessions.map(([possession, teamName]) => (
-                <SelectItem key={possession} value={String(possession)}>
-                  #{possession} — {teamName}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-      </div>
+          <SelectTrigger size="sm" className="w-64 text-sm">
+            <SelectValue placeholder="Possession" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All possessions</SelectItem>
+            {possessions.map(([possession, teamName]) => (
+              <SelectItem key={possession} value={String(possession)}>
+                #{possession} — {teamName}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
     </div>
   )
 }

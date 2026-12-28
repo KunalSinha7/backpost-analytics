@@ -86,7 +86,7 @@ export function PlayerMatchTable({
         const { team_score, opponent_score } = row.original
         if (team_score == null || opponent_score == null) return "—"
         return (
-          <span className="font-mono font-medium">
+          <span className="font-medium tabular-nums">
             {team_score} – {opponent_score}
           </span>
         )
@@ -101,7 +101,7 @@ export function PlayerMatchTable({
       accessorKey: "minutes_played",
       header: "Minutes",
       cell: ({ row }) => (
-        <span className="font-mono text-xs">
+        <span className="tabular-nums text-xs">
           {Math.round(row.original.minutes_played)}
         </span>
       ),
@@ -110,7 +110,9 @@ export function PlayerMatchTable({
       accessorKey: "xg",
       header: "xG",
       cell: ({ row }) => (
-        <span className="font-mono text-xs">{row.original.xg.toFixed(2)}</span>
+        <span className="tabular-nums text-xs">
+          {row.original.xg.toFixed(2)}
+        </span>
       ),
     },
   ]

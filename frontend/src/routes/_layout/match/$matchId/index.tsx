@@ -1,6 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Suspense } from "react"
 
+import {
+  MetricStrip,
+  type MetricStripItem,
+} from "@/components/Common/MetricStrip"
+import { SectionBlock } from "@/components/Common/SectionBlock"
 import { LineupTable } from "@/components/Lineups/LineupTable"
 import PendingTable from "@/components/Pending/PendingTable"
 import { useMatch } from "@/hooks/useMatch"
@@ -11,37 +16,38 @@ export const Route = createFileRoute("/_layout/match/$matchId/")({
 
 function MatchOverview() {
   const match = useMatch(Route.useParams().matchId)
-  const details: [string, string | number | null | undefined][] = [
-    ["Date", match.match_date],
-    // StatsBomb sends "19:00:00.000".
-    ["Kick-off", match.kick_off?.slice(0, 5)],
-    ["Competition", `${match.competition_name} — ${match.season_name}`],
-    ["Stage", match.competition_stage_name],
-    ["Match week", match.match_week],
-    ["Stadium", match.stadium],
-    ["Referee", match.referee],
-    [`${match.home_team} manager`, match.home_manager_name],
-    [`${match.away_team} manager`, match.away_manager_name],
+  const items: MetricStripItem[] = [
+    { label: "Kick-off", value: match.kick_off?.slice(0, 5) ?? "—" },
+    ...(match.competition_stage_name
+      ? [{ label: "Stage", value: match.competition_stage_name }]
+      : []),
+    { label: "Stadium", value: match.stadium ?? "—" },
+    { label: "Referee", value: match.referee ?? "—" },
+    {
+      label: `${match.home_team} manager`,
+      value: match.home_manager_name ?? "—",
+    },
+    {
+      label: `${match.away_team} manager`,
+      value: match.away_manager_name ?? "—",
+    },
   ]
 
   return (
-    <div className="flex flex-col gap-6">
-      <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-        {details.map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              {label}
-            </dt>
-            <dd className="text-sm">{value ?? "—"}</dd>
-          </div>
-        ))}
-      </dl>
-      <div className="flex flex-col gap-3">
-        <h2 className="text-lg font-semibold">Lineups</h2>
+    <div className="flex flex-col gap-8">
+      <MetricStrip
+        items={items}
+        className="gap-x-8 gap-y-4 pb-5 border-b border-border [&_dd]:text-sm [&_dd]:font-medium"
+      />
+      <SectionBlock title="Lineups" headingLevel="h2">
         <Suspense fallback={<PendingTable />}>
-          <LineupTable matchId={match.id} />
+          <LineupTable
+            matchId={match.id}
+            homeTeamName={match.home_team}
+            awayTeamName={match.away_team}
+          />
         </Suspense>
-      </div>
+      </SectionBlock>
     </div>
   )
 }

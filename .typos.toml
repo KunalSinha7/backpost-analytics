@@ -2,3 +2,6 @@
 alls = "alls"
 certifi = "certifi"
 mis = "mis"
+
+[default.extend-identifiers]
+FotMob = "FotMob"

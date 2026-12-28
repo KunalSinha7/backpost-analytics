@@ -10,6 +10,7 @@ import {
 } from "@/components/Common/DataTable"
 import { EventDataBadge } from "@/components/Common/EventDataBadge"
 import { EventsOnlyFilter } from "@/components/Common/EventsOnlyFilter"
+import { FilterBar } from "@/components/Common/FilterBar"
 import {
   Select,
   SelectContent,
@@ -33,16 +34,12 @@ export function CompetitionTable() {
 
   if (data.count === 0) return null
 
-  // Only surface country/gender options for competitions that have ingested matches
   const withMatches = data.data.filter((c) => (c.match_count ?? 0) > 0)
   const countries = [...new Set(withMatches.map((c) => c.country_name))].sort()
   const genders = [
     ...new Set(withMatches.map((c) => c.competition_gender)),
   ].sort()
 
-  // Filtered in the client rather than refetching with `hasEvents`: the whole
-  // catalog is already loaded above, so the toggle is instant and the country
-  // and gender options stay stable instead of collapsing to the filtered set.
   const filtered = data.data.filter(
     (c) =>
       (countryFilter === "all" || c.country_name === countryFilter) &&
@@ -85,7 +82,7 @@ export function CompetitionTable() {
                   search: { competitionSeasonId: row.original.id },
                 })
               }
-              className="font-medium text-left hover:underline hover:text-primary cursor-pointer"
+              className="font-medium text-left hover:underline hover:text-primary underline-offset-4 cursor-pointer"
             >
               {row.original.competition_name}
             </button>
@@ -95,7 +92,13 @@ export function CompetitionTable() {
       },
     },
     { accessorKey: "country_name", header: "Country" },
-    { accessorKey: "season_name", header: "Season" },
+    {
+      accessorKey: "season_name",
+      header: "Season",
+      cell: ({ row }) => (
+        <span className="tabular-nums">{row.original.season_name}</span>
+      ),
+    },
     {
       accessorKey: "competition_gender",
       header: "Gender",
@@ -116,8 +119,10 @@ export function CompetitionTable() {
   ]
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap gap-3 items-center">
+    <div className="flex flex-col gap-5">
+      <FilterBar
+        count={`${filtered.length} ${filtered.length === 1 ? "competition" : "competitions"}`}
+      >
         <Select value={countryFilter} onValueChange={setCountryFilter}>
           <SelectTrigger className="w-44">
             <SelectValue placeholder="Country" />
@@ -149,7 +154,7 @@ export function CompetitionTable() {
           checked={eventsOnly}
           onCheckedChange={setEventsOnly}
         />
-      </div>
+      </FilterBar>
       {filtered.length === 0 && data.count > 0 ? (
         <p className="text-sm text-muted-foreground">
           No competitions match the selected filters.

@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils"
 import logo from "/assets/images/backpost-logo.svg"
 
 interface LogoProps {
-  variant?: "full" | "icon" | "responsive"
+  variant?: "full" | "icon" | "masthead" | "responsive"
   className?: string
   asLink?: boolean
 }
@@ -45,7 +45,7 @@ export function Logo({
         src={logo}
         alt="The Backpost"
         className={cn(
-          variant === "full" ? "h-8 w-auto" : "h-6 w-auto",
+          variant === "icon" ? "h-6 w-auto" : "h-8 w-auto",
           isDark && "invert",
           className,
         )}
@@ -56,5 +56,9 @@ export function Logo({
     return content
   }
 
-  return <Link to="/">{content}</Link>
+  return (
+    <Link to="/" className="inline-flex shrink-0 items-center">
+      {content}
+    </Link>
+  )
 }

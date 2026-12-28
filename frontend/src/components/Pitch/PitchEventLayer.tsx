@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from "react"
 import type { EventPublic } from "@/client"
 import {
   Tooltip,
@@ -8,27 +9,19 @@ import {
 interface PitchEventLayerProps {
   events: EventPublic[]
   colorByTeam: Record<string, string>
+  selectedEventId?: string | null
+  onSelectEvent?: (event: EventPublic) => void
 }
 
 const FALLBACK_COLOR = "var(--muted-foreground)"
-
-// Must match PitchSvg's viewBox (StatsBomb pitch coordinate system).
 const PITCH_LENGTH = 120
 const PITCH_WIDTH = 80
+const SELECTION_RING_PAD = 0.85
 
 function markerIdForTeam(team: string): string {
   return `pitch-arrow-${team.replace(/[^a-zA-Z0-9]/g, "-")}`
 }
 
-// StatsBomb locations are absolute pitch coordinates shared by both teams,
-// so without this, both teams' shots/passes cluster near whichever goal is
-// at the high-x end regardless of which way they're actually attacking.
-// Rotating one team's points 180° around the pitch center makes the two
-// teams read as attacking opposite ends, matching how shot maps are
-// conventionally drawn. This is a fixed per-team flip, not per-half — a
-// team's own second-half events (after they've switched ends) aren't
-// re-flipped, since that needs tracking which goal each team attacked each
-// period, not just team identity.
 function resolvePoint(x: number, y: number, mirror: boolean): [number, number] {
   return mirror ? [PITCH_LENGTH - x, PITCH_WIDTH - y] : [x, y]
 }
@@ -50,9 +43,6 @@ function radiusForType(typeName: string): number {
   }
 }
 
-// Carries get a dashed line (ball moving under a player's own control),
-// passes/shots get a solid line, so scanning a single player's full event
-// history makes it obvious at a glance which arrows are which.
 function dashArrayForType(typeName: string): string | undefined {
   return typeName === "Carry" ? "2.4 1.4" : undefined
 }
@@ -65,14 +55,23 @@ interface EventMarkerProps {
   event: EventPublic
   color: string
   mirror: boolean
+  isSelected: boolean
+  onSelect?: (event: EventPublic) => void
 }
 
-function EventMarker({ event, color, mirror }: EventMarkerProps) {
+function EventMarker({
+  event,
+  color,
+  mirror,
+  isSelected,
+  onSelect,
+}: EventMarkerProps) {
   if (event.location_x == null || event.location_y == null) return null
 
   const [x, y] = resolvePoint(event.location_x, event.location_y, mirror)
 
   const radius = radiusForType(event.type_name)
+  const ringRadius = radius + SELECTION_RING_PAD
   const isShot = event.type_name === "Shot"
   const rawEndLocation = hasEndLocation(event) ? event : null
   const endPoint = rawEndLocation
@@ -83,13 +82,15 @@ function EventMarker({ event, color, mirror }: EventMarkerProps) {
       )
     : null
 
+  const handleKeyDown = (e: KeyboardEvent<SVGGElement>) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault()
+      onSelect?.(event)
+    }
+  }
+
   return (
     <g>
-      {/* Rendered outside the tooltip trigger: Radix positions the tooltip
-          relative to the trigger's bounding box, and a long pass/carry
-          arrow would otherwise stretch that box far past the origin dot,
-          anchoring the tooltip somewhere along the line instead of above
-          the marker being hovered. */}
       {endPoint && (
         <line
           x1={x}
@@ -97,21 +98,50 @@ function EventMarker({ event, color, mirror }: EventMarkerProps) {
           x2={endPoint[0]}
           y2={endPoint[1]}
           stroke={color}
-          strokeWidth={1.4}
+          strokeWidth={isSelected ? 2 : 1.4}
           strokeDasharray={dashArrayForType(event.type_name)}
           strokeLinecap="round"
           vectorEffect="non-scaling-stroke"
           markerEnd={`url(#${markerIdForTeam(event.team)})`}
-          opacity={0.95}
+          opacity={isSelected ? 1 : 0.7}
         />
       )}
       <Tooltip>
         <TooltipTrigger asChild>
+          {/* biome-ignore lint/a11y/useSemanticElements: SVG <g> cannot use HTML <button> */}
           <g
+            role="button"
             tabIndex={0}
             aria-label={`${event.type_name} by ${event.player ?? "unknown player"} at ${formatMinute(event)}`}
+            aria-pressed={isSelected}
+            onClick={() => onSelect?.(event)}
+            onKeyDown={handleKeyDown}
             className="cursor-pointer outline-none"
           >
+            {isSelected &&
+              (isShot ? (
+                <rect
+                  x={x - ringRadius}
+                  y={y - ringRadius}
+                  width={ringRadius * 2}
+                  height={ringRadius * 2}
+                  transform={`rotate(45 ${x} ${y})`}
+                  fill="none"
+                  stroke="white"
+                  strokeWidth={2.2}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ) : (
+                <circle
+                  cx={x}
+                  cy={y}
+                  r={ringRadius}
+                  fill="none"
+                  stroke="white"
+                  strokeWidth={2.2}
+                  vectorEffect="non-scaling-stroke"
+                />
+              ))}
             {isShot ? (
               <rect
                 x={x - radius}
@@ -120,8 +150,8 @@ function EventMarker({ event, color, mirror }: EventMarkerProps) {
                 height={radius * 2}
                 transform={`rotate(45 ${x} ${y})`}
                 fill={color}
-                stroke="white"
-                strokeWidth={0.2}
+                stroke={isSelected ? "white" : "var(--pitch-frame)"}
+                strokeWidth={isSelected ? 1.6 : 0.8}
                 vectorEffect="non-scaling-stroke"
               />
             ) : (
@@ -130,8 +160,8 @@ function EventMarker({ event, color, mirror }: EventMarkerProps) {
                 cy={y}
                 r={radius}
                 fill={color}
-                stroke="white"
-                strokeWidth={0.2}
+                stroke={isSelected ? "white" : "var(--pitch-frame)"}
+                strokeWidth={isSelected ? 1.6 : 0.8}
                 vectorEffect="non-scaling-stroke"
               />
             )}
@@ -152,19 +182,21 @@ function EventMarker({ event, color, mirror }: EventMarkerProps) {
   )
 }
 
-/**
- * Presentational overlay for a PitchSvg: renders a marker per event,
- * shaped/sized by event type, with a directional arrow when the event
- * has an end location. Must be rendered as a child of PitchSvg so
- * StatsBomb x/y coordinates line up with the pitch markings.
- *
- * When both teams are present, the second team (alphabetically, matching
- * how colorByTeam is built) is mirrored 180° so the two teams visually
- * attack opposite ends instead of overlapping around the same goal.
- */
-export function PitchEventLayer({ events, colorByTeam }: PitchEventLayerProps) {
+export function PitchEventLayer({
+  events,
+  colorByTeam,
+  selectedEventId = null,
+  onSelectEvent,
+}: PitchEventLayerProps) {
   const teams = Object.keys(colorByTeam)
   const mirroredTeam = teams.length >= 2 ? teams[1] : null
+
+  const orderedEvents = selectedEventId
+    ? [
+        ...events.filter((e) => e.id !== selectedEventId),
+        ...events.filter((e) => e.id === selectedEventId),
+      ]
+    : events
 
   return (
     <g>
@@ -184,12 +216,14 @@ export function PitchEventLayer({ events, colorByTeam }: PitchEventLayerProps) {
           </marker>
         ))}
       </defs>
-      {events.map((event) => (
+      {orderedEvents.map((event) => (
         <EventMarker
           key={event.id}
           event={event}
           color={colorByTeam[event.team] ?? FALLBACK_COLOR}
           mirror={event.team === mirroredTeam}
+          isSelected={event.id === selectedEventId}
+          onSelect={onSelectEvent}
         />
       ))}
     </g>

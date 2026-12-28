@@ -11,6 +11,7 @@ import { useEffect } from "react"
 
 import ErrorComponent from "@/components/Common/ErrorComponent"
 import NotFound from "@/components/Common/NotFound"
+import { PageHeader } from "@/components/Common/PageHeader"
 import { matchQueryOptions, useMatch } from "@/hooks/useMatch"
 
 export const Route = createFileRoute("/_layout/match/$matchId")({
@@ -49,7 +50,6 @@ function MatchError() {
   return <ErrorComponent onRetry={() => router.invalidate()} />
 }
 
-// Styled like the shadcn tabs, but these are links between pages.
 const SECTIONS = [
   { label: "Overview", to: "/match/$matchId", exact: true },
   { label: "Events", to: "/match/$matchId/events", exact: false },
@@ -62,34 +62,59 @@ function MatchLayout() {
   const hasScore = match.home_score != null && match.away_score != null
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">
-          <Link
-            to="/team/$teamId"
-            params={{ teamId: match.home_team_id }}
-            className="hover:underline"
-          >
-            {match.home_team}
-          </Link>{" "}
-          <span className="font-mono">
-            {hasScore ? `${match.home_score} – ${match.away_score}` : "vs"}
-          </span>{" "}
-          <Link
-            to="/team/$teamId"
-            params={{ teamId: match.away_team_id }}
-            className="hover:underline"
-          >
-            {match.away_team}
-          </Link>
-        </h1>
-        <p className="text-muted-foreground">
-          {match.competition_name} — {match.season_name} · {match.match_date}
-        </p>
-      </div>
+    <div className="flex flex-col gap-5 min-w-0">
+      <PageHeader
+        className="border-b-0 pb-0"
+        breadcrumb={
+          <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <Link
+              to="/soccer/matches"
+              search={{ competitionSeasonId: match.competition_season_id }}
+              className="hover:text-foreground hover:underline"
+            >
+              {match.competition_name} — {match.season_name}
+            </Link>
+            {match.match_week != null && (
+              <>
+                <span aria-hidden="true">/</span>
+                <span>Matchweek {match.match_week}</span>
+              </>
+            )}
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">{match.match_date}</span>
+            {match.stadium && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{match.stadium}</span>
+              </>
+            )}
+          </span>
+        }
+        title={
+          <span className="inline-flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <Link
+              to="/team/$teamId"
+              params={{ teamId: match.home_team_id }}
+              className="hover:underline"
+            >
+              {match.home_team}
+            </Link>
+            <span className="tabular-nums text-primary font-bold">
+              {hasScore ? `${match.home_score} – ${match.away_score}` : "vs"}
+            </span>
+            <Link
+              to="/team/$teamId"
+              params={{ teamId: match.away_team_id }}
+              className="font-normal text-muted-foreground hover:text-foreground hover:underline"
+            >
+              {match.away_team}
+            </Link>
+          </span>
+        }
+      />
       <nav
         aria-label="Match sections"
-        className="bg-muted text-muted-foreground inline-flex h-9 w-fit items-center rounded-lg p-[3px]"
+        className="flex items-center gap-6 border-b border-border"
       >
         {SECTIONS.map((s) => (
           <Link
@@ -97,7 +122,7 @@ function MatchLayout() {
             to={s.to}
             params={{ matchId }}
             activeOptions={{ exact: s.exact }}
-            className="text-foreground dark:text-muted-foreground data-[status=active]:bg-background dark:data-[status=active]:text-foreground dark:data-[status=active]:border-input dark:data-[status=active]:bg-input/30 data-[status=active]:shadow-sm focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:outline-ring inline-flex h-[calc(100%-1px)] items-center justify-center rounded-md border border-transparent px-2 py-1 text-sm font-medium whitespace-nowrap transition-[color,box-shadow] focus-visible:ring-[3px] focus-visible:outline-1"
+            className="-mb-px border-b-2 border-transparent px-0 py-2.5 text-sm font-medium whitespace-nowrap text-muted-foreground hover:text-foreground data-[status=active]:border-foreground data-[status=active]:text-foreground data-[status=active]:font-semibold transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 rounded-none"
           >
             {s.label}
           </Link>
