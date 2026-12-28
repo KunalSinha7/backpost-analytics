@@ -77,7 +77,7 @@ test("visualizer defaults to Static, supports Animate playback, and exports a GI
     ).toBeEnabled()
   }
 
-  await dialog.getByRole("button", { name: "Close" }).click()
+  await dialog.getByRole("button", { name: "Close" }).first().click()
   await expect(dialog).toBeHidden()
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])
