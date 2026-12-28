@@ -5,6 +5,8 @@ const LENGTH = 120
 const WIDTH = 80
 const FRAME_PAD_X = 3.5
 const FRAME_PAD_Y = 2.5
+const FRAME_PAD_TOP_EXPANDED = 4.2
+const FRAME_PAD_BOT_EXPANDED = 7.8
 const BAND_WIDTH = 10
 
 const CENTER_X = LENGTH / 2
@@ -32,15 +34,27 @@ const LINE_WIDTH = 0.9
 
 interface PitchSvgProps {
   className?: string
+  topRail?: ReactNode
+  bottomCaption?: ReactNode
   children?: ReactNode
 }
 
-export function PitchSvg({ className, children }: PitchSvgProps) {
+export function PitchSvg({
+  className,
+  topRail,
+  bottomCaption,
+  children,
+}: PitchSvgProps) {
   const turfPatternId = useId()
+  const hasChrome = topRail != null || bottomCaption != null
+  const padTop = hasChrome ? FRAME_PAD_TOP_EXPANDED : FRAME_PAD_Y
+  const padBot = hasChrome ? FRAME_PAD_BOT_EXPANDED : FRAME_PAD_Y
+  const viewBoxWidth = LENGTH + FRAME_PAD_X * 2
+  const viewBoxHeight = WIDTH + padTop + padBot
 
   return (
     <svg
-      viewBox={`${-FRAME_PAD_X} ${-FRAME_PAD_Y} ${LENGTH + FRAME_PAD_X * 2} ${WIDTH + FRAME_PAD_Y * 2}`}
+      viewBox={`${-FRAME_PAD_X} ${-padTop} ${viewBoxWidth} ${viewBoxHeight}`}
       preserveAspectRatio="xMidYMid meet"
       width="100%"
       role="img"
@@ -73,11 +87,13 @@ export function PitchSvg({ className, children }: PitchSvgProps) {
 
       <rect
         x={-FRAME_PAD_X}
-        y={-FRAME_PAD_Y}
-        width={LENGTH + FRAME_PAD_X * 2}
-        height={WIDTH + FRAME_PAD_Y * 2}
+        y={-padTop}
+        width={viewBoxWidth}
+        height={viewBoxHeight}
         fill="var(--pitch-frame)"
       />
+
+      {topRail}
 
       <rect
         x={0}
@@ -209,6 +225,8 @@ export function PitchSvg({ className, children }: PitchSvgProps) {
       </g>
 
       {children}
+
+      {bottomCaption}
     </svg>
   )
 }
