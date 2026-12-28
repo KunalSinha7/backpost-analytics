@@ -67,4 +67,8 @@ METRICS: tuple[MetricDef, ...] = (
         of="Passes under pressure",
         decimal=False,
     ),
+    MetricDef("Pressure regains", decimal=False),
+    MetricDef("Counterpress regains", decimal=False),
+    MetricDef("High turnovers", decimal=False),
+    MetricDef("High turnovers to shot", decimal=False),
 )

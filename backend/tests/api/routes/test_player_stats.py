@@ -1144,3 +1144,168 @@ def test_passing_section_and_turnovers_on_player_endpoints(
             midfield["Miscontrols"].get("count", midfield["Miscontrols"].get("total"))
             == 1
         )
+
+
+def test_pressing_and_defending_on_player_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    defender, opp = (92090, "Presser"), (92091, "Opp Player")
+    with procrastinate_app.open():
+        for m_id, date in ((92090, "2099-09-01"), (92091, "2099-09-08")):
+            store_and_transform(
+                db,
+                m_id,
+                matches=match_payload(
+                    m_id,
+                    competition_id=92090,
+                    season_id=92090,
+                    home=HOME,
+                    away=AWAY,
+                    match_date=date,
+                ),
+                events=events_payload(
+                    event_payload(
+                        1,
+                        type_name="Pass",
+                        team=HOME,
+                        player=defender,
+                        minute=0,
+                        second=0,
+                        duration=50.0,
+                        possession=1,
+                        possession_team={"id": HOME[0], "name": HOME[1]},
+                    ),
+                    event_payload(
+                        2,
+                        type_name="Pass",
+                        team=AWAY,
+                        player=opp,
+                        minute=1,
+                        second=0,
+                        duration=50.0,
+                        possession=2,
+                        possession_team={"id": AWAY[0], "name": AWAY[1]},
+                    ),
+                    event_payload(
+                        3,
+                        type_name="Duel",
+                        team=HOME,
+                        player=defender,
+                        minute=1,
+                        second=10,
+                        duration=0.0,
+                        possession=2,
+                        possession_team={"id": AWAY[0], "name": AWAY[1]},
+                        location=[50.0, 40.0],
+                        duel={
+                            "type": {"id": 11, "name": "Tackle"},
+                            "outcome": {"id": 4, "name": "Won"},
+                        },
+                    ),
+                    event_payload(
+                        4,
+                        type_name="Dribbled Past",
+                        team=HOME,
+                        player=defender,
+                        minute=1,
+                        second=12,
+                        duration=0.0,
+                        possession=2,
+                        possession_team={"id": AWAY[0], "name": AWAY[1]},
+                        location=[55.0, 40.0],
+                    ),
+                    event_payload(
+                        5,
+                        type_name="Interception",
+                        team=HOME,
+                        player=defender,
+                        minute=1,
+                        second=15,
+                        duration=0.0,
+                        possession=2,
+                        possession_team={"id": AWAY[0], "name": AWAY[1]},
+                        location=[70.0, 40.0],
+                        interception={"outcome": {"id": 4, "name": "Won"}},
+                    ),
+                    event_payload(
+                        6,
+                        type_name="Pressure",
+                        team=HOME,
+                        player=defender,
+                        minute=1,
+                        second=20,
+                        duration=0.0,
+                        possession=2,
+                        possession_team={"id": AWAY[0], "name": AWAY[1]},
+                        location=[90.0, 40.0],
+                        counterpress=True,
+                    ),
+                    event_payload(
+                        7,
+                        type_name="Ball Recovery",
+                        team=HOME,
+                        player=defender,
+                        minute=1,
+                        second=23,
+                        duration=0.0,
+                        possession=3,
+                        possession_team={"id": HOME[0], "name": HOME[1]},
+                        location=[90.0, 40.0],
+                    ),
+                    event_payload(
+                        8,
+                        type_name="Shot",
+                        team=HOME,
+                        player=defender,
+                        minute=1,
+                        second=25,
+                        duration=0.0,
+                        possession=3,
+                        possession_team={"id": HOME[0], "name": HOME[1]},
+                        location=[105.0, 40.0],
+                    ),
+                    event_payload(
+                        9,
+                        type_name="Half End",
+                        team=HOME,
+                        minute=90,
+                        second=0,
+                        duration=0.0,
+                        possession=4,
+                    ),
+                ),
+                lineups=lineups_payload(
+                    (HOME, [lineup_player(*defender)]),
+                    (AWAY, [lineup_player(*opp)]),
+                ),
+            )
+        run_stats_jobs(db)
+
+    defender_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92090)).one()
+    career = _get(client, headers, f"/{defender_id}/stats")["career"]["key_stats"]
+    pressing = {s["name"]: s for s in career if s["group"] == "Pressing"}
+    defense = {s["name"]: s for s in career if s["group"] == "Defense"}
+
+    assert pressing["Pressure regains"]["total"] == 2
+    assert pressing["Counterpress regains"]["total"] == 2
+    assert pressing["High turnovers"]["total"] == 2
+    assert pressing["High turnovers to shot"]["total"] == 2
+    assert defense["Dribbled past"]["total"] == 2
+
+    # 2 tackles won / (2 tackles + 2 dribbled past) = 50%; heights 50, 70, 90 -> 70.0
+    for stat, expected in (
+        (defense["Challenge win %"], 50.0),
+        (pressing["Avg def action height"], 70.0),
+    ):
+        assert stat["total"] == expected
+        assert stat["per_90"] == expected
+        assert stat["per_match"] == expected
+        assert stat["decimal"] is True
+
+    # team own = 52s (spell 1: 50s, spell 3: 2s, spell 4: 0s), opp = 50s, total = 102s -> scale = 1.02
+    assert defense["PAdj tackles"]["decimal"] is True
+    assert defense["PAdj interceptions"]["decimal"] is True
+    assert pressing["PAdj pressures"]["decimal"] is True
+    assert defense["PAdj tackles"]["total"] == pytest.approx(2.04, abs=0.01)
+    assert defense["PAdj tackles"]["per_match"] == pytest.approx(1.02, abs=0.01)
+    assert defense["PAdj tackles"]["per_90"] == pytest.approx(1.02, abs=0.01)

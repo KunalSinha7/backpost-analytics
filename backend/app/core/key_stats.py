@@ -123,6 +123,7 @@ KEY_STATS = (
     # Counts can't combine two qualifiers, so this is every duel with a
     # winning outcome. Only tackles have an outcome: aerial duels don't.
     KeyStat("Tackles won", (_is("Duel", "duel_outcome", *_WON),), of="Tackles"),
+    KeyStat("Dribbled past", (Term("Dribbled Past"),)),
     KeyStat("Aerial duels", (_is("Duel", "duel_type", "Aerial Lost"), *_AERIAL_WON)),
     KeyStat("Aerial duels won", _AERIAL_WON, of="Aerial duels"),
     KeyStat("Interceptions", (Term("Interception"),)),
