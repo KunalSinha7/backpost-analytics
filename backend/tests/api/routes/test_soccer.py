@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 from app.core.config import settings
 from app.core.models.data_source import DataSource
 from app.core.models.raw_payload import RawKind
+from app.core.models.shot_freeze_frame import ShotFreezeFrame
 from app.core.queue import procrastinate_app
 from app.ingestion.repositories.raw_payload import RawPayloadRepository
 from tests.utils.soccer import (
@@ -521,6 +522,212 @@ def test_read_frames_empty(client: TestClient, superuser_token_headers: dict) ->
     )
     assert response.status_code == 200
     assert response.json()["count"] == 0
+
+
+def test_read_frames_filters_by_possession_and_event_ids(
+    client: TestClient, superuser_token_headers: dict, db: Session
+) -> None:
+    comp = create_competition(db, statsbomb_id=8041, season_id=8041)
+    match = create_match(db, comp.id, statsbomb_id=80041)
+    event_a = create_event(
+        db,
+        match.id,
+        statsbomb_id="evt-frame-filter-a",
+        index=1,
+        possession=4,
+        type_name="Pass",
+    )
+    event_b = create_event(
+        db,
+        match.id,
+        statsbomb_id="evt-frame-filter-b",
+        index=2,
+        possession=4,
+        type_name="Carry",
+    )
+    event_c = create_event(
+        db,
+        match.id,
+        statsbomb_id="evt-frame-filter-c",
+        index=3,
+        possession=5,
+        type_name="Shot",
+    )
+    create_frame(db, match.id, event_a.statsbomb_id)
+    create_frame(db, match.id, event_b.statsbomb_id)
+    create_frame(db, match.id, event_c.statsbomb_id)
+
+    by_possession = client.get(
+        f"{BASE}/frames/",
+        params={"match_id": str(match.id), "possession": 4, "limit": 5000},
+        headers=superuser_token_headers,
+    )
+    assert by_possession.status_code == 200
+    body = by_possession.json()
+    assert body["count"] == 2
+    assert [row["event_statsbomb_id"] for row in body["data"]] == [
+        "evt-frame-filter-a",
+        "evt-frame-filter-b",
+    ]
+
+    by_event_ids = client.get(
+        f"{BASE}/frames/",
+        params=[
+            ("match_id", str(match.id)),
+            ("event_ids", str(event_a.id)),
+            ("event_ids", str(event_c.id)),
+        ],
+        headers=superuser_token_headers,
+    )
+    assert by_event_ids.status_code == 200
+    ids_body = by_event_ids.json()
+    assert ids_body["count"] == 2
+    assert [row["event_statsbomb_id"] for row in ids_body["data"]] == [
+        "evt-frame-filter-a",
+        "evt-frame-filter-c",
+    ]
+
+    over_limit = client.get(
+        f"{BASE}/frames/",
+        params={"match_id": str(match.id), "limit": 5001},
+        headers=superuser_token_headers,
+    )
+    assert over_limit.status_code == 422
+
+
+def test_read_shot_freeze_frames(
+    client: TestClient, superuser_token_headers: dict, db: Session
+) -> None:
+    comp = create_competition(db, statsbomb_id=8042, season_id=8042)
+    match = create_match(db, comp.id, statsbomb_id=80042)
+    mate_lineup = create_lineup(
+        db,
+        match.id,
+        team_name="Home FC",
+        statsbomb_player_id=9101,
+        player_name="Freeze Mate",
+        jersey_number=10,
+    )
+    keeper_lineup = create_lineup(
+        db,
+        match.id,
+        team_name="Away FC",
+        statsbomb_player_id=9102,
+        player_name="Freeze Keeper",
+        jersey_number=1,
+    )
+    shot_a = create_event(
+        db,
+        match.id,
+        statsbomb_id="evt-shot-ff-a",
+        index=10,
+        possession=7,
+        type_name="Shot",
+        team="Home FC",
+    )
+    shot_b = create_event(
+        db,
+        match.id,
+        statsbomb_id="evt-shot-ff-b",
+        index=20,
+        possession=9,
+        type_name="Shot",
+        team="Home FC",
+    )
+    db.add_all(
+        [
+            ShotFreezeFrame(
+                event_id=shot_a.id,
+                player_id=mate_lineup.player_id,
+                location_x=103.5,
+                location_y=36.0,
+                is_teammate=True,
+                is_keeper=False,
+            ),
+            ShotFreezeFrame(
+                event_id=shot_a.id,
+                player_id=keeper_lineup.player_id,
+                location_x=118.2,
+                location_y=40.1,
+                is_teammate=False,
+                is_keeper=True,
+            ),
+            ShotFreezeFrame(
+                event_id=shot_a.id,
+                player_id=None,
+                location_x=110.0,
+                location_y=45.0,
+                is_teammate=False,
+                is_keeper=False,
+            ),
+            ShotFreezeFrame(
+                event_id=shot_a.id,
+                player_id=None,
+                location_x=None,
+                location_y=40.0,
+                is_teammate=False,
+                is_keeper=False,
+            ),
+            ShotFreezeFrame(
+                event_id=shot_b.id,
+                player_id=keeper_lineup.player_id,
+                location_x=117.5,
+                location_y=39.5,
+                is_teammate=False,
+                is_keeper=True,
+            ),
+        ]
+    )
+    db.commit()
+
+    all_shots = client.get(
+        f"{BASE}/frames/shots",
+        params={"match_id": str(match.id)},
+        headers=superuser_token_headers,
+    )
+    assert all_shots.status_code == 200
+    body = all_shots.json()
+    assert body["count"] == 2
+    assert [entry["event_statsbomb_id"] for entry in body["data"]] == [
+        "evt-shot-ff-a",
+        "evt-shot-ff-b",
+    ]
+    players_a = body["data"][0]["players"]
+    assert len(players_a) == 3
+    by_name = {player["player_name"]: player for player in players_a}
+    assert by_name["Freeze Mate"]["jersey_number"] == 10
+    assert by_name["Freeze Mate"]["is_teammate"] is True
+    assert by_name["Freeze Keeper"]["jersey_number"] == 1
+    assert by_name["Freeze Keeper"]["is_keeper"] is True
+    assert by_name[None]["jersey_number"] is None
+
+    by_possession = client.get(
+        f"{BASE}/frames/shots",
+        params={"match_id": str(match.id), "possession": 9},
+        headers=superuser_token_headers,
+    )
+    assert by_possession.status_code == 200
+    assert [entry["event_id"] for entry in by_possession.json()["data"]] == [
+        str(shot_b.id)
+    ]
+
+    by_event_ids = client.get(
+        f"{BASE}/frames/shots",
+        params=[("match_id", str(match.id)), ("event_ids", str(shot_a.id))],
+        headers=superuser_token_headers,
+    )
+    assert by_event_ids.status_code == 200
+    assert [entry["event_id"] for entry in by_event_ids.json()["data"]] == [
+        str(shot_a.id)
+    ]
+
+    empty = client.get(
+        f"{BASE}/frames/shots",
+        params={"match_id": str(uuid.uuid4())},
+        headers=superuser_token_headers,
+    )
+    assert empty.status_code == 200
+    assert empty.json() == {"data": [], "count": 0}
 
 
 # ── Authentication (#51) ──────────────────────────────────────────────────

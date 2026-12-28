@@ -1558,6 +1558,116 @@
         "title": "PrivateUserCreate",
         "type": "object"
       },
+      "ShotFreezeFrameEventPublic": {
+        "properties": {
+          "event_id": {
+            "format": "uuid",
+            "title": "Event Id",
+            "type": "string"
+          },
+          "event_statsbomb_id": {
+            "title": "Event Statsbomb Id",
+            "type": "string"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/ShotFreezePlayerPublic"
+            },
+            "title": "Players",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event_id",
+          "event_statsbomb_id",
+          "players"
+        ],
+        "title": "ShotFreezeFrameEventPublic",
+        "type": "object"
+      },
+      "ShotFreezeFramesPublic": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ShotFreezeFrameEventPublic"
+            },
+            "title": "Data",
+            "type": "array"
+          }
+        },
+        "required": [
+          "data",
+          "count"
+        ],
+        "title": "ShotFreezeFramesPublic",
+        "type": "object"
+      },
+      "ShotFreezePlayerPublic": {
+        "properties": {
+          "is_keeper": {
+            "title": "Is Keeper",
+            "type": "boolean"
+          },
+          "is_teammate": {
+            "title": "Is Teammate",
+            "type": "boolean"
+          },
+          "jersey_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jersey Number"
+          },
+          "location_x": {
+            "title": "Location X",
+            "type": "number"
+          },
+          "location_y": {
+            "title": "Location Y",
+            "type": "number"
+          },
+          "player_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Player Id"
+          },
+          "player_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Player Name"
+          }
+        },
+        "required": [
+          "location_x",
+          "location_y",
+          "is_teammate",
+          "is_keeper"
+        ],
+        "title": "ShotFreezePlayerPublic",
+        "type": "object"
+      },
       "SoccerMatchDetailPublic": {
         "description": "One match with the names of its competition and season, so the match\npage's header and overview need one request.",
         "properties": {
@@ -3939,6 +4049,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "minimum": 0,
               "title": "Skip",
               "type": "integer"
             }
@@ -3949,8 +4060,46 @@
             "required": false,
             "schema": {
               "default": 100,
+              "maximum": 5000,
+              "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "possession",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Possession"
+            }
+          },
+          {
+            "in": "query",
+            "name": "event_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Ids"
             }
           }
         ],
@@ -3982,6 +4131,90 @@
           }
         ],
         "summary": "Read Frames",
+        "tags": [
+          "soccer"
+        ]
+      }
+    },
+    "/api/v1/soccer/frames/shots": {
+      "get": {
+        "operationId": "readShotFreezeFrames",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "match_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Match Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "possession",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Possession"
+            }
+          },
+          {
+            "in": "query",
+            "name": "event_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Ids"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShotFreezeFramesPublic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Read Shot Freeze Frames",
         "tags": [
           "soccer"
         ]
