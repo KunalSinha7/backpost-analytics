@@ -1,0 +1,54 @@
+name: Sync Docs to Wiki
+
+on:
+  push:
+    branches:
+      - master
+    paths:
+      - "docs/**"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: sync-wiki
+  cancel-in-progress: false
+
+jobs:
+  sync-wiki:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Sync docs/ to GitHub Wiki
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w 0)"
+          WIKI_DIR="${RUNNER_TEMP}/wiki"
+
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" \
+            clone "https://github.com/${GITHUB_REPOSITORY}.wiki.git" "$WIKI_DIR"
+
+          rsync -av --delete --exclude='.git' docs/ "${WIKI_DIR}/"
+
+          cd "$WIKI_DIR"
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No wiki changes to push."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Sync wiki from docs/ (${GITHUB_SHA:0:7})"
+          git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" push origin HEAD
