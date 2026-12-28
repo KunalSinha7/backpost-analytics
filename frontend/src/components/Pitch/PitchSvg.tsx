@@ -1,9 +1,12 @@
-import type { ReactNode } from "react"
+import { type ReactNode, useId } from "react"
 import { cn } from "@/lib/utils"
 
-// StatsBomb pitch coordinate system: 120 (length) x 80 (width) yards.
 const LENGTH = 120
 const WIDTH = 80
+const FRAME_PAD_X = 3.5
+const FRAME_PAD_Y = 2.5
+const BAND_WIDTH = 10
+
 const CENTER_X = LENGTH / 2
 const CENTER_Y = WIDTH / 2
 const CENTER_CIRCLE_RADIUS = 9.15
@@ -25,129 +28,183 @@ const GOAL_DEPTH = 2
 const GOAL_Y = (WIDTH - GOAL_WIDTH) / 2
 
 const CORNER_ARC_RADIUS = 1
+const LINE_WIDTH = 0.9
 
 interface PitchSvgProps {
   className?: string
   children?: ReactNode
 }
 
-/**
- * Renders a StatsBomb-coordinate soccer pitch (viewBox 0 0 120 80).
- * Children are rendered inside the same <svg>, so any child using
- * StatsBomb x/y coordinates lines up 1:1 with the pitch markings.
- */
 export function PitchSvg({ className, children }: PitchSvgProps) {
+  const turfPatternId = useId()
+
   return (
     <svg
-      viewBox={`0 0 ${LENGTH} ${WIDTH}`}
+      viewBox={`${-FRAME_PAD_X} ${-FRAME_PAD_Y} ${LENGTH + FRAME_PAD_X * 2} ${WIDTH + FRAME_PAD_Y * 2}`}
       preserveAspectRatio="xMidYMid meet"
       width="100%"
       role="img"
       aria-label="Soccer pitch"
-      className={cn("h-auto w-full", className)}
+      className={cn("block h-auto w-full", className)}
     >
+      <defs>
+        <pattern
+          id={turfPatternId}
+          patternUnits="userSpaceOnUse"
+          width={BAND_WIDTH * 2}
+          height={WIDTH}
+        >
+          <rect
+            x={0}
+            y={0}
+            width={BAND_WIDTH}
+            height={WIDTH}
+            fill="var(--pitch-bg)"
+          />
+          <rect
+            x={BAND_WIDTH}
+            y={0}
+            width={BAND_WIDTH}
+            height={WIDTH}
+            fill="var(--pitch-band)"
+          />
+        </pattern>
+      </defs>
+
+      <rect
+        x={-FRAME_PAD_X}
+        y={-FRAME_PAD_Y}
+        width={LENGTH + FRAME_PAD_X * 2}
+        height={WIDTH + FRAME_PAD_Y * 2}
+        fill="var(--pitch-frame)"
+      />
+
       <rect
         x={0}
         y={0}
         width={LENGTH}
         height={WIDTH}
-        className="fill-emerald-800 dark:fill-emerald-950"
+        fill={`url(#${turfPatternId})`}
       />
 
-      <g
-        fill="none"
-        className="stroke-white/60"
-        strokeWidth={0.4}
-        vectorEffect="non-scaling-stroke"
-      >
-        {/* Outer boundary */}
-        <rect x={0} y={0} width={LENGTH} height={WIDTH} />
+      <g fill="none" stroke="var(--pitch-line)" strokeWidth={LINE_WIDTH}>
+        <rect
+          x={0}
+          y={0}
+          width={LENGTH}
+          height={WIDTH}
+          vectorEffect="non-scaling-stroke"
+        />
 
-        {/* Halfway line */}
-        <line x1={CENTER_X} y1={0} x2={CENTER_X} y2={WIDTH} />
+        <line
+          x1={CENTER_X}
+          y1={0}
+          x2={CENTER_X}
+          y2={WIDTH}
+          vectorEffect="non-scaling-stroke"
+        />
 
-        {/* Center circle + spot */}
-        <circle cx={CENTER_X} cy={CENTER_Y} r={CENTER_CIRCLE_RADIUS} />
+        <circle
+          cx={CENTER_X}
+          cy={CENTER_Y}
+          r={CENTER_CIRCLE_RADIUS}
+          vectorEffect="non-scaling-stroke"
+        />
         <circle
           cx={CENTER_X}
           cy={CENTER_Y}
           r={CENTER_SPOT_RADIUS}
-          className="fill-white/60"
+          fill="var(--pitch-line)"
+          stroke="none"
+          vectorEffect="non-scaling-stroke"
         />
 
-        {/* Left penalty area */}
         <rect
           x={0}
           y={PENALTY_AREA_Y}
           width={PENALTY_AREA_LENGTH}
           height={PENALTY_AREA_WIDTH}
+          vectorEffect="non-scaling-stroke"
         />
-        {/* Right penalty area */}
         <rect
           x={LENGTH - PENALTY_AREA_LENGTH}
           y={PENALTY_AREA_Y}
           width={PENALTY_AREA_LENGTH}
           height={PENALTY_AREA_WIDTH}
+          vectorEffect="non-scaling-stroke"
         />
 
-        {/* Left six-yard box */}
         <rect
           x={0}
           y={SIX_YARD_Y}
           width={SIX_YARD_LENGTH}
           height={SIX_YARD_WIDTH}
+          vectorEffect="non-scaling-stroke"
         />
-        {/* Right six-yard box */}
         <rect
           x={LENGTH - SIX_YARD_LENGTH}
           y={SIX_YARD_Y}
           width={SIX_YARD_LENGTH}
           height={SIX_YARD_WIDTH}
+          vectorEffect="non-scaling-stroke"
         />
 
-        {/* Penalty spots */}
         <circle
           cx={PENALTY_SPOT_DISTANCE}
           cy={CENTER_Y}
           r={PENALTY_SPOT_RADIUS}
-          className="fill-white/60"
+          fill="var(--pitch-line)"
+          stroke="none"
+          vectorEffect="non-scaling-stroke"
         />
         <circle
           cx={LENGTH - PENALTY_SPOT_DISTANCE}
           cy={CENTER_Y}
           r={PENALTY_SPOT_RADIUS}
-          className="fill-white/60"
+          fill="var(--pitch-line)"
+          stroke="none"
+          vectorEffect="non-scaling-stroke"
         />
 
-        {/* Penalty arcs (the "D") */}
         <path
           d={`M ${PENALTY_AREA_LENGTH} ${CENTER_Y - 7.9} A ${CENTER_CIRCLE_RADIUS} ${CENTER_CIRCLE_RADIUS} 0 0 1 ${PENALTY_AREA_LENGTH} ${CENTER_Y + 7.9}`}
+          vectorEffect="non-scaling-stroke"
         />
         <path
           d={`M ${LENGTH - PENALTY_AREA_LENGTH} ${CENTER_Y - 7.9} A ${CENTER_CIRCLE_RADIUS} ${CENTER_CIRCLE_RADIUS} 0 0 0 ${LENGTH - PENALTY_AREA_LENGTH} ${CENTER_Y + 7.9}`}
+          vectorEffect="non-scaling-stroke"
         />
 
-        {/* Goals (drawn just outside the boundary) */}
         <rect
           x={-GOAL_DEPTH}
           y={GOAL_Y}
           width={GOAL_DEPTH}
           height={GOAL_WIDTH}
+          vectorEffect="non-scaling-stroke"
         />
-        <rect x={LENGTH} y={GOAL_Y} width={GOAL_DEPTH} height={GOAL_WIDTH} />
+        <rect
+          x={LENGTH}
+          y={GOAL_Y}
+          width={GOAL_DEPTH}
+          height={GOAL_WIDTH}
+          vectorEffect="non-scaling-stroke"
+        />
 
-        {/* Corner arcs */}
         <path
           d={`M 0 ${CORNER_ARC_RADIUS} A ${CORNER_ARC_RADIUS} ${CORNER_ARC_RADIUS} 0 0 0 ${CORNER_ARC_RADIUS} 0`}
+          vectorEffect="non-scaling-stroke"
         />
         <path
           d={`M ${LENGTH - CORNER_ARC_RADIUS} 0 A ${CORNER_ARC_RADIUS} ${CORNER_ARC_RADIUS} 0 0 0 ${LENGTH} ${CORNER_ARC_RADIUS}`}
+          vectorEffect="non-scaling-stroke"
         />
         <path
           d={`M ${LENGTH} ${WIDTH - CORNER_ARC_RADIUS} A ${CORNER_ARC_RADIUS} ${CORNER_ARC_RADIUS} 0 0 0 ${LENGTH - CORNER_ARC_RADIUS} ${WIDTH}`}
+          vectorEffect="non-scaling-stroke"
         />
         <path
           d={`M ${CORNER_ARC_RADIUS} ${WIDTH} A ${CORNER_ARC_RADIUS} ${CORNER_ARC_RADIUS} 0 0 0 0 ${WIDTH - CORNER_ARC_RADIUS}`}
+          vectorEffect="non-scaling-stroke"
         />
       </g>
 
