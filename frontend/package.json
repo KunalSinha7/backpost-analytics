@@ -13,6 +13,7 @@
     "test:ui": "bunx playwright test --ui"
   },
   "dependencies": {
+    "@fontsource/archivo": "^6.0.1",
     "@hookform/resolvers": "^7.0.22",
     "@radix-ui/react-avatar": "^1.3.5",
     "@radix-ui/react-checkbox": "^1.4.6",
