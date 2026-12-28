@@ -12,11 +12,17 @@ from app.api.exceptions.team import (
 from app.api.repositories.stat_group import StatGroupRepository
 from app.api.repositories.team import TeamRepository
 from app.api.services.event_counts import (
+    DECIMAL,
+    GOALKEEPING,
     RATED,
     Layout,
+    Placed,
     by_type,
+    goalkeeping,
     in_sections,
     key_stats,
+    section_last,
+    with_values,
 )
 from app.core.key_stats import CountRow
 from app.core.models.team import Team
@@ -36,6 +42,27 @@ from app.core.models.team_stats import (
 
 def _per_match(total: float, matches: int) -> float:
     return round(total / matches, 2) if matches else 0.0
+
+
+def _placed(
+    stored: Mapping[str, int],
+    layout: Layout,
+    *,
+    xg_for: float,
+    xg_against: float,
+    clean_sheets: float,
+    goals_against: float,
+) -> Placed:
+    """The key stats with xG, xGA and the Goalkeeping values, in their
+    sections. A team's Goalkeeping section comes last, after its own play."""
+    values = {"xG": xg_for, "xGA": xg_against} | goalkeeping(
+        stored,
+        clean_sheets=clean_sheets,
+        goals_conceded=goals_against,
+        xg_faced=xg_against,
+    )
+    placed = in_sections(with_values(key_stats(stored, team=True), values), layout)
+    return section_last(placed, GOALKEEPING)
 
 
 def _totals(
@@ -72,12 +99,18 @@ def _totals(
                 name=name,
                 group=group,
                 rated=name in RATED,
-                total=total,
+                decimal=name in DECIMAL,
+                total=round(total, 2),
                 per_match=_per_match(total, played),
                 pct=pct,
             )
-            for name, group, total, pct in in_sections(
-                key_stats(stored, team=True), layout
+            for name, group, total, pct in _placed(
+                stored,
+                layout,
+                xg_for=row.xg_for,
+                xg_against=row.xg_against,
+                clean_sheets=row.clean_sheets,
+                goals_against=row.goals_against,
             )
         ],
         stats=[line(count, breakdown) for count, breakdown in by_type(counts)],
@@ -175,12 +208,17 @@ class TeamService:
                     name=name,
                     group=group,
                     rated=name in RATED,
-                    count=count,
+                    decimal=name in DECIMAL,
+                    count=round(count, 2),
                     pct=pct,
                 )
-                for name, group, count, pct in in_sections(
-                    key_stats(self.repo.match_key_stats(team_id, match_id), team=True),
+                for name, group, count, pct in _placed(
+                    self.repo.match_key_stats(team_id, match_id),
                     StatGroupRepository(self.session).layout(),
+                    xg_for=summary.xg_for,
+                    xg_against=summary.xg_against,
+                    clean_sheets=int(summary.goals_against == 0),
+                    goals_against=summary.goals_against or 0,
                 )
             ],
             stats=[_match_line(row, breakdown) for row, breakdown in by_type(counts)],

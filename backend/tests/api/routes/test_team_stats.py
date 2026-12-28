@@ -445,6 +445,19 @@ def test_key_stats(
     total = next(s for s in career["stats"] if s["type_name"] == "Shot")
     assert (shots["total"], shots["per_match"]) == (total["total"], total["per_match"])
 
+    # xG and xGA are placed like key stats, with the stats row's own rates.
+    sections: dict[str, set[str]] = {}
+    for s in career["key_stats"]:
+        sections.setdefault(s["name"], set()).add(s["group"])
+    assert sections["xG"] == {"Overview", "Attacking"}
+    assert sections["xGA"] == {"Overview"}
+    xg = {s["name"]: s for s in career["key_stats"]}
+    assert (xg["xG"]["total"], xg["xG"]["per_match"]) == (
+        career["xg_for"],
+        career["xg_for_per_match"],
+    )
+    assert xg["xGA"]["per_match"] == career["xg_against_per_match"]
+
 
 def test_one_team(
     client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
@@ -455,3 +468,23 @@ def test_one_team(
         f"{settings.API_V1_STR}/soccer/teams/{uuid.uuid4()}", headers=headers
     )
     assert response.status_code == 404
+
+
+def test_a_teams_goalkeeping_section_comes_last(
+    client: TestClient, headers: dict[str, str], seeded: dict[str, Any]
+) -> None:
+    """Every team gets the Goalkeeping section, after its own play. Its xG
+    faced is the xG against, and its goals conceded the goals against."""
+    home_id = seeded["teams"][HOME]
+    career = _get(client, headers, f"/{home_id}/stats")["career"]
+    groups = [s["group"] for s in career["key_stats"]]
+    assert groups[-1] == "Goalkeeping"
+    assert groups.index("Goalkeeping") > groups.index("Defense")
+    keeping = {
+        s["name"]: s["total"]
+        for s in career["key_stats"]
+        if s["group"] == "Goalkeeping"
+    }
+    assert keeping["xG faced"] == career["xg_against"]
+    assert keeping["Goals conceded"] == career["goals_against"]
+    assert keeping["Clean sheets"] == career["clean_sheets"]

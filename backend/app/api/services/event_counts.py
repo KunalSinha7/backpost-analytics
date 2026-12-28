@@ -8,15 +8,16 @@ from collections.abc import Iterable, Mapping
 
 from app.core.key_stats import KEY_STATS, CountRow
 
+# (name, total, pct): a key stat, or a value such as xG placed like one.
+Stat = tuple[str, float, float | None]
 
-def key_stats(
-    stored: Mapping[str, int], *, team: bool = False
-) -> list[tuple[str, int, float | None]]:
+
+def key_stats(stored: Mapping[str, int], *, team: bool = False) -> list[Stat]:
     """(name, total, pct) for every key stat, in KEY_STATS order, from the
     stored totals; team-only ones only for a team. A stat without a stored
     row is 0. pct is None for a stat without `of`, or when that stat is 0."""
     stats = [s for s in KEY_STATS if team or not s.team_only]
-    result = []
+    result: list[Stat] = []
     for s in stats:
         total = stored.get(s.name, 0)
         base = stored.get(s.of, 0) if s.of else 0
@@ -52,20 +53,78 @@ OTHER = "Other"
 # when that stat is 0, so pages decide on columns from this, not the values.
 RATED = frozenset(s.name for s in KEY_STATS if s.of)
 
-Layout = dict[str, tuple[str, int, int]]
+Layout = dict[str, list[tuple[str, int, int]]]
 
 
-def in_sections(
-    stats: list[tuple[str, int, float | None]], layout: Layout
-) -> list[tuple[str, str, int, float | None]]:
+def with_values(stats: list[Stat], values: Mapping[str, float]) -> list[Stat]:
+    """Add stats kept on the stats rows rather than counted from events, such
+    as xG, so the stat_group tables place them like key stats. Values stay
+    unrounded so rates match the stats rows' own (xg_per_90)."""
+    return [(name, v, None) for name, v in values.items()] + stats
+
+
+# Stats added by with_values: decimals, such as xG, rather than counts.
+DECIMAL = frozenset({"xG", "xGA", "xG faced", "Goals prevented"})
+
+GOALKEEPING = "Goalkeeping"
+
+
+def goalkeeping(
+    stored: Mapping[str, int],
+    *,
+    clean_sheets: float,
+    goals_conceded: float,
+    xg_faced: float,
+) -> dict[str, float]:
+    """The Goalkeeping values kept on the stats rows, for with_values, and
+    goals prevented: xG faced less the goals scored past the keeper. Those
+    come from keeper events, so own goals, which have no xG, are in neither.
+    The open data has no post-shot xG, so this is pre-shot xG of every shot
+    faced: it rates the defence in front of the keeper too. Counting only
+    on-target shots would be worse: pre-shot xG undervalues them, which put
+    every keeper well below 0."""
+    scored = stored.get("Shots on target faced", 0) - stored.get("Saves", 0)
+    return {
+        "Clean sheets": clean_sheets,
+        "Goals conceded": goals_conceded,
+        "xG faced": xg_faced,
+        "Goals prevented": xg_faced - scored,
+    }
+
+
+# Stats only a keeper has: the values above and the key stats over keeper
+# events. Their rates are per 90 minutes in goal.
+KEEPER_STATS = frozenset(
+    {"Clean sheets", "Goals conceded", "xG faced", "Goals prevented"}
+    | {s.name for s in KEY_STATS if all(t.type_name == "Goal Keeper" for t in s.plus)}
+)
+
+Placed = list[tuple[str, str, float, float | None]]
+
+
+def without_keeping(placed: Placed) -> Placed:
+    """in_sections' entries, less the Goalkeeping section and the keeper
+    stats wherever the stat_group tables put them."""
+    return [p for p in placed if p[1] != GOALKEEPING and p[0] not in KEEPER_STATS]
+
+
+def section_last(placed: Placed, section: str) -> Placed:
+    """in_sections' entries with one section's moved after the rest, though
+    still before Other."""
+    return sorted(placed, key=lambda p: (p[1] == OTHER, p[1] == section))
+
+
+def in_sections(stats: list[Stat], layout: Layout) -> Placed:
     """(name, section, total, pct): key stats ordered by section, then by
-    position in it, from the stat_group tables. Unplaced stats go in OTHER,
-    last, in catalog order."""
-    last = (OTHER, 1 << 30, 0)
+    position in it, from the stat_group tables. A stat in several sections
+    comes once per section. Unplaced stats go in OTHER, last, in catalog
+    order."""
+    last = [(OTHER, 1 << 30, 0)]
     # Sections sharing a position are kept apart, in name order.
     placed = [
-        (layout.get(name, last), i, name, total, pct)
+        (where, i, name, total, pct)
         for i, (name, total, pct) in enumerate(stats)
+        for where in layout.get(name, last)
     ]
     placed.sort(key=lambda p: (p[0][1], p[0][0], p[0][2], p[1]))
     return [(name, where[0], total, pct) for where, _, name, total, pct in placed]

@@ -36,14 +36,23 @@ function TeamMatch() {
   const { teamId, matchId } = Route.useParams()
   const match = useTeamMatch(teamId, matchId)
 
-  const fullMatch = (
-    <Link
-      to="/match/$matchId"
-      params={{ matchId }}
-      className="text-sm font-medium underline-offset-4 hover:underline"
-    >
-      Full match page
-    </Link>
+  const links = (
+    <nav aria-label="Related pages" className="flex gap-4 text-sm font-medium">
+      <Link
+        to="/team/$teamId"
+        params={{ teamId }}
+        className="underline-offset-4 hover:underline"
+      >
+        <span aria-hidden="true">←</span> All stats
+      </Link>
+      <Link
+        to="/match/$matchId"
+        params={{ matchId }}
+        className="underline-offset-4 hover:underline"
+      >
+        Full match page
+      </Link>
+    </nav>
   )
 
   if (match == null)
@@ -52,16 +61,12 @@ function TeamMatch() {
         <p className="text-sm text-muted-foreground">
           Stats for this match haven't been built yet.
         </p>
-        {fullMatch}
+        {links}
       </div>
     )
 
   const hasScore = match.goals_for != null && match.goals_against != null
-  const details: [string, string][] = [
-    ["Result", match.result ?? "—"],
-    ["xG", match.xg_for.toFixed(2)],
-    ["xG against", match.xg_against.toFixed(2)],
-  ]
+  const details: [string, string][] = [["Result", match.result ?? "—"]]
 
   return (
     <div className="flex flex-col gap-6">
@@ -85,7 +90,7 @@ function TeamMatch() {
             · {match.is_home ? "Home" : "Away"}
           </p>
         </div>
-        {fullMatch}
+        {links}
       </div>
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
@@ -104,7 +109,6 @@ function TeamMatch() {
           { id: "match", label: "This match", key_stats: match.key_stats },
         ]}
         modes={["total"]}
-        overview={[]}
       />
 
       <section className="flex flex-col gap-3">

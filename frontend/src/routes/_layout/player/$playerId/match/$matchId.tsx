@@ -81,14 +81,23 @@ function PlayerMatch() {
   const match = usePlayerMatch(playerId, matchId)
   const navigate = useNavigate()
 
-  const fullMatch = (
-    <Link
-      to="/match/$matchId"
-      params={{ matchId }}
-      className="text-sm font-medium underline-offset-4 hover:underline"
-    >
-      Full match page
-    </Link>
+  const links = (
+    <nav aria-label="Related pages" className="flex gap-4 text-sm font-medium">
+      <Link
+        to="/player/$playerId"
+        params={{ playerId }}
+        className="underline-offset-4 hover:underline"
+      >
+        <span aria-hidden="true">←</span> All stats
+      </Link>
+      <Link
+        to="/match/$matchId"
+        params={{ matchId }}
+        className="underline-offset-4 hover:underline"
+      >
+        Full match page
+      </Link>
+    </nav>
   )
 
   if (match == null)
@@ -97,7 +106,7 @@ function PlayerMatch() {
         <p className="text-sm text-muted-foreground">
           Stats for this match haven't been built yet.
         </p>
-        {fullMatch}
+        {links}
       </div>
     )
 
@@ -109,7 +118,15 @@ function PlayerMatch() {
     ],
     ["Jersey", match.jersey_number],
     ["Minutes", Math.round(match.minutes_played)],
-    ["xG", match.xg.toFixed(2)],
+    // Kept goal: the Goalkeeping section's minutes.
+    ...(match.minutes_in_goal > 0
+      ? [
+          ["Minutes in goal", Math.round(match.minutes_in_goal)] as [
+            string,
+            number,
+          ],
+        ]
+      : []),
   ]
 
   return (
@@ -117,20 +134,32 @@ function PlayerMatch() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">
-            {match.team_name}{" "}
+            <Link
+              to="/team/$teamId"
+              params={{ teamId: match.team_id }}
+              className="hover:underline"
+            >
+              {match.team_name}
+            </Link>{" "}
             <span className="font-mono">
               {hasScore
                 ? `${match.team_score} – ${match.opponent_score}`
                 : "vs"}
             </span>{" "}
-            {match.opponent_name}
+            <Link
+              to="/team/$teamId"
+              params={{ teamId: match.opponent_id }}
+              className="hover:underline"
+            >
+              {match.opponent_name}
+            </Link>
           </h2>
           <p className="text-muted-foreground">
             {match.competition_name} — {match.season_name} · {match.match_date}{" "}
             · {match.is_home ? "Home" : "Away"}
           </p>
         </div>
-        {fullMatch}
+        {links}
       </div>
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
@@ -165,7 +194,6 @@ function PlayerMatch() {
           { id: "match", label: "This match", key_stats: match.key_stats },
         ]}
         modes={["total", "per_90"]}
-        overview={[]}
       />
 
       <section className="flex flex-col gap-3">

@@ -5,12 +5,18 @@ import pytest
 from sqlmodel import Session, select
 
 from app.api.services.event_counts import (
+    GOALKEEPING,
+    KEEPER_STATS,
     KEY_STATS,
     OTHER,
     RATED,
     by_type,
+    goalkeeping,
     in_sections,
     key_stats,
+    section_last,
+    with_values,
+    without_keeping,
 )
 from app.core.key_stats import totals
 from app.core.models.stat_group import StatGroupMember
@@ -43,11 +49,17 @@ ROWS = [
     ("Bad Behaviour", "", "", 2),
     ("Bad Behaviour", "bad_behaviour_card", "Yellow Card", 1),
     ("Bad Behaviour", "bad_behaviour_card", "Red Card", 1),
-    ("Goal Keeper", "", "", 5),
+    ("Goal Keeper", "", "", 13),
     ("Goal Keeper", "goalkeeper_type", "Shot Saved", 1),
     ("Goal Keeper", "goalkeeper_type", "Shot Saved to Post", 1),
     ("Goal Keeper", "goalkeeper_type", "Penalty Saved", 1),
     ("Goal Keeper", "goalkeeper_type", "Shot Faced", 2),
+    ("Goal Keeper", "goalkeeper_type", "Goal Conceded", 1),
+    ("Goal Keeper", "goalkeeper_type", "Penalty Conceded", 1),
+    ("Goal Keeper", "goalkeeper_type", "Collected", 2),
+    ("Goal Keeper", "goalkeeper_type", "Punch", 1),
+    ("Goal Keeper", "goalkeeper_type", "Keeper Sweeper", 1),
+    ("Goal Keeper", "goalkeeper_type", "Smother", 1),
     ("Own Goal Against", "", "", 1),
     ("Own Goal For", "", "", 1),
 ]
@@ -81,8 +93,15 @@ def test_key_stats() -> None:
         # Bench cards (Bad Behaviour) count; a second yellow is a red.
         "Yellow cards": (2, None),
         "Red cards": (2, None),
-        # Shots faced aren't saves.
-        "Saves": (3, None),
+        # Saves and goals past the keeper; Shot Faced (off target, or blocked)
+        # is neither.
+        "Shots on target faced": (5, None),
+        "Saves": (3, 60.0),
+        "Penalties saved": (1, None),
+        "Claims": (2, None),
+        "Punches": (1, None),
+        "Sweeper actions": (1, None),
+        "Smothers": (1, None),
         "Own goals": (1, None),
     }
 
@@ -124,10 +143,15 @@ def test_by_type_groups_qualifiers_under_their_type() -> None:
 
 
 def test_in_sections_orders_by_section_then_position() -> None:
-    layout = {"Tackles": ("Defense", 2, 0), "Goals": ("Overview", 0, 1)}
+    layout = {
+        "Tackles": [("Defense", 2, 0)],
+        "Goals": [("Overview", 0, 1), ("Attacking", 1, 0)],
+    }
     stats = [("Goals", 3, None), ("Mystery", 1, None), ("Tackles", 2, 50.0)]
     assert in_sections(stats, layout) == [
         ("Goals", "Overview", 3, None),
+        # In two sections: once in each.
+        ("Goals", "Attacking", 3, None),
         ("Tackles", "Defense", 2, 50.0),
         # Not in the stat_group tables: shown last, not hidden.
         ("Mystery", OTHER, 1, None),
@@ -138,15 +162,64 @@ def test_every_key_stat_is_placed_in_a_section(db: Session) -> None:
     """The migration's seed covers the catalog; a stat added later without a
     row would land in "Other"."""
     placed = set(db.exec(select(StatGroupMember.stat_name)).all())
-    assert placed == {s.name for s in KEY_STATS}
+    # Plus the values from the stats rows placed like key stats.
+    assert placed == {s.name for s in KEY_STATS} | {
+        "xG",
+        "xGA",
+        "Clean sheets",
+        "Goals conceded",
+        "xG faced",
+        "Goals prevented",
+    }
+
+
+def test_goalkeeping_values_and_goals_prevented() -> None:
+    # 5 on-target shots faced, 3 saved: 2 scored past the keeper.
+    stored = {"Shots on target faced": 5, "Saves": 3}
+    assert goalkeeping(
+        stored,
+        clean_sheets=1,
+        goals_conceded=3,
+        xg_faced=2.5,
+    ) == {
+        "Clean sheets": 1,
+        # Conceded counts an own goal; goals prevented doesn't, as it has no xG.
+        "Goals conceded": 3,
+        "xG faced": 2.5,
+        "Goals prevented": 0.5,
+    }
+
+
+def test_keeper_stats_are_the_goalkeeping_values_and_keeper_events() -> None:
+    assert {"Clean sheets", "Goals prevented", "Saves", "Claims"} <= KEEPER_STATS
+    assert not {"Goals", "Passes", "Tackles"} & KEEPER_STATS
+
+
+def test_an_outfield_player_loses_keeper_stats_in_any_section() -> None:
+    placed = [
+        ("Saves", GOALKEEPING, 3, None),
+        ("Goals", "Overview", 2, None),
+        # Moved by hand out of Goalkeeping: still a keeper stat.
+        ("Clean sheets", OTHER, 0, None),
+    ]
+    assert without_keeping(placed) == [("Goals", "Overview", 2, None)]
+
+
+def test_a_section_moved_last_stays_before_other() -> None:
+    placed = [
+        ("Saves", GOALKEEPING, 3, None),
+        ("Goals", "Overview", 2, None),
+        ("Mystery", OTHER, 1, None),
+    ]
+    assert section_last(placed, GOALKEEPING) == [placed[1], placed[0], placed[2]]
 
 
 def test_sections_sharing_a_position_stay_apart() -> None:
     layout = {
-        "A1": ("Beta", 1, 0),
-        "B1": ("Alpha", 1, 0),
-        "A2": ("Beta", 1, 1),
-        "B2": ("Alpha", 1, 1),
+        "A1": [("Beta", 1, 0)],
+        "B1": [("Alpha", 1, 0)],
+        "A2": [("Beta", 1, 1)],
+        "B2": [("Alpha", 1, 1)],
     }
     stats = [(n, 0, None) for n in ("A1", "B1", "A2", "B2")]
     assert [g for _, g, _, _ in in_sections(stats, layout)] == [
@@ -167,3 +240,9 @@ def test_stored_totals_missing_a_stat_read_as_zero() -> None:
     assert stats["Passes"] == (4, None)
     # No completed passes stored: 0 of 4.
     assert stats["Passes completed"] == (0, 0.0)
+
+
+def test_with_values_adds_xg_first_without_a_percentage() -> None:
+    # Unrounded: the API rounds the total, rates use the exact value.
+    stats = with_values([("Goals", 2, None)], {"xG": 1.234})
+    assert stats == [("xG", 1.234, None), ("Goals", 2, None)]
