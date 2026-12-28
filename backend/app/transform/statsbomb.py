@@ -86,6 +86,12 @@ METRIC_FIELDS = (
     "foul_won_advantage",
     "foul_won_defensive",
     "foul_won_penalty",
+    "pass_aerial_won",
+    "clearance_aerial_won",
+    "shot_aerial_won",
+    "miscontrol_aerial_won",
+    "ball_recovery_recovery_failure",
+    "ball_recovery_offensive",
 )
 
 # Entities whose id statsbombpy keeps as `<key>_id` when it flattens an event.
@@ -455,6 +461,9 @@ class StatsBombAdapter:
                 "location_y": location[1] if location else None,
                 "end_location_x": end_location[0] if end_location else None,
                 "end_location_y": end_location[1] if end_location else None,
+                "end_location_z": (
+                    end_location[2] if end_location and len(end_location) >= 3 else None
+                ),
                 "duration": row.duration,
                 "under_pressure": row.under_pressure,
                 "off_camera": row.off_camera,

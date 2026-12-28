@@ -488,3 +488,82 @@ def test_a_teams_goalkeeping_section_comes_last(
     assert keeping["xG faced"] == career["xg_against"]
     assert keeping["Goals conceded"] == career["goals_against"]
     assert keeping["Clean sheets"] == career["clean_sheets"]
+
+
+def test_foundations_stats_on_team_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    team = (89950, "Foundations FC")
+    incomplete = {"outcome": {"id": 9, "name": "Incomplete"}}
+    with procrastinate_app.open():
+        match_id = store_and_transform(
+            db,
+            89050,
+            matches=match_payload(
+                89050, competition_id=89050, season_id=89050, home=team, away=AWAY
+            ),
+            events=events_payload(
+                event_payload(
+                    1,
+                    type_name="Pass",
+                    team=team,
+                    **{"pass": {"cross": True}},
+                ),
+                event_payload(
+                    2,
+                    type_name="Pass",
+                    team=team,
+                    **{"pass": {"cross": True, **incomplete}},
+                ),
+                event_payload(
+                    3,
+                    type_name="Pass",
+                    team=team,
+                    **{"pass": {"aerial_won": True}},
+                ),
+                event_payload(
+                    4,
+                    type_name="Duel",
+                    team=team,
+                    duel={"type": {"id": 10, "name": "Aerial Lost"}},
+                ),
+                event_payload(5, type_name="Ball Recovery", team=team),
+                event_payload(
+                    6,
+                    type_name="Ball Recovery",
+                    team=team,
+                    ball_recovery={"recovery_failure": True},
+                ),
+            ),
+            lineups=lineups_payload((team, [lineup_player(*PLAYER)])),
+        )
+        run_stats_jobs(db)
+
+    team_id = _team_id(db, team)
+    match = _get(client, headers, f"/{team_id}/matches/{match_id}")
+    stats_body = _get(client, headers, f"/{team_id}/stats")
+    for key_list in (
+        match["key_stats"],
+        stats_body["seasons"][0]["key_stats"],
+        stats_body["career"]["key_stats"],
+    ):
+        by_name = {s["name"]: s for s in key_list}
+        assert by_name["Crosses completed"]["group"] == "Attacking"
+        assert by_name["Crosses completed"]["rated"] is True
+        assert by_name["Crosses completed"]["decimal"] is False
+        assert (
+            by_name["Crosses completed"].get(
+                "count", by_name["Crosses completed"].get("total")
+            )
+            == 1
+        )
+        assert by_name["Crosses completed"]["pct"] == 50.0
+        assert by_name["Aerial duels"]["group"] == "Defense"
+        assert by_name["Aerial duels won"]["group"] == "Defense"
+        assert by_name["Aerial duels won"]["pct"] == 50.0
+        assert (
+            by_name["Ball recoveries"].get(
+                "count", by_name["Ball recoveries"].get("total")
+            )
+            == 1
+        )

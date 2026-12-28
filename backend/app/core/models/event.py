@@ -92,6 +92,7 @@ class Event(EventBase, table=True):
 
     # Headline metric: expected goals. 2,536 shots, 100% coverage, mean ~0.115.
     shot_statsbomb_xg: float | None = None
+    end_location_z: float | None = None
     pass_length: float | None = None
     pass_angle: float | None = None
 
@@ -147,6 +148,12 @@ class Event(EventBase, table=True):
     foul_won_advantage: bool | None = None
     foul_won_defensive: bool | None = None
     foul_won_penalty: bool | None = None
+    pass_aerial_won: bool | None = None
+    clearance_aerial_won: bool | None = None
+    shot_aerial_won: bool | None = None
+    miscontrol_aerial_won: bool | None = None
+    ball_recovery_recovery_failure: bool | None = None
+    ball_recovery_offensive: bool | None = None
 
 
 class EventPublic(EventBase):

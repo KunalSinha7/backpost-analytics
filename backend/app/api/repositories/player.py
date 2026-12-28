@@ -16,12 +16,15 @@ from app.core.models.player import Player
 from app.core.models.player_stats import (
     PlayerCareerEventCount,
     PlayerCareerKeyStatValue,
+    PlayerCareerMetric,
     PlayerCareerStats,
     PlayerCompetitionSeasonEventCount,
     PlayerCompetitionSeasonKeyStatValue,
+    PlayerCompetitionSeasonMetric,
     PlayerCompetitionSeasonStats,
     PlayerMatchEventCount,
     PlayerMatchKeyStatValue,
+    PlayerMatchMetric,
     PlayerMatchStats,
     PlayerMatchSummary,
     PlayerStint,
@@ -162,6 +165,36 @@ class PlayerRepository:
             select(PlayerMatchKeyStatValue).where(
                 col(PlayerMatchKeyStatValue.player_id) == player_id,
                 col(PlayerMatchKeyStatValue.match_id) == match_id,
+            )
+        ).all()
+        return {row.name: row.total for row in rows}
+
+    def season_metrics(self, player_id: uuid.UUID) -> dict[uuid.UUID, dict[str, float]]:
+        """Stored metric totals by competition season."""
+        stored: dict[uuid.UUID, dict[str, float]] = {}
+        for row in self.session.exec(
+            select(PlayerCompetitionSeasonMetric).where(
+                col(PlayerCompetitionSeasonMetric.player_id) == player_id
+            )
+        ).all():
+            stored.setdefault(row.competition_season_id, {})[row.name] = row.total
+        return stored
+
+    def career_metrics(self, player_id: uuid.UUID) -> dict[str, float]:
+        rows = self.session.exec(
+            select(PlayerCareerMetric).where(
+                col(PlayerCareerMetric.player_id) == player_id
+            )
+        ).all()
+        return {row.name: row.total for row in rows}
+
+    def match_metrics(
+        self, player_id: uuid.UUID, match_id: uuid.UUID
+    ) -> dict[str, float]:
+        rows = self.session.exec(
+            select(PlayerMatchMetric).where(
+                col(PlayerMatchMetric.player_id) == player_id,
+                col(PlayerMatchMetric.match_id) == match_id,
             )
         ).all()
         return {row.name: row.total for row in rows}

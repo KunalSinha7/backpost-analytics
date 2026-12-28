@@ -5,6 +5,7 @@ import pytest
 from sqlmodel import Session, select
 
 from app.api.services.event_counts import (
+    DECIMAL,
     GOALKEEPING,
     KEEPER_STATS,
     KEY_STATS,
@@ -14,11 +15,13 @@ from app.api.services.event_counts import (
     goalkeeping,
     in_sections,
     key_stats,
+    metric_stats,
     section_last,
     with_values,
     without_keeping,
 )
 from app.core.key_stats import totals
+from app.core.metrics import METRICS
 from app.core.models.stat_group import StatGroupMember
 
 ROWS = [
@@ -28,11 +31,19 @@ ROWS = [
     ("Pass", "pass_goal_assist", "true", 1),
     ("Pass", "pass_shot_assist", "true", 2),
     ("Pass", "pass_cross", "true", 3),
+    ("Pass", "pass_aerial_won", "true", 1),
     ("Shot", "", "", 5),
     ("Shot", "shot_outcome", "Goal", 2),
     ("Shot", "shot_outcome", "Saved", 1),
     ("Shot", "shot_outcome", "Saved to Post", 1),
     ("Shot", "shot_outcome", "Saved Off Target", 1),
+    ("Shot", "shot_aerial_won", "true", 1),
+    ("Clearance", "", "", 2),
+    ("Clearance", "clearance_aerial_won", "true", 1),
+    ("Miscontrol", "", "", 1),
+    ("Miscontrol", "miscontrol_aerial_won", "true", 1),
+    ("Ball Recovery", "", "", 5),
+    ("Ball Recovery", "ball_recovery_recovery_failure", "true", 2),
     ("Dribble", "", "", 4),
     ("Dribble", "dribble_outcome", "Complete", 3),
     ("Duel", "", "", 6),
@@ -82,11 +93,15 @@ def test_key_stats() -> None:
         "Dribbles completed": (3, 75.0),
         "Tackles": (4, None),
         "Tackles won": (2, 50.0),
+        # 2 Aerial Lost + 4 aerial wins across Pass/Shot/Clearance/Miscontrol.
+        "Aerial duels": (6, None),
+        "Aerial duels won": (4, 66.7),
         "Interceptions": (2, None),
         "Interceptions won": (1, 50.0),
         "Pressures": (0, None),
-        "Ball recoveries": (0, None),
-        "Clearances": (0, None),
+        # 5 Ball Recovery events less 2 recovery failures.
+        "Ball recoveries": (3, None),
+        "Clearances": (2, None),
         "Blocks": (0, None),
         "Fouls committed": (3, None),
         "Fouls won": (0, None),
@@ -162,15 +177,19 @@ def test_every_key_stat_is_placed_in_a_section(db: Session) -> None:
     """The migration's seed covers the catalog; a stat added later without a
     row would land in "Other"."""
     placed = set(db.exec(select(StatGroupMember.stat_name)).all())
-    # Plus the values from the stats rows placed like key stats.
-    assert placed == {s.name for s in KEY_STATS} | {
-        "xG",
-        "xGA",
-        "Clean sheets",
-        "Goals conceded",
-        "xG faced",
-        "Goals prevented",
-    }
+    # Plus the registered metrics and values from the stats rows placed like key stats.
+    assert placed == (
+        {s.name for s in KEY_STATS}
+        | {m.name for m in METRICS}
+        | {
+            "xG",
+            "xGA",
+            "Clean sheets",
+            "Goals conceded",
+            "xG faced",
+            "Goals prevented",
+        }
+    )
 
 
 def test_goalkeeping_values_and_goals_prevented() -> None:
@@ -246,3 +265,15 @@ def test_with_values_adds_xg_first_without_a_percentage() -> None:
     # Unrounded: the API rounds the total, rates use the exact value.
     stats = with_values([("Goals", 2, None)], {"xG": 1.234})
     assert stats == [("xG", 1.234, None), ("Goals", 2, None)]
+
+
+def test_metric_stats_and_flags() -> None:
+    assert metric_stats({"Crosses completed": 2.0}, {"Crosses": 5}) == [
+        ("Crosses completed", 2.0, 40.0)
+    ]
+    assert metric_stats({"Crosses completed": 0.0}, {"Crosses": 0}) == [
+        ("Crosses completed", 0.0, None)
+    ]
+    assert metric_stats({}, {}) == [("Crosses completed", 0.0, None)]
+    assert "Crosses completed" in RATED
+    assert "Crosses completed" not in DECIMAL

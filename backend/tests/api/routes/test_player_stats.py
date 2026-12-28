@@ -806,3 +806,88 @@ def test_a_keeper_gets_a_goalkeeping_section_first(
     outfield_match = _get(client, headers, f"/{outfield_id}/matches/{match_id}")
     for stats in (outfield_career, outfield_match):
         assert "Goalkeeping" not in {s["group"] for s in stats["key_stats"]}
+
+
+def test_foundations_stats_on_player_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    player = (92070, "Aerial Crosser")
+    incomplete = {"outcome": {"id": 9, "name": "Incomplete"}}
+    with procrastinate_app.open():
+        match_id = store_and_transform(
+            db,
+            92070,
+            matches=match_payload(
+                92070, competition_id=92070, season_id=92070, home=HOME, away=AWAY
+            ),
+            events=events_payload(
+                event_payload(
+                    1,
+                    type_name="Pass",
+                    team=HOME,
+                    player=player,
+                    **{"pass": {"cross": True}},
+                ),
+                event_payload(
+                    2,
+                    type_name="Pass",
+                    team=HOME,
+                    player=player,
+                    **{"pass": {"cross": True, **incomplete}},
+                ),
+                event_payload(
+                    3,
+                    type_name="Pass",
+                    team=HOME,
+                    player=player,
+                    **{"pass": {"aerial_won": True}},
+                ),
+                event_payload(
+                    4,
+                    type_name="Duel",
+                    team=HOME,
+                    player=player,
+                    duel={"type": {"id": 10, "name": "Aerial Lost"}},
+                ),
+                event_payload(5, type_name="Ball Recovery", team=HOME, player=player),
+                event_payload(
+                    6,
+                    type_name="Ball Recovery",
+                    team=HOME,
+                    player=player,
+                    ball_recovery={"recovery_failure": True},
+                ),
+                event_payload(7, type_name="Half End", team=HOME, minute=90),
+            ),
+            lineups=lineups_payload((HOME, [lineup_player(*player)])),
+        )
+        run_stats_jobs(db)
+
+    player_id = db.exec(select(Player.id).where(Player.statsbomb_id == 92070)).one()
+    match = _get(client, headers, f"/{player_id}/matches/{match_id}")
+    stats_body = _get(client, headers, f"/{player_id}/stats")
+    for key_list in (
+        match["key_stats"],
+        stats_body["seasons"][0]["key_stats"],
+        stats_body["career"]["key_stats"],
+    ):
+        by_name = {s["name"]: s for s in key_list}
+        assert by_name["Crosses completed"]["group"] == "Attacking"
+        assert by_name["Crosses completed"]["rated"] is True
+        assert by_name["Crosses completed"]["decimal"] is False
+        assert (
+            by_name["Crosses completed"].get(
+                "count", by_name["Crosses completed"].get("total")
+            )
+            == 1
+        )
+        assert by_name["Crosses completed"]["pct"] == 50.0
+        assert by_name["Aerial duels"]["group"] == "Defense"
+        assert by_name["Aerial duels won"]["group"] == "Defense"
+        assert by_name["Aerial duels won"]["pct"] == 50.0
+        assert (
+            by_name["Ball recoveries"].get(
+                "count", by_name["Ball recoveries"].get("total")
+            )
+            == 1
+        )
