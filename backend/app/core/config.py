@@ -112,9 +112,9 @@ class Settings(BaseSettings):
                 first_host.get("password") if first_host else self.POSTGRES_PASSWORD
             )
             host = (
-                first_host.get("host")
-                if first_host
-                else self.POSTGRES_SERVER or "localhost"
+                (first_host.get("host") if first_host else None)
+                or self.POSTGRES_SERVER
+                or "localhost"
             )
             port = first_host.get("port") if first_host else self.POSTGRES_PORT or 5432
             self.DATABASE_URL = PostgresDsn.build(
