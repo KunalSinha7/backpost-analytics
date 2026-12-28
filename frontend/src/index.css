@@ -1,13 +1,20 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@fontsource/archivo/400.css";
+@import "@fontsource/archivo/500.css";
+@import "@fontsource/archivo/600.css";
+@import "@fontsource/archivo/700.css";
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans:
+    "Archivo", "Helvetica Neue", -apple-system, BlinkMacSystemFont,
+    "SF Pro Text", sans-serif;
+  --radius-sm: var(--radius);
+  --radius-md: calc(var(--radius) + 2px);
+  --radius-lg: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 8px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -26,6 +33,14 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-pitch-bg: var(--pitch-bg);
+  --color-pitch-band: var(--pitch-band);
+  --color-pitch-frame: var(--pitch-frame);
+  --color-pitch-line: var(--pitch-line);
+  --color-team-home: var(--team-home);
+  --color-team-away: var(--team-away);
+  --color-team-alt-1: var(--team-alt-1);
+  --color-team-alt-2: var(--team-alt-2);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -42,72 +57,88 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --radius: 0.25rem;
+  --background: oklch(0.9528 0.0127 86.83);
+  --foreground: oklch(0.2199 0.0131 222.75);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.2199 0.0131 222.75);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.5982 0.10687 182.4689);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.2199 0.0131 222.75);
+  --primary: oklch(0.432 0.0817 161.66);
+  --primary-foreground: oklch(0.9796 0.0057 84.57);
+  --secondary: oklch(0.9289 0.0157 86.43);
+  --secondary-foreground: oklch(0.2199 0.0131 222.75);
+  --muted: oklch(0.9289 0.0157 86.43);
+  --muted-foreground: oklch(0.4854 0.006 145.48);
+  --accent: oklch(0.9289 0.0157 86.43);
+  --accent-foreground: oklch(0.2199 0.0131 222.75);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --border: oklch(0.8773 0.0188 86.15);
+  --input: oklch(0.8004 0.0196 83.06);
+  --ring: oklch(0.432 0.0817 161.66);
+  --pitch-bg: oklch(0.3755 0.0593 162.97);
+  --pitch-band: oklch(0.3518 0.0557 162.08);
+  --pitch-frame: oklch(0.3038 0.0461 163.02);
+  --pitch-line: rgba(247, 244, 236, 0.56);
+  --team-home: oklch(0.6124 0.1834 30.81);
+  --team-away: oklch(0.8041 0.1461 84.16);
+  --team-alt-1: oklch(0.7915 0.1258 233.72);
+  --team-alt-2: oklch(0.7971 0.133 307.58);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.5982 0.10687 182.4689);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar: oklch(0.9528 0.0127 86.83);
+  --sidebar-foreground: oklch(0.2199 0.0131 222.75);
+  --sidebar-primary: oklch(0.432 0.0817 161.66);
+  --sidebar-primary-foreground: oklch(0.9796 0.0057 84.57);
+  --sidebar-accent: oklch(0.9289 0.0157 86.43);
+  --sidebar-accent-foreground: oklch(0.2199 0.0131 222.75);
+  --sidebar-border: oklch(0.8773 0.0188 86.15);
+  --sidebar-ring: oklch(0.432 0.0817 161.66);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.65 0.10687 182.4689);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --background: oklch(0.2064 0.0037 164.67);
+  --foreground: oklch(0.9372 0.0112 89.73);
+  --card: oklch(0.2396 0.0058 156.76);
+  --card-foreground: oklch(0.9372 0.0112 89.73);
+  --popover: oklch(0.2396 0.0058 156.76);
+  --popover-foreground: oklch(0.9372 0.0112 89.73);
+  --primary: oklch(0.6991 0.1071 163.08);
+  --primary-foreground: oklch(0.1828 0.0123 166.94);
+  --secondary: oklch(0.2268 0.0059 156.73);
+  --secondary-foreground: oklch(0.9372 0.0112 89.73);
+  --muted: oklch(0.2268 0.0059 156.73);
+  --muted-foreground: oklch(0.6565 0.0135 91.58);
+  --accent: oklch(0.2676 0.008 153.36);
+  --accent-foreground: oklch(0.9372 0.0112 89.73);
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
+  --border: oklch(0.2971 0.0068 145.4);
+  --input: oklch(0.3586 0.0087 145.39);
+  --ring: oklch(0.6991 0.1071 163.08);
+  --pitch-bg: oklch(0.3217 0.0485 162.89);
+  --pitch-band: oklch(0.3004 0.0454 162.38);
+  --pitch-frame: oklch(0.3108 0.0152 161.09);
+  --pitch-line: rgba(237, 234, 226, 0.48);
+  --team-home: oklch(0.661 0.1707 31.06);
+  --team-away: oklch(0.8301 0.1399 85.72);
+  --team-alt-1: oklch(0.7915 0.1258 233.72);
+  --team-alt-2: oklch(0.7971 0.133 307.58);
   --chart-1: oklch(0.488 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.65 0.10687 182.4689);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --sidebar: oklch(0.2064 0.0037 164.67);
+  --sidebar-foreground: oklch(0.9372 0.0112 89.73);
+  --sidebar-primary: oklch(0.6991 0.1071 163.08);
+  --sidebar-primary-foreground: oklch(0.1828 0.0123 166.94);
+  --sidebar-accent: oklch(0.2676 0.008 153.36);
+  --sidebar-accent-foreground: oklch(0.9372 0.0112 89.73);
+  --sidebar-border: oklch(0.2971 0.0068 145.4);
+  --sidebar-ring: oklch(0.6991 0.1071 163.08);
 }
 
 @layer base {
@@ -115,7 +146,13 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply font-sans bg-background text-foreground antialiased;
+  }
+  h1 {
+    @apply tracking-[-0.03em];
+  }
+  h2 {
+    @apply tracking-[-0.015em];
   }
   button,
   [role="button"] {

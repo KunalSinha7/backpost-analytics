@@ -40,6 +40,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { cn } from "@/lib/utils"
 
 interface ServerPaginationProps {
   totalCount: number
@@ -95,6 +96,7 @@ interface DataTableProps<TData extends RowData> {
   enableSorting?: boolean
   serverPagination?: ServerPaginationProps
   onRowClick?: (row: TData) => void
+  getRowClassName?: (row: TData) => string
 }
 
 export function DataTable<TData extends RowData>({
@@ -105,6 +107,7 @@ export function DataTable<TData extends RowData>({
   enableSorting = true,
   serverPagination,
   onRowClick,
+  getRowClassName,
 }: DataTableProps<TData>) {
   const [sorting, setSorting] = useState<SortingState>([])
   const serverSorting = serverPagination?.sorting
@@ -221,7 +224,7 @@ export function DataTable<TData extends RowData>({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="w-full min-w-0 flex flex-col gap-3">
       <Table>
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
@@ -267,7 +270,10 @@ export function DataTable<TData extends RowData>({
                 onClick={
                   onRowClick ? () => onRowClick(row.original) : undefined
                 }
-                className={onRowClick ? "cursor-pointer" : undefined}
+                className={cn(
+                  onRowClick && "cursor-pointer",
+                  getRowClassName?.(row.original),
+                )}
               >
                 {row.getAllCells().map((cell) => (
                   <TableCell key={cell.id}>
@@ -290,9 +296,9 @@ export function DataTable<TData extends RowData>({
       </Table>
 
       {showPagination && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 border-t bg-muted/20">
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <div className="text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3 text-xs text-muted-foreground tabular-nums bg-transparent">
+          <div className="flex flex-wrap items-center gap-4">
+            <div>
               Showing {startEntry} to {endEntry} of{" "}
               <span className="font-medium text-foreground">
                 {totalEntries}
@@ -300,12 +306,12 @@ export function DataTable<TData extends RowData>({
               entries
             </div>
             <div className="flex items-center gap-x-2">
-              <p className="text-sm text-muted-foreground">Rows per page</p>
+              <p>Rows per page</p>
               <Select
                 value={`${currentPageSize}`}
                 onValueChange={handlePageSizeChange}
               >
-                <SelectTrigger className="h-8 w-[70px]">
+                <SelectTrigger size="sm" className="w-[70px] text-xs">
                   <SelectValue placeholder={currentPageSize} />
                 </SelectTrigger>
                 <SelectContent side="top">
@@ -319,8 +325,8 @@ export function DataTable<TData extends RowData>({
             </div>
           </div>
 
-          <div className="flex items-center gap-x-6">
-            <div className="flex items-center gap-x-1 text-sm text-muted-foreground">
+          <div className="flex items-center gap-x-4">
+            <div className="flex items-center gap-x-1">
               <span>Page</span>
               <span className="font-medium text-foreground">{currentPage}</span>
               <span>of</span>
@@ -330,8 +336,7 @@ export function DataTable<TData extends RowData>({
             <div className="flex items-center gap-x-1">
               <Button
                 variant="outline"
-                size="sm"
-                className="h-8 w-8 p-0"
+                size="icon-sm"
                 onClick={goToFirstPage}
                 disabled={!canPreviousPage}
               >
@@ -340,8 +345,7 @@ export function DataTable<TData extends RowData>({
               </Button>
               <Button
                 variant="outline"
-                size="sm"
-                className="h-8 w-8 p-0"
+                size="icon-sm"
                 onClick={goToPreviousPage}
                 disabled={!canPreviousPage}
               >
@@ -350,8 +354,7 @@ export function DataTable<TData extends RowData>({
               </Button>
               <Button
                 variant="outline"
-                size="sm"
-                className="h-8 w-8 p-0"
+                size="icon-sm"
                 onClick={goToNextPage}
                 disabled={!canNextPage}
               >
@@ -360,8 +363,7 @@ export function DataTable<TData extends RowData>({
               </Button>
               <Button
                 variant="outline"
-                size="sm"
-                className="h-8 w-8 p-0"
+                size="icon-sm"
                 onClick={goToLastPage}
                 disabled={!canNextPage}
               >
