@@ -1,8 +1,8 @@
 # The Backpost — Almanac Redesign Specification
 
-**Date:** 2026-12-27  
-**Status:** Draft (pending user approval)  
-**Scope:** Frontend design system, navigation shell, and every authenticated/unauthenticated route (`frontend/`)
+- **Date:** 2026-12-27
+- **Status:** Draft (pending user approval)
+- **Scope:** Frontend design system, navigation shell, and every authenticated/unauthenticated route (`frontend/`)
 
 ---
 
