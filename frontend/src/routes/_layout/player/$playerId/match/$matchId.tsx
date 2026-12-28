@@ -12,7 +12,12 @@ import {
   DataTable,
   type DataTableFeatures,
 } from "@/components/Common/DataTable"
+import {
+  MetricStrip,
+  type MetricStripItem,
+} from "@/components/Common/MetricStrip"
 import NotFound from "@/components/Common/NotFound"
+import { SectionBlock } from "@/components/Common/SectionBlock"
 import { eventColumns, visualizeEvent } from "@/components/Events/EventTable"
 import { EventTypesTable, StatSections } from "@/components/Stats/StatTables"
 import { playerMatchQueryOptions, usePlayerMatch } from "@/hooks/usePlayer"
@@ -111,26 +116,29 @@ function PlayerMatch() {
     )
 
   const hasScore = match.team_score != null && match.opponent_score != null
-  const details: [string, string | number][] = [
-    [
-      "Started",
-      match.started ? "Yes" : match.appeared ? "No (substitute)" : "Unused",
-    ],
-    ["Jersey", match.jersey_number],
-    ["Minutes", Math.round(match.minutes_played)],
-    // Kept goal: the Goalkeeping section's minutes.
+  const details: MetricStripItem[] = [
+    {
+      label: "Started",
+      value: match.started
+        ? "Yes"
+        : match.appeared
+          ? "No (substitute)"
+          : "Unused",
+    },
+    { label: "Jersey", value: match.jersey_number },
+    { label: "Minutes", value: Math.round(match.minutes_played) },
     ...(match.minutes_in_goal > 0
       ? [
-          ["Minutes in goal", Math.round(match.minutes_in_goal)] as [
-            string,
-            number,
-          ],
+          {
+            label: "Minutes in goal",
+            value: Math.round(match.minutes_in_goal),
+          },
         ]
       : []),
   ]
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-7 min-w-0">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">
@@ -141,7 +149,7 @@ function PlayerMatch() {
             >
               {match.team_name}
             </Link>{" "}
-            <span className="font-mono">
+            <span className="tabular-nums text-primary font-bold">
               {hasScore
                 ? `${match.team_score} – ${match.opponent_score}`
                 : "vs"}
@@ -154,7 +162,7 @@ function PlayerMatch() {
               {match.opponent_name}
             </Link>
           </h2>
-          <p className="text-muted-foreground">
+          <p className="text-sm text-muted-foreground mt-0.5">
             {match.competition_name} — {match.season_name} · {match.match_date}{" "}
             · {match.is_home ? "Home" : "Away"}
           </p>
@@ -162,19 +170,9 @@ function PlayerMatch() {
         {links}
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-        {details.map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              {label}
-            </dt>
-            <dd className="text-sm">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <MetricStrip items={details} className="pb-5 border-b border-border" />
 
-      <section className="flex flex-col gap-3">
-        <h3 className="text-lg font-semibold">Stints</h3>
+      <SectionBlock headingLevel="h3" title="Stints">
         {match.stints.length ? (
           <DataTable
             columns={stintColumns}
@@ -187,7 +185,7 @@ function PlayerMatch() {
             Didn't come on in this match.
           </p>
         )}
-      </section>
+      </SectionBlock>
 
       <StatSections
         rows={[
@@ -196,17 +194,15 @@ function PlayerMatch() {
         modes={["total", "per_90"]}
       />
 
-      <section className="flex flex-col gap-3">
-        <h3 className="text-lg font-semibold">Events by type</h3>
+      <SectionBlock headingLevel="h3" title="Events by type">
         <EventTypesTable
           stats={match.stats}
           countHeader="Count"
           rates={["per_90"]}
         />
-      </section>
+      </SectionBlock>
 
-      <section className="flex flex-col gap-3">
-        <h3 className="text-lg font-semibold">Events</h3>
+      <SectionBlock headingLevel="h3" title="Events">
         {match.events.length ? (
           <DataTable
             columns={eventColumns}
@@ -216,7 +212,7 @@ function PlayerMatch() {
         ) : (
           <p className="text-sm text-muted-foreground">No events recorded.</p>
         )}
-      </section>
+      </SectionBlock>
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { useSuspenseQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import type { TeamStatsTotals } from "@/client"
 import { SoccerService } from "@/client"
+import { SectionBlock } from "@/components/Common/SectionBlock"
 import {
   EventTypesTable,
   type ExtraColumn,
@@ -51,14 +52,22 @@ const overview: ExtraColumn<Row>[] = [
 
 const RATES = ["per_match"] as const
 
-// One part of the page, which shows each under its own tab: the season
-// tables, or the events by type of one season.
+const hasNoEventData = (season: TeamStatsTotals) =>
+  season.matches_played > 0 &&
+  season.key_stats.every((stat) => (stat.total ?? 0) === 0)
+
 export function TeamSeasonStats({
   teamId,
   part,
+  mode,
+  onModeChange,
+  hideModeTabs,
 }: {
   teamId: string
   part: "stats" | "events"
+  mode?: Mode
+  onModeChange?: (mode: Mode) => void
+  hideModeTabs?: boolean
 }) {
   const { data } = useSuspenseQuery({
     queryKey: ["team", teamId, "stats"],
@@ -74,11 +83,14 @@ export function TeamSeasonStats({
       </p>
     )
 
+  const anyNoEventSeason = data.seasons.some(hasNoEventData)
+
   const rows: Row[] = [
     ...data.seasons.map((s) => ({
       ...s,
       id: s.competition_season_id,
       label: `${s.competition_name} — ${s.season_name}`,
+      note: hasNoEventData(s) ? "No event data" : undefined,
     })),
     { ...data.career, id: "career", label: "All time", summary: true },
   ]
@@ -86,16 +98,28 @@ export function TeamSeasonStats({
 
   if (part === "stats")
     return (
-      <StatSections
-        rows={rows}
-        modes={["total", "per_match"]}
-        extras={{ Overview: overview }}
-      />
+      <div className="flex flex-col gap-4">
+        <StatSections
+          rows={rows}
+          modes={["total", "per_match"]}
+          extras={{ Overview: overview }}
+          mode={mode}
+          onModeChange={onModeChange}
+          hideModeTabs={hideModeTabs}
+        />
+        {anyNoEventSeason && (
+          <p className="text-xs text-muted-foreground">
+            All time sums all loaded seasons, including matches without event
+            data.
+          </p>
+        )}
+      </div>
     )
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <h3 className="font-semibold text-sm">Events by type</h3>
+    <SectionBlock
+      headingLevel="h3"
+      title="Events by type"
+      right={
         <Select value={shown.id} onValueChange={setSelected}>
           <SelectTrigger
             className="w-72 h-8 text-sm"
@@ -111,8 +135,9 @@ export function TeamSeasonStats({
             ))}
           </SelectContent>
         </Select>
-      </div>
+      }
+    >
       <EventTypesTable stats={shown.stats} countHeader="Total" rates={RATES} />
-    </div>
+    </SectionBlock>
   )
 }
