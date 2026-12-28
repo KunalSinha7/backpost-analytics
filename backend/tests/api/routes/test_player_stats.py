@@ -696,3 +696,113 @@ def test_season_breakdowns_and_key_stats(
     key = _key(career["key_stats"])
     assert key["Passes completed"] == (3, 75.0)
     assert key["Goals"] == (1, None)
+
+
+# ── Goalkeeping ─────────────────────────────────────────────────────────────
+
+
+def _keeper_event(index: int, keeper: tuple[int, str], kind: str) -> dict[str, Any]:
+    return event_payload(
+        index,
+        type_name="Goal Keeper",
+        team=HOME,
+        player=keeper,
+        minute=index,
+        goalkeeper={"type": {"id": 1, "name": kind}},
+    )
+
+
+def _away_shot(index: int, xg: float, **shot: Any) -> dict[str, Any]:
+    return event_payload(
+        index,
+        type_name="Shot",
+        team=AWAY,
+        minute=index,
+        shot={"statsbomb_xg": xg, **shot},
+    )
+
+
+def test_a_keeper_gets_a_goalkeeping_section_first(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    """A player who kept goal gets the Goalkeeping section, first, in every
+    row and in the match; an outfield teammate doesn't get it at all. Goals
+    prevented are xG faced less the goals scored past the keeper."""
+    keeper, outfield = (92060, "Keeper"), (92061, "Outfield")
+    goal = {"outcome": {"id": 97, "name": "Goal"}}
+    saved = {"outcome": {"id": 100, "name": "Saved"}}
+    # Wide: in xG faced, so in goals prevented too.
+    wide = {"outcome": {"id": 98, "name": "Off T"}}
+    with procrastinate_app.open():
+        match_id = store_and_transform(
+            db,
+            92060,
+            matches=match_payload(
+                92060,
+                competition_id=92060,
+                season_id=92060,
+                home=HOME,
+                away=AWAY,
+                home_score=0,
+                away_score=1,
+            ),
+            events=events_payload(
+                _away_shot(1, 0.3, **saved),
+                _keeper_event(2, keeper, "Shot Saved"),
+                _away_shot(3, 0.4, **saved),
+                _keeper_event(4, keeper, "Shot Saved"),
+                _away_shot(5, 0.5, **goal),
+                _keeper_event(6, keeper, "Goal Conceded"),
+                _away_shot(7, 0.1, **wide),
+                event_payload(8, type_name="Pass", team=HOME, player=outfield),
+                event_payload(9, type_name="Half End", team=HOME, minute=90),
+            ),
+            lineups=lineups_payload(
+                (
+                    HOME,
+                    [
+                        lineup_player(*keeper, positions=[stint((1, "Goalkeeper"))]),
+                        lineup_player(*outfield),
+                    ],
+                )
+            ),
+        )
+        run_stats_jobs(db)
+    keeper_id, outfield_id = (
+        db.exec(select(Player.id).where(Player.statsbomb_id == n)).one()
+        for n in (92060, 92061)
+    )
+
+    career = _get(client, headers, f"/{keeper_id}/stats")["career"]
+    assert career["minutes_in_goal"] == 90.0
+    assert career["key_stats"][0]["group"] == "Goalkeeping"
+    keeping = {s["name"]: s for s in career["key_stats"] if s["group"] == "Goalkeeping"}
+    expected = {
+        "Clean sheets": (0, None),
+        "Goals conceded": (1, None),
+        "xG faced": (1.3, None),
+        # 1.3 xG faced, 1 scored past the keeper.
+        "Goals prevented": (0.3, None),
+        "Shots on target faced": (3, None),
+        "Saves": (2, 66.7),
+    }
+    assert {
+        name: (keeping[name]["total"], keeping[name]["pct"]) for name in expected
+    } == expected
+    assert keeping["xG faced"]["decimal"] and keeping["Goals prevented"]["decimal"]
+    assert not keeping["Clean sheets"]["decimal"]
+    # Saves moved here from Defense.
+    assert "Saves" not in {
+        s["name"] for s in career["key_stats"] if s["group"] == "Defense"
+    }
+    # Rates per 90 minutes in goal, here all 90.
+    assert keeping["Saves"]["per_90"] == 2.0
+    match = _get(client, headers, f"/{keeper_id}/matches/{match_id}")
+    assert match["key_stats"][0]["group"] == "Goalkeeping"
+    assert match["minutes_in_goal"] == 90.0
+
+    outfield_career = _get(client, headers, f"/{outfield_id}/stats")["career"]
+    assert outfield_career["minutes_in_goal"] == 0
+    outfield_match = _get(client, headers, f"/{outfield_id}/matches/{match_id}")
+    for stats in (outfield_career, outfield_match):
+        assert "Goalkeeping" not in {s["group"] for s in stats["key_stats"]}

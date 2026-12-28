@@ -18,14 +18,25 @@ import {
 
 type Row = PlayerStatsTotals & StatsRow
 
-const overview: ExtraColumn<Row>[] = [
-  { header: "Apps", value: (r) => r.appearances, totalOnly: true },
-  {
-    header: "Minutes",
-    value: (r) => Math.round(r.minutes_played),
-    totalOnly: true,
-  },
-]
+// By section name (stat_group): renaming a section by hand drops its extra
+// columns. The API sends Goalkeeping only for a player who has kept goal.
+const extras: Record<string, ExtraColumn<Row>[]> = {
+  Goalkeeping: [
+    {
+      header: "Minutes in goal",
+      value: (r) => Math.round(r.minutes_in_goal),
+      totalOnly: true,
+    },
+  ],
+  Overview: [
+    { header: "Apps", value: (r) => r.appearances, totalOnly: true },
+    {
+      header: "Minutes",
+      value: (r) => Math.round(r.minutes_played),
+      totalOnly: true,
+    },
+  ],
+}
 
 const RATES = ["per_90", "per_match"] as const
 
@@ -67,7 +78,7 @@ export function PlayerSeasonStats({
       <StatSections
         rows={rows}
         modes={["total", "per_90", "per_match"]}
-        overview={overview}
+        extras={extras}
       />
     )
   return (

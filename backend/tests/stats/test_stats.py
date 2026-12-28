@@ -190,6 +190,33 @@ def _assert_sums(db: Session) -> None:
             " count(*) FILTER (WHERE appeared), round(sum(minutes_played)::numeric, 6),"
             " round(sum(xg)::numeric, 6) FROM player_match_stats GROUP BY 1, 2",
         ),
+        "season keeper rows": (
+            "SELECT player_id, competition_season_id,"
+            " round(minutes_in_goal::numeric, 6), goals_conceded, clean_sheets,"
+            " round(xg_faced::numeric, 6) FROM player_competition_season_stats",
+            "SELECT player_id, competition_season_id,"
+            " round(sum(minutes_in_goal)::numeric, 6), sum(goals_conceded),"
+            " count(*) FILTER (WHERE clean_sheet), round(sum(xg_faced)::numeric, 6)"
+            " FROM player_match_stats GROUP BY 1, 2",
+        ),
+        "career keeper rows": (
+            "SELECT player_id, round(minutes_in_goal::numeric, 6), goals_conceded,"
+            " clean_sheets, round(xg_faced::numeric, 6) FROM player_career_stats",
+            "SELECT player_id, round(sum(minutes_in_goal)::numeric, 6),"
+            " sum(goals_conceded), sum(clean_sheets), round(sum(xg_faced)::numeric, 6)"
+            " FROM player_competition_season_stats GROUP BY 1",
+        ),
+        "team season clean sheets": (
+            "SELECT team_id, competition_season_id, clean_sheets"
+            " FROM team_competition_season_stats",
+            "SELECT team_id, competition_season_id,"
+            " count(*) FILTER (WHERE clean_sheet) FROM team_match_stats GROUP BY 1, 2",
+        ),
+        "team career clean sheets": (
+            "SELECT team_id, clean_sheets FROM team_career_stats",
+            "SELECT team_id, sum(clean_sheets) FROM team_competition_season_stats"
+            " GROUP BY 1",
+        ),
         "season counts": (
             "SELECT player_id, competition_season_id, type_name, qualifier, value,"
             " count FROM player_competition_season_event_count",
@@ -1054,6 +1081,172 @@ def test_match_xg_for_players_and_teams(db: Session) -> None:
     assert _team_xg(db, match_id) == {
         home_id: (pytest.approx(0.4), pytest.approx(0.3)),
         away_id: (pytest.approx(0.3), pytest.approx(0.4)),
+    }
+    _assert_sums(db)
+
+
+GOALKEEPER = (1, "Goalkeeper")
+
+
+def _goal(player: tuple[int, str] | None, xg: float, **fields: Any) -> dict[str, Any]:
+    shot = _shot(player, xg, **fields)
+    return {**shot, "shot": {**shot["shot"], "outcome": {"id": 97, "name": "Goal"}}}
+
+
+def _keeping(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, tuple]:
+    rows = db.execute(
+        text(
+            "SELECT player_id, minutes_in_goal, goals_conceded, clean_sheet,"
+            " xg_faced FROM player_match_stats WHERE match_id = :m"
+        ),
+        {"m": match_id},
+    ).all()
+    return {player_id: tuple(rest) for player_id, *rest in rows}
+
+
+def _clean_sheets(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, bool]:
+    rows = db.execute(
+        text("SELECT team_id, clean_sheet FROM team_match_stats WHERE match_id = :m"),
+        {"m": match_id},
+    ).tuples()
+    return dict(rows.all())
+
+
+def test_goalkeeping_is_timed_inside_the_stints_in_goal(db: Session) -> None:
+    """Minutes in goal are the Goalkeeper stints'. Goals conceded and xG faced
+    are the opponent's shots inside them, plus own goals by the keeper's
+    team; the team's own shots aren't faced. A keeper replaced after 70
+    minutes and one on for the last 22.5 are both under 60, so neither has a
+    clean sheet."""
+    home, away = _team(170), _team(171)
+    keeper, sub_keeper, striker = _player(170), _player(171), _player(172)
+    match_id = _store_match(
+        db,
+        94170,
+        [
+            lineup_player(
+                *keeper,
+                positions=[
+                    stint(GOALKEEPER, end="70:00", end_reason="Substitution - Off")
+                ],
+            ),
+            lineup_player(
+                *sub_keeper,
+                positions=[stint(GOALKEEPER, start="70:00", from_period=2, **SUB_ON)],
+            ),
+            lineup_player(*striker),
+        ],
+        [
+            _goal(None, 0.3, team=away, minute=10),
+            _shot(striker, 0.5, minute=30),
+            _shot(None, 0.2, team=away, minute=50, period=2),
+            {
+                "type_name": "Own Goal Against",
+                "player": striker,
+                "minute": 60,
+                "period": 2,
+            },
+            {"type_name": "Own Goal For", "team": away, "minute": 60, "period": 2},
+            _shot(None, 0.4, team=away, minute=80, period=2),
+        ],
+        competition_id=94170,
+        home=home,
+        away=away,
+        home_score=0,
+        away_score=2,
+    )
+    run_stats_jobs(db)
+
+    assert _keeping(db, match_id) == {
+        _player_id(db, keeper): (70.0, 2, False, pytest.approx(0.5)),
+        _player_id(db, sub_keeper): (22.5, 0, False, pytest.approx(0.4)),
+        _player_id(db, striker): (0.0, 0, False, 0.0),
+    }
+    # A team's clean sheet is the match score's: home scored none.
+    assert _clean_sheets(db, match_id) == {
+        _team_id(db, home): False,
+        _team_id(db, away): True,
+    }
+    _assert_sums(db)
+
+
+def test_a_clean_sheet_is_60_minutes_in_goal_conceding_none(db: Session) -> None:
+    """A full match without conceding is a clean sheet for the keeper and the
+    team; the opponent, who conceded, has none."""
+    home, away = _team(172), _team(173)
+    keeper = _player(173)
+    match_id = _store_match(
+        db,
+        94171,
+        [lineup_player(*keeper, positions=[stint(GOALKEEPER)])],
+        [_shot(None, 0.2, team=away, minute=20)],
+        competition_id=94171,
+        home=home,
+        away=away,
+        home_score=1,
+        away_score=0,
+    )
+    run_stats_jobs(db)
+
+    assert _keeping(db, match_id) == {
+        _player_id(db, keeper): (92.5, 0, True, pytest.approx(0.2)),
+    }
+    assert _clean_sheets(db, match_id) == {
+        _team_id(db, home): True,
+        _team_id(db, away): False,
+    }
+    _assert_sums(db)
+
+
+def test_goals_go_to_the_keeper_in_goal_by_period_and_clock(db: Session) -> None:
+    """The clock restarts each period, so a goal in first-half stoppage time
+    (46:30, period 1) is the first keeper's though the second came on at
+    45:00 of period 2. A goal at the second of the change is the incoming
+    keeper's alone. Shootout kicks (period 5) are faced by no one."""
+    home, away = _team(174), _team(175)
+    first, second = _player(174), _player(175)
+    saved = {"outcome": {"id": 100, "name": "Saved"}}
+    match_id = _store_match(
+        db,
+        94172,
+        [
+            lineup_player(
+                *first,
+                positions=[
+                    stint(GOALKEEPER, end="45:00", end_reason="Substitution - Off")
+                ],
+            ),
+            lineup_player(
+                *second,
+                positions=[stint(GOALKEEPER, start="45:00", from_period=2, **SUB_ON)],
+            ),
+        ],
+        [
+            _goal(None, 0.2, team=away, minute=46, second=30),
+            _goal(None, 0.3, team=away, minute=45, period=2),
+            _shot(
+                None,
+                0.1,
+                team=away,
+                minute=60,
+                period=2,
+                shot={"statsbomb_xg": 0.1, **saved},
+            ),
+            _goal(None, 0.76, team=away, minute=121, period=5),
+            {"type_name": "Half End", "minute": 92, "second": 30, "period": 2},
+        ],
+        final=False,
+        competition_id=94172,
+        home=home,
+        away=away,
+        home_score=0,
+        away_score=2,
+    )
+    run_stats_jobs(db)
+
+    assert _keeping(db, match_id) == {
+        _player_id(db, first): (45.0, 1, False, pytest.approx(0.2)),
+        _player_id(db, second): (47.5, 1, False, pytest.approx(0.4)),
     }
     _assert_sums(db)
 

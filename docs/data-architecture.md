@@ -63,7 +63,7 @@ Everything lives in one Postgres database: the three data layers and the job que
 
 A source adapter turns a provider's payloads into the canonical model, so a new provider adds an adapter, not a new pipeline. A kind with no raw row means "not fetched", not "empty": the transform leaves that kind's clean rows alone. That makes the order of ingests and transforms irrelevant.
 
-**Calculated.** Per-match rows come from the clean layer. Season rows are sums of per-match rows, and career rows are sums of season rows; no level is computed independently of the one below. Additive stats (counts, minutes, goals, xG) fit this shape, and rates such as per 90 are computed from the totals when they're read. Event counts are kept per type and per value of each qualifier within it, such as passes by outcome. Named key stats, such as passes completed, are defined in code as sums of those counts. The stats job stores each match's totals, and the rollups sum them like the counts, so pages read them rather than derive them. Percentages, such as passes completed of passes, are worked out from the stored totals when they're read. Adding or changing a key stat needs a `stats_all` rebuild and, to place it in a named section, a data migration for its `stat_group_member` row. Which page sections (overview, attacking, midfield, defense) each key stat appears in is data, in the `stat_group` tables, so sections can be regrouped without a deploy. A stat can be in several, such as goals in Overview and Attacking, and xG (a team's xG against too) is placed the same way, though it comes from the stats rows rather than event counts. For example, to move a stat:
+**Calculated.** Per-match rows come from the clean layer. Season rows are sums of per-match rows, and career rows are sums of season rows; no level is computed independently of the one below. Additive stats (counts, minutes, goals, xG) fit this shape, and rates such as per 90 are computed from the totals when they're read. Event counts are kept per type and per value of each qualifier within it, such as passes by outcome. Named key stats, such as passes completed, are defined in code as sums of those counts. The stats job stores each match's totals, and the rollups sum them like the counts, so pages read them rather than derive them. Percentages, such as passes completed of passes, are worked out from the stored totals when they're read. Adding or changing a key stat needs a `stats_all` rebuild and, to place it in a named section, a data migration for its `stat_group_member` row. Which page sections (goalkeeping, overview, attacking, midfield, defense) each key stat appears in is data, in the `stat_group` tables, so sections can be regrouped without a deploy. A stat can be in several, such as goals in Overview and Attacking, and xG (a team's xG against too) is placed the same way, though it comes from the stats rows rather than event counts. For example, to move a stat:
 
 ```sql
 UPDATE stat_group_member
@@ -73,6 +73,15 @@ WHERE stat_name = 'Crosses'
 ```
 
 Stats are matched by name, so renaming or adding one in code needs a data migration for its row. A stat with no row appears under "Other".
+
+Goalkeeping stats come from both sources:
+- **Event counts.** Saves, shots on target faced, and claims and punches are key stats like any other. Save % is saves as a share of shots on target faced.
+- **Stats rows.** The stats job matches opponent shots and goals to the player's Goalkeeper stints by period and clock. The clock restarts each period, so first-half stoppage time shares minutes with the start of the second half. A stint's end is exclusive, so a goal at the second of a keeper change counts for the one coming on. That gives minutes in goal, goals conceded (own goals by the keeper's team included), xG faced (every shot) and clean sheets. A clean sheet means at least 60 minutes in goal without conceding, the Premier League's rule.
+- **Combined.** Goals prevented is xG faced less the goals scored past the keeper. Those goals come from the keeper's own events, so own goals, which have no xG, are left out of both. The open data has no post-shot xG, so this uses the pre-shot xG of every shot faced, and so it rates the defence in front of the keeper too. Counting only on-target shots would be worse: pre-shot xG undervalues them, which put every keeper well below 0.
+
+A keeper stat's per-90 rate is per 90 minutes in goal.
+
+The Goalkeeping section, and keeper stats in any section, are shown only to a player with minutes in goal in their career, or, on a match page, in that match. It comes first, as the section order puts it. A team page shows it after the other sections, though before Other; there, goals conceded and xG faced are the goals and xG against, and a clean sheet is a match the opponent didn't score in.
 
 ## Change propagation
 

@@ -47,6 +47,10 @@ class TeamMatchStats(SQLModel, table=True):
     # kicks excluded. Shots by players not in a lineup count.
     xg_for: float = Field(sa_column_kwargs={"server_default": "0"})
     xg_against: float = Field(sa_column_kwargs={"server_default": "0"})
+    # The opponent scored no goals, own goals included; False without a score.
+    clean_sheet: bool = Field(
+        default=False, sa_column_kwargs={"server_default": "false"}
+    )
 
 
 class TeamMatchEventCount(SQLModel, table=True):
@@ -88,6 +92,7 @@ class TeamTotalsBase(SQLModel):
     goals_against: int
     xg_for: float = Field(sa_column_kwargs={"server_default": "0"})
     xg_against: float = Field(sa_column_kwargs={"server_default": "0"})
+    clean_sheets: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
 
 
 class TeamCompetitionSeasonStats(TeamTotalsBase, table=True):

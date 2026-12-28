@@ -64,12 +64,57 @@ def with_values(stats: list[Stat], values: Mapping[str, float]) -> list[Stat]:
 
 
 # Stats added by with_values: decimals, such as xG, rather than counts.
-DECIMAL = frozenset({"xG", "xGA"})
+DECIMAL = frozenset({"xG", "xGA", "xG faced", "Goals prevented"})
+
+GOALKEEPING = "Goalkeeping"
 
 
-def in_sections(
-    stats: list[Stat], layout: Layout
-) -> list[tuple[str, str, float, float | None]]:
+def goalkeeping(
+    stored: Mapping[str, int],
+    *,
+    clean_sheets: float,
+    goals_conceded: float,
+    xg_faced: float,
+) -> dict[str, float]:
+    """The Goalkeeping values kept on the stats rows, for with_values, and
+    goals prevented: xG faced less the goals scored past the keeper. Those
+    come from keeper events, so own goals, which have no xG, are in neither.
+    The open data has no post-shot xG, so this is pre-shot xG of every shot
+    faced: it rates the defence in front of the keeper too. Counting only
+    on-target shots would be worse: pre-shot xG undervalues them, which put
+    every keeper well below 0."""
+    scored = stored.get("Shots on target faced", 0) - stored.get("Saves", 0)
+    return {
+        "Clean sheets": clean_sheets,
+        "Goals conceded": goals_conceded,
+        "xG faced": xg_faced,
+        "Goals prevented": xg_faced - scored,
+    }
+
+
+# Stats only a keeper has: the values above and the key stats over keeper
+# events. Their rates are per 90 minutes in goal.
+KEEPER_STATS = frozenset(
+    {"Clean sheets", "Goals conceded", "xG faced", "Goals prevented"}
+    | {s.name for s in KEY_STATS if all(t.type_name == "Goal Keeper" for t in s.plus)}
+)
+
+Placed = list[tuple[str, str, float, float | None]]
+
+
+def without_keeping(placed: Placed) -> Placed:
+    """in_sections' entries, less the Goalkeeping section and the keeper
+    stats wherever the stat_group tables put them."""
+    return [p for p in placed if p[1] != GOALKEEPING and p[0] not in KEEPER_STATS]
+
+
+def section_last(placed: Placed, section: str) -> Placed:
+    """in_sections' entries with one section's moved after the rest, though
+    still before Other."""
+    return sorted(placed, key=lambda p: (p[1] == OTHER, p[1] == section))
+
+
+def in_sections(stats: list[Stat], layout: Layout) -> Placed:
     """(name, section, total, pct): key stats ordered by section, then by
     position in it, from the stat_group tables. A stat in several sections
     comes once per section. Unplaced stats go in OTHER, last, in catalog

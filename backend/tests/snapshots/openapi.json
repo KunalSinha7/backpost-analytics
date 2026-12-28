@@ -793,6 +793,10 @@
             "title": "Key Stats",
             "type": "array"
           },
+          "minutes_in_goal": {
+            "title": "Minutes In Goal",
+            "type": "number"
+          },
           "minutes_played": {
             "title": "Minutes Played",
             "type": "number"
@@ -827,6 +831,7 @@
           "xg",
           "xg_per_90",
           "xg_per_match",
+          "minutes_in_goal",
           "key_stats",
           "stats",
           "competition_season_id",
@@ -989,6 +994,10 @@
             "title": "Match Id",
             "type": "string"
           },
+          "minutes_in_goal": {
+            "title": "Minutes In Goal",
+            "type": "number"
+          },
           "minutes_played": {
             "title": "Minutes Played",
             "type": "number"
@@ -1086,6 +1095,7 @@
           "minutes_played",
           "xg",
           "player_id",
+          "minutes_in_goal",
           "player_name",
           "jersey_number",
           "appeared",
@@ -1415,6 +1425,10 @@
             "title": "Key Stats",
             "type": "array"
           },
+          "minutes_in_goal": {
+            "title": "Minutes In Goal",
+            "type": "number"
+          },
           "minutes_played": {
             "title": "Minutes Played",
             "type": "number"
@@ -1445,6 +1459,7 @@
           "xg",
           "xg_per_90",
           "xg_per_match",
+          "minutes_in_goal",
           "key_stats",
           "stats"
         ],
@@ -2177,6 +2192,11 @@
       },
       "TeamCompetitionSeasonStatsPublic": {
         "properties": {
+          "clean_sheets": {
+            "default": 0,
+            "title": "Clean Sheets",
+            "type": "integer"
+          },
           "competition_name": {
             "title": "Competition Name",
             "type": "string"
@@ -2789,6 +2809,11 @@
       },
       "TeamStatsTotals": {
         "properties": {
+          "clean_sheets": {
+            "default": 0,
+            "title": "Clean Sheets",
+            "type": "integer"
+          },
           "draws": {
             "title": "Draws",
             "type": "integer"

@@ -109,7 +109,6 @@ function TeamMatch() {
           { id: "match", label: "This match", key_stats: match.key_stats },
         ]}
         modes={["total"]}
-        overview={[]}
       />
 
       <section className="flex flex-col gap-3">

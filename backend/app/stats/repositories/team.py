@@ -18,7 +18,8 @@ Key = tuple[uuid.UUID, uuid.UUID]
 # xG is summed by the shooting team (event.team_id), shots by players outside
 # the lineups included, without penalty shootout kicks (period 5). Like the
 # counts, only the match's two teams are summed; with one team on both sides,
-# its xG for and against are equal.
+# its xG for and against are equal. A clean sheet is a match the opponent
+# scored no goals in, own goals included; a match without a score has none.
 _MATCH_ROWS = """
 WITH shots AS (
     SELECT team_id, sum(shot_statsbomb_xg) AS xg FROM event
@@ -27,14 +28,14 @@ WITH shots AS (
 )
 INSERT INTO team_match_stats (
     team_id, match_id, competition_season_id, opponent_id, is_home,
-    goals_for, goals_against, result, xg_for, xg_against
+    goals_for, goals_against, result, xg_for, xg_against, clean_sheet
 )
 SELECT side.team_id, m.id, m.competition_season_id, side.opponent_id,
        side.is_home, side.goals_for, side.goals_against,
        CASE WHEN side.goals_for > side.goals_against THEN 'W'
             WHEN side.goals_for < side.goals_against THEN 'L'
             WHEN side.goals_for = side.goals_against THEN 'D' END,
-       coalesce(f.xg, 0), coalesce(a.xg, 0)
+       coalesce(f.xg, 0), coalesce(a.xg, 0), coalesce(side.goals_against = 0, false)
 FROM soccer_match m
 CROSS JOIN LATERAL (VALUES
     (m.home_team_id, m.away_team_id, true, m.home_score, m.away_score),
@@ -69,11 +70,13 @@ count(*) FILTER (WHERE result = 'L'),
 coalesce(sum(goals_for), 0),
 coalesce(sum(goals_against), 0),
 sum(xg_for),
-sum(xg_against)
+sum(xg_against),
+count(*) FILTER (WHERE clean_sheet)
 """
 
 _COLUMNS = (
-    "matches_played, wins, draws, losses, goals_for, goals_against, xg_for, xg_against"
+    "matches_played, wins, draws, losses, goals_for, goals_against, xg_for,"
+    " xg_against, clean_sheets"
 )
 
 _SEASON_ROW = f"""
@@ -101,7 +104,8 @@ GROUP BY s.team_id, s.competition_season_id, c.type_name, c.qualifier, c.value
 _CAREER_ROW = f"""
 INSERT INTO team_career_stats (team_id, {_COLUMNS})
 SELECT team_id, sum(matches_played), sum(wins), sum(draws), sum(losses),
-       sum(goals_for), sum(goals_against), sum(xg_for), sum(xg_against)
+       sum(goals_for), sum(goals_against), sum(xg_for), sum(xg_against),
+       sum(clean_sheets)
 FROM team_competition_season_stats
 WHERE team_id = :entity_id
 GROUP BY team_id
