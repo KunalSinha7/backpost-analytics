@@ -268,12 +268,68 @@ def test_with_values_adds_xg_first_without_a_percentage() -> None:
 
 
 def test_metric_stats_and_flags() -> None:
-    assert metric_stats({"Crosses completed": 2.0}, {"Crosses": 5}) == [
-        ("Crosses completed", 2.0, 40.0)
-    ]
-    assert metric_stats({"Crosses completed": 0.0}, {"Crosses": 0}) == [
-        ("Crosses completed", 0.0, None)
-    ]
-    assert metric_stats({}, {}) == [("Crosses completed", 0.0, None)]
+    player = {
+        name: (total, pct)
+        for name, total, pct in metric_stats(
+            {"Crosses completed": 2.0, "Progressive passes": 4.0},
+            {"Crosses": 5},
+        )
+    }
+    assert player["Crosses completed"] == (2.0, 40.0)
+    assert player["Progressive passes"] == (4.0, None)
+    assert "Progressive passes received" in player
+    assert "Final third passes" not in player
+
+    team = {
+        name: (total, pct)
+        for name, total, pct in metric_stats(
+            {
+                "Crosses completed": 0.0,
+                "Final third passes": 30.0,
+                "_final_third_passes_total": 50.0,
+            },
+            {"Crosses": 0},
+            team=True,
+        )
+    }
+    assert team["Crosses completed"] == (0.0, None)
+    assert team["Final third passes"] == (30.0, 60.0)
+    assert "Progressive passes received" not in team
+
+    team_zero = {
+        name: (total, pct)
+        for name, total, pct in metric_stats(
+            {"_final_third_passes_total": 50.0},
+            {},
+            team=True,
+        )
+    }
+    assert team_zero["Final third passes"] == (0.0, 0.0)
+
+    team_empty = {
+        name: (total, pct) for name, total, pct in metric_stats({}, {}, team=True)
+    }
+    assert team_empty["Final third passes"] == (0.0, None)
+
     assert "Crosses completed" in RATED
-    assert "Crosses completed" not in DECIMAL
+    assert "Final third passes" in RATED
+    assert "Progressive pass distance" in DECIMAL
+    assert "Progressive carry distance" in DECIMAL
+    for count_metric in (
+        "Crosses completed",
+        "Progressive passes",
+        "Progressive passes received",
+        "Progressive carries",
+        "Passes into final third",
+        "Carries into final third",
+        "Passes into penalty area",
+        "Carries into penalty area",
+        "Deep completions",
+        "Opponents bypassed",
+        "Final third passes",
+        "Touches (Def 3rd)",
+        "Touches (Mid 3rd)",
+        "Touches (Att 3rd)",
+        "Touches (Att Pen)",
+    ):
+        assert count_metric not in DECIMAL, count_metric

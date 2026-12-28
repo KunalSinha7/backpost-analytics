@@ -1985,7 +1985,7 @@ def test_aerial_duels_ball_recoveries_and_crosses_completed(db: Session) -> None
                 {"e": entity_id},
             ).all()
         )
-        assert stored == {"Crosses completed": 1.0}, table
+        assert stored["Crosses completed"] == 1.0, table
     _assert_sums(db)
 
     # Removing the player clears their metric rows through the rollup cascade.
@@ -1999,4 +1999,403 @@ def test_aerial_duels_ball_recoveries_and_crosses_completed(db: Session) -> None
         assert not db.execute(
             text(f"SELECT 1 FROM {table} WHERE player_id = :p"), {"p": player_id}
         ).first(), table
+    _assert_sums(db)
+
+
+def _metric_map(
+    db: Session, table: str, key: str, entity_id: uuid.UUID
+) -> dict[str, float]:
+    return dict(
+        db.execute(
+            text(f"SELECT name, total FROM {table} WHERE {key} = :e"),
+            {"e": entity_id},
+        ).all()
+    )
+
+
+def test_pass_progression_entries_deep_completions_and_received(db: Session) -> None:
+    home = _team(170)
+    passer, receiver = _player(170), _player(171)
+    incomplete = {"outcome": {"id": 9, "name": "Incomplete"}}
+    events = [
+        # Progressive open-play pass into final third: (60,40) -> (85,40), d_start=60, d_end=35 (+25)
+        {
+            "player": passer,
+            "location": [60.0, 40.0],
+            "pass": {
+                "end_location": [85.0, 40.0],
+                "recipient": {"id": receiver[0], "name": receiver[1]},
+            },
+        },
+        # Pass into penalty area from outside, <10 yds closer (100,40)->(105,40), deep completion (+5)
+        {
+            "player": passer,
+            "location": [100.0, 40.0],
+            "pass": {
+                "end_location": [105.0, 40.0],
+                "recipient": {"id": receiver[0], "name": receiver[1]},
+            },
+        },
+        # Cross into box: progressive & box entry, NOT a deep completion (100,10)->(110,40)
+        {
+            "player": passer,
+            "location": [100.0, 10.0],
+            "pass": {
+                "end_location": [110.0, 40.0],
+                "cross": True,
+                "recipient": {"id": receiver[0], "name": receiver[1]},
+            },
+        },
+        # Defensive 40% pass (x=40 -> 60): adds progressive pass distance (+20), NOT progressive pass
+        {
+            "player": passer,
+            "location": [40.0, 40.0],
+            "pass": {
+                "end_location": [60.0, 40.0],
+                "recipient": {"id": receiver[0], "name": receiver[1]},
+            },
+        },
+        # Backward pass (70,40)->(55,40): adds 0 to progressive pass distance
+        {
+            "player": passer,
+            "location": [70.0, 40.0],
+            "pass": {
+                "end_location": [55.0, 40.0],
+                "recipient": {"id": receiver[0], "name": receiver[1]},
+            },
+        },
+        # Set piece corner into box: excluded from progressive/entries/deep/received, adds pass distance
+        {
+            "player": passer,
+            "location": [120.0, 0.0],
+            "pass": {
+                "end_location": [110.0, 40.0],
+                "type": {"id": 61, "name": "Corner"},
+                "recipient": {"id": receiver[0], "name": receiver[1]},
+            },
+        },
+        # Incomplete pass: excluded from everything
+        {
+            "player": passer,
+            "location": [60.0, 40.0],
+            "pass": {"end_location": [110.0, 40.0], **incomplete},
+        },
+        # Period 5 shootout pass: excluded
+        {
+            "player": passer,
+            "period": 5,
+            "location": [60.0, 40.0],
+            "pass": {
+                "end_location": [110.0, 40.0],
+                "recipient": {"id": receiver[0], "name": receiver[1]},
+            },
+        },
+    ]
+    _store_match(
+        db,
+        94170,
+        [lineup_player(*passer), lineup_player(*receiver)],
+        events,
+        competition_id=94170,
+        home=home,
+    )
+    run_stats_jobs(db)
+
+    passer_id = _player_id(db, passer)
+    receiver_id = _player_id(db, receiver)
+    team_id = _team_id(db, home)
+
+    pm = _metric_map(db, "player_match_metric", "player_id", passer_id)
+    assert pm["Progressive passes"] == 3.0
+    assert pm["Passes into final third"] == 1.0
+    assert pm["Passes into penalty area"] == 2.0
+    assert pm["Deep completions"] == 1.0
+    expected_dist = (
+        25.0 + 5.0 + ((20.0**2 + 30.0**2) ** 0.5 - 10.0) + 20.0 + 0.0 + (40.0 - 10.0)
+    )
+    assert pm["Progressive pass distance"] == pytest.approx(expected_dist, abs=1e-4)
+    assert "Progressive passes received" not in pm
+
+    rm = _metric_map(db, "player_match_metric", "player_id", receiver_id)
+    assert rm["Progressive passes received"] == 3.0
+
+    tm = _metric_map(db, "team_match_metric", "team_id", team_id)
+    assert tm["Progressive passes"] == 3.0
+    assert "Progressive passes received" not in tm
+    _assert_sums(db)
+
+
+def test_carry_progression_and_entries(db: Session) -> None:
+    home = _team(172)
+    carrier = _player(172)
+    events = [
+        # Progressive carry into final third: (65,40)->(85,40), +20
+        {
+            "player": carrier,
+            "type_name": "Carry",
+            "location": [65.0, 40.0],
+            "carry": {"end_location": [85.0, 40.0]},
+        },
+        # Carry into box from outside (<10 yds closer): (100,40)->(105,40), +5
+        {
+            "player": carrier,
+            "type_name": "Carry",
+            "location": [100.0, 40.0],
+            "carry": {"end_location": [105.0, 40.0]},
+        },
+        # Carry staying inside box: (104,40)->(115,40), +11 (progressive, NOT a box entry)
+        {
+            "player": carrier,
+            "type_name": "Carry",
+            "location": [104.0, 40.0],
+            "carry": {"end_location": [115.0, 40.0]},
+        },
+        # Backward carry: (80,40)->(65,40), adds 0 distance
+        {
+            "player": carrier,
+            "type_name": "Carry",
+            "location": [80.0, 40.0],
+            "carry": {"end_location": [65.0, 40.0]},
+        },
+    ]
+    _store_match(
+        db, 94172, [lineup_player(*carrier)], events, competition_id=94172, home=home
+    )
+    run_stats_jobs(db)
+
+    pm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, carrier))
+    assert pm["Progressive carries"] == 3.0
+    assert pm["Progressive carry distance"] == pytest.approx(36.0, abs=1e-4)
+    assert pm["Carries into final third"] == 1.0
+    assert pm["Carries into penalty area"] == 1.0
+    _assert_sums(db)
+
+
+def test_touches_collapse_consecutive_same_player_zone_events(db: Session) -> None:
+    home, away = _team(173), _team(174)
+    p1, opp = _player(173), _player(174)
+    events = [
+        # Ball Receipt* -> Pressure (opp, ignored) -> Carry -> Shot in box = 1 Att 3rd, 1 Att Pen
+        {
+            "player": p1,
+            "type_name": "Ball Receipt*",
+            "possession": 1,
+            "location": [108.0, 40.0],
+        },
+        {
+            "player": opp,
+            "team": away,
+            "type_name": "Pressure",
+            "possession": 1,
+            "location": [109.0, 41.0],
+        },
+        {
+            "player": p1,
+            "type_name": "Carry",
+            "possession": 1,
+            "location": [108.0, 40.0],
+            "carry": {"end_location": [110.0, 40.0]},
+        },
+        {
+            "player": p1,
+            "type_name": "Shot",
+            "possession": 1,
+            "location": [110.0, 40.0],
+        },
+        # Receive in Mid 3rd then Pass in Att 3rd = +1 Mid 3rd, +1 Att 3rd
+        {
+            "player": p1,
+            "type_name": "Ball Receipt*",
+            "possession": 2,
+            "location": [70.0, 40.0],
+        },
+        {
+            "player": p1,
+            "type_name": "Pass",
+            "possession": 2,
+            "location": [85.0, 40.0],
+            "pass": {"end_location": [95.0, 40.0]},
+        },
+        # Def 3rd clearance = +1 Def 3rd
+        {
+            "player": p1,
+            "type_name": "Clearance",
+            "possession": 3,
+            "location": [20.0, 40.0],
+        },
+        # Incomplete receipt & failed ball recovery excluded
+        {
+            "player": p1,
+            "type_name": "Ball Receipt*",
+            "possession": 4,
+            "location": [15.0, 40.0],
+            "ball_receipt": {"outcome": {"id": 9, "name": "Incomplete"}},
+        },
+        {
+            "player": p1,
+            "type_name": "Ball Recovery",
+            "possession": 4,
+            "location": [15.0, 40.0],
+            "ball_recovery": {"recovery_failure": True},
+        },
+    ]
+    _store_match(
+        db,
+        94173,
+        [lineup_player(*p1)],
+        events,
+        competition_id=94173,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    pm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p1))
+    assert pm["Touches (Def 3rd)"] == 1.0
+    assert pm["Touches (Mid 3rd)"] == 1.0
+    assert pm["Touches (Att 3rd)"] == 2.0
+    assert pm["Touches (Att Pen)"] == 1.0
+    _assert_sums(db)
+
+
+def test_field_tilt_sums_across_matches_including_zero_side(db: Session) -> None:
+    home, away = _team(175), _team(176)
+    p1 = _player(175)
+    # Match 1: home has 3 final-third passes, away has 1
+    _store_match(
+        db,
+        94175,
+        [lineup_player(*p1)],
+        [
+            {"player": p1, "team": home, "location": [80.0, 40.0]},
+            {"player": p1, "team": home, "location": [90.0, 40.0]},
+            {"player": p1, "team": home, "location": [100.0, 40.0]},
+            {"team": away, "location": [85.0, 40.0]},
+            # Own-half pass ignored
+            {"player": p1, "team": home, "location": [50.0, 40.0]},
+        ],
+        competition_id=94175,
+        home=home,
+        away=away,
+    )
+    # Match 2: home has 2 final-third passes, away has 0 (still gets denominator!)
+    _store_match(
+        db,
+        94176,
+        [lineup_player(*p1)],
+        [
+            {"player": p1, "team": home, "location": [82.0, 40.0]},
+            {"player": p1, "team": home, "location": [92.0, 40.0]},
+        ],
+        competition_id=94175,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    home_id, away_id = _team_id(db, home), _team_id(db, away)
+    hm = _metric_map(db, "team_career_metric", "team_id", home_id)
+    am = _metric_map(db, "team_career_metric", "team_id", away_id)
+    assert hm["Final third passes"] == 5.0
+    assert hm["_final_third_passes_total"] == 6.0
+    assert am["Final third passes"] == 1.0
+    assert am["_final_third_passes_total"] == 6.0
+    _assert_sums(db)
+
+
+def test_opponents_bypassed_from_frame360(db: Session) -> None:
+    home, away = _team(177), _team(178)
+    passer = _player(177)
+    events = [
+        event_payload(
+            1,
+            event_id="94177-ev-1",
+            type_name="Pass",
+            team=home,
+            player=passer,
+            location=[50.0, 40.0],
+            **{"pass": {"end_location": [80.0, 40.0]}},
+        ),
+        event_payload(
+            2,
+            event_id="94177-ev-2",
+            type_name="Carry",
+            team=home,
+            player=passer,
+            location=[80.0, 40.0],
+            carry={"end_location": [95.0, 40.0]},
+        ),
+        # Backward pass: ignored
+        event_payload(
+            3,
+            event_id="94177-ev-3",
+            type_name="Pass",
+            team=home,
+            player=passer,
+            location=[90.0, 40.0],
+            **{"pass": {"end_location": [70.0, 40.0]}},
+        ),
+        # Incomplete pass: ignored
+        event_payload(
+            4,
+            event_id="94177-ev-4",
+            type_name="Pass",
+            team=home,
+            player=passer,
+            location=[50.0, 40.0],
+            **{
+                "pass": {
+                    "end_location": [80.0, 40.0],
+                    "outcome": {"id": 9, "name": "Incomplete"},
+                }
+            },
+        ),
+        event_payload(5, type_name="Half End", team=home, **FINAL),
+    ]
+    frames = [
+        {
+            "event_uuid": "94177-ev-1",
+            "visible_area": [],
+            "freeze_frame": [
+                {"teammate": False, "location": [60.0, 35.0]},  # bypassed
+                {"teammate": False, "location": [80.0, 45.0]},  # bypassed (<= end_x)
+                {"teammate": False, "location": [50.0, 40.0]},  # NOT (> start_x)
+                {"teammate": False, "location": [85.0, 40.0]},  # NOT (ahead of end)
+                {"teammate": True, "location": [65.0, 40.0]},  # teammate ignored
+            ],
+        },
+        {
+            "event_uuid": "94177-ev-2",
+            "visible_area": [],
+            "freeze_frame": [
+                {"teammate": False, "location": [88.0, 40.0]},  # bypassed
+            ],
+        },
+        {
+            "event_uuid": "94177-ev-3",
+            "visible_area": [],
+            "freeze_frame": [{"teammate": False, "location": [80.0, 40.0]}],
+        },
+        {
+            "event_uuid": "94177-ev-4",
+            "visible_area": [],
+            "freeze_frame": [{"teammate": False, "location": [65.0, 40.0]}],
+        },
+    ]
+    store_and_transform(
+        db,
+        94177,
+        matches=match_payload(
+            94177, competition_id=94177, season_id=94177, home=home, away=away
+        ),
+        events=events_payload(*events),
+        lineups=lineups_payload((home, [lineup_player(*passer)])),
+        frames=frames,
+    )
+    run_stats_jobs(db)
+
+    pm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, passer))
+    tm = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
+    assert pm["Opponents bypassed"] == 3.0
+    assert tm["Opponents bypassed"] == 3.0
     _assert_sums(db)
