@@ -6,13 +6,8 @@ import {
 } from "@tanstack/react-router"
 import ErrorComponent from "@/components/Common/ErrorComponent"
 import { Footer } from "@/components/Common/Footer"
-import AppSidebar from "@/components/Sidebar/AppSidebar"
+import { TopMasthead } from "@/components/Common/TopMasthead"
 import { Button } from "@/components/ui/button"
-import {
-  SidebarInset,
-  SidebarProvider,
-  SidebarTrigger,
-} from "@/components/ui/sidebar"
 import { currentUserQueryOptions, isLoggedIn } from "@/hooks/useAuth"
 import { isDeadSessionError, ServerUnreachableError } from "@/lib/session"
 
@@ -72,20 +67,15 @@ function ServerUnavailable() {
 
 function Layout() {
   return (
-    <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset>
-        <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-2 border-b bg-background px-4">
-          <SidebarTrigger className="-ml-1 text-muted-foreground" />
-        </header>
-        <main className="flex-1 p-6 md:p-8">
-          <div className="mx-auto max-w-7xl">
-            <Outlet />
-          </div>
-        </main>
-        <Footer />
-      </SidebarInset>
-    </SidebarProvider>
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <TopMasthead />
+      <main className="flex-1 min-w-0">
+        <div className="mx-auto w-full max-w-7xl px-4 py-7 sm:px-6 md:py-9">
+          <Outlet />
+        </div>
+      </main>
+      <Footer />
+    </div>
   )
 }
 

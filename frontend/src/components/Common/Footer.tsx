@@ -27,8 +27,8 @@ export function Footer() {
   const currentYear = new Date().getFullYear()
 
   return (
-    <footer className="border-t py-4 px-6">
-      <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
+    <footer className="border-t border-border bg-background">
+      <div className="mx-auto flex w-full max-w-7xl flex-col items-center justify-between gap-3 px-4 py-4 pb-12 sm:flex-row sm:px-6 sm:pb-6">
         <p className="text-muted-foreground text-sm">
           The Backpost - Analytics - {currentYear}
         </p>
@@ -42,7 +42,7 @@ export function Footer() {
               aria-label={label}
               className="text-muted-foreground hover:text-foreground transition-colors"
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
             </a>
           ))}
         </div>
