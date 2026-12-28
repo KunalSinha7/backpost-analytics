@@ -13,6 +13,7 @@ from app.api.services.event_counts import (
     RATED,
     RATIO_STATS,
     by_type,
+    context_stats,
     defending,
     finishing,
     goalkeeping,
@@ -218,29 +219,69 @@ def test_every_key_stat_is_placed_in_a_section(db: Session) -> None:
             "PAdj tackles",
             "PAdj interceptions",
             "PAdj pressures",
+            "Crosses stopped %",
+            "GK launch %",
+            "Avg sweeper distance",
+            "Avg shot congestion",
+            "On-pitch GD",
+            "On-pitch xG diff",
         }
     )
 
 
 def test_goalkeeping_values_and_goals_prevented() -> None:
     # 5 on-target shots faced, 3 saved: 2 scored past the keeper.
-    stored = {"Shots on target faced": 5, "Saves": 3}
+    stored = {"Shots on target faced": 5, "Saves": 3, "Claims": 2}
     assert goalkeeping(
         stored,
         clean_sheets=1,
         goals_conceded=3,
         xg_faced=2.5,
+        metrics={
+            "_gk_crosses_faced": 8.0,
+            "GK launches": 5.0,
+            "_gk_passes_total": 20.0,
+            "_gk_sweeper_x_sum": 52.0,
+            "_gk_sweeper_count": 4.0,
+        },
     ) == {
         "Clean sheets": 1,
         # Conceded counts an own goal; goals prevented doesn't, as it has no xG.
         "Goals conceded": 3,
         "xG faced": 2.5,
         "Goals prevented": 0.5,
+        "Crosses stopped %": 25.0,
+        "GK launch %": 25.0,
+        "Avg sweeper distance": 13.0,
+    }
+    assert goalkeeping(
+        {"Shots on target faced": 0, "Saves": 0},
+        clean_sheets=0,
+        goals_conceded=0,
+        xg_faced=0.0,
+    ) == {
+        "Clean sheets": 0,
+        "Goals conceded": 0,
+        "xG faced": 0.0,
+        "Goals prevented": 0.0,
+        "Crosses stopped %": 0.0,
+        "GK launch %": 0.0,
+        "Avg sweeper distance": 0.0,
     }
 
 
 def test_keeper_stats_are_the_goalkeeping_values_and_keeper_events() -> None:
-    assert {"Clean sheets", "Goals prevented", "Saves", "Claims"} <= KEEPER_STATS
+    assert {
+        "Clean sheets",
+        "Goals prevented",
+        "Saves",
+        "Claims",
+        "Crosses stopped %",
+        "GK launch %",
+        "Avg sweeper distance",
+        "GK launches",
+        "GK launches completed",
+    } <= KEEPER_STATS
     assert not {"Goals", "Passes", "Tackles"} & KEEPER_STATS
 
 
@@ -354,6 +395,15 @@ def test_metric_stats_and_flags() -> None:
     assert "npxG" in DECIMAL
     assert "Open-play xG" in DECIMAL
     assert "Set-piece xG" in DECIMAL
+    assert "GK launches completed" in RATED
+    assert "GK launches" not in DECIMAL
+    assert "GK launches completed" not in DECIMAL
+    assert "Team goals on pitch" not in DECIMAL
+    assert "Opp goals on pitch" not in DECIMAL
+    assert "Team xG on pitch" in DECIMAL
+    assert "Opp xG on pitch" in DECIMAL
+    assert "On-pitch GD" not in DECIMAL
+    assert "On-pitch xG diff" in DECIMAL
     assert RATIO_STATS == frozenset(
         {
             "npxG / shot",
@@ -365,6 +415,10 @@ def test_metric_stats_and_flags() -> None:
             "Challenge win %",
             "Avg def action height",
             "PPDA",
+            "Crosses stopped %",
+            "GK launch %",
+            "Avg sweeper distance",
+            "Avg shot congestion",
         }
     )
     for stat in (
@@ -381,6 +435,11 @@ def test_metric_stats_and_flags() -> None:
         "PAdj tackles",
         "PAdj interceptions",
         "PAdj pressures",
+        "Crosses stopped %",
+        "GK launch %",
+        "Avg sweeper distance",
+        "Avg shot congestion",
+        "On-pitch xG diff",
     ):
         assert stat in DECIMAL
 
@@ -462,6 +521,29 @@ def test_defending_values_and_zero_denominators() -> None:
         "High turnovers to shot",
     ):
         assert count_metric not in DECIMAL, count_metric
+
+
+def test_context_stats_player_vs_team_and_zero_denominators() -> None:
+    metrics = {
+        "_shot_congestion_sum": 6.0,
+        "_shot_congestion_count": 4.0,
+        "Team goals on pitch": 3.0,
+        "Opp goals on pitch": 1.0,
+        "Team xG on pitch": 2.4,
+        "Opp xG on pitch": 0.9,
+    }
+    assert context_stats(metrics) == {
+        "Avg shot congestion": 1.5,
+        "On-pitch GD": 2.0,
+        "On-pitch xG diff": pytest.approx(1.5),
+    }
+    assert context_stats(metrics, team=True) == {"Avg shot congestion": 1.5}
+    assert context_stats({}) == {
+        "Avg shot congestion": 0.0,
+        "On-pitch GD": 0.0,
+        "On-pitch xG diff": 0.0,
+    }
+    assert context_stats({}, team=True) == {"Avg shot congestion": 0.0}
 
 
 def test_finishing_values_and_zero_denominators() -> None:

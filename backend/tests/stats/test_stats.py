@@ -3354,3 +3354,314 @@ def test_defensive_action_height_and_padj_possession(db: Session) -> None:
     assert "_padj_opp_poss_seconds" not in bm
     assert "_padj_match_poss_seconds" not in bm
     _assert_sums(db)
+
+
+def test_gk_crosses_distribution_and_sweeper_metrics(db: Session) -> None:
+    home, away = (94220, "GK Ext Home"), (94221, "GK Ext Away")
+    gk1, gk2, outfield = _player(220), _player(221), _player(222)
+    incomplete = {"outcome": {"id": 9, "name": "Incomplete"}}
+    events = [
+        # Period 1, before keeper swap (gk1 in goal)
+        {
+            "player": gk1,
+            "minute": 10,
+            "period": 1,
+            "pass": {"length": 45.0},
+        },
+        {
+            "player": gk1,
+            "minute": 15,
+            "period": 1,
+            "pass": {"length": 40.0, **incomplete},
+        },
+        {
+            "player": gk1,
+            "minute": 20,
+            "period": 1,
+            "pass": {"length": 15.0},
+        },
+        # Outfield teammate pass during gk1 stint must not credit gk1 or team GK metrics
+        {
+            "player": outfield,
+            "minute": 25,
+            "period": 1,
+            "pass": {"length": 50.0},
+        },
+        {
+            "team": away,
+            "minute": 30,
+            "period": 1,
+            "pass": {"cross": True},
+        },
+        {
+            "player": gk1,
+            "type_name": "Goal Keeper",
+            "minute": 35,
+            "period": 1,
+            "location": [18.0, 40.0],
+            "goalkeeper": {"type": {"id": 32, "name": "Keeper Sweeper"}},
+        },
+        # Boundary: at 45:00 period 2, gk2 comes on (half-open stint)
+        {
+            "team": away,
+            "minute": 45,
+            "period": 2,
+            "pass": {"cross": True},
+        },
+        {
+            "player": gk2,
+            "minute": 50,
+            "period": 2,
+            "pass": {"length": 42.0},
+        },
+        {
+            "player": gk2,
+            "type_name": "Goal Keeper",
+            "minute": 55,
+            "period": 2,
+            "location": [24.0, 40.0],
+            "goalkeeper": {"type": {"id": 32, "name": "Keeper Sweeper"}},
+        },
+        # Shootout cross/pass in period 5 must be excluded
+        {
+            "team": away,
+            "minute": 121,
+            "period": 5,
+            "pass": {"cross": True},
+        },
+        {
+            "player": gk2,
+            "minute": 121,
+            "period": 5,
+            "pass": {"length": 50.0},
+        },
+        {"minute": 92, "second": 30, "period": 2, "type_name": "Half End"},
+    ]
+    _store_match(
+        db,
+        94220,
+        [
+            lineup_player(
+                *gk1,
+                positions=[
+                    stint(GOALKEEPER, end="45:00", end_reason="Substitution - Off")
+                ],
+            ),
+            lineup_player(
+                *gk2,
+                positions=[stint(GOALKEEPER, start="45:00", from_period=2, **SUB_ON)],
+            ),
+            lineup_player(*outfield),
+        ],
+        events,
+        competition_id=94220,
+        final=False,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    m_gk1 = _metric_map(db, "player_match_metric", "player_id", _player_id(db, gk1))
+    m_gk2 = _metric_map(db, "player_match_metric", "player_id", _player_id(db, gk2))
+    m_out = _metric_map(
+        db, "player_match_metric", "player_id", _player_id(db, outfield)
+    )
+    m_team = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
+
+    assert m_gk1["_gk_crosses_faced"] == 1.0
+    assert m_gk1["GK launches"] == 2.0
+    assert m_gk1["GK launches completed"] == 1.0
+    assert m_gk1["_gk_passes_total"] == 3.0
+    assert m_gk1["_gk_sweeper_x_sum"] == 18.0
+    assert m_gk1["_gk_sweeper_count"] == 1.0
+
+    assert m_gk2["_gk_crosses_faced"] == 1.0
+    assert m_gk2["GK launches"] == 1.0
+    assert m_gk2["GK launches completed"] == 1.0
+    assert m_gk2["_gk_passes_total"] == 1.0
+    assert m_gk2["_gk_sweeper_x_sum"] == 24.0
+    assert m_gk2["_gk_sweeper_count"] == 1.0
+
+    assert "_gk_passes_total" not in m_out
+    assert "GK launches" not in m_out
+
+    assert m_team["_gk_crosses_faced"] == 2.0
+    assert m_team["GK launches"] == 3.0
+    assert m_team["GK launches completed"] == 2.0
+    assert m_team["_gk_passes_total"] == 4.0
+    assert m_team["_gk_sweeper_x_sum"] == 42.0
+    assert m_team["_gk_sweeper_count"] == 2.0
+    _assert_sums(db)
+
+
+def test_on_pitch_plus_minus(db: Session) -> None:
+    home, away = (94222, "PM Home"), (94223, "PM Away")
+    starter, sub, overlapping = _player(223), _player(224), _player(225)
+    events = [
+        _goal(starter, 0.4, minute=10, period=1),
+        _shot(None, 0.2, team=away, minute=20, period=1),
+        {
+            "type_name": "Own Goal Against",
+            "team": away,
+            "minute": 30,
+            "period": 1,
+        },
+        # Boundary at 60:00 period 2: starter off, sub on
+        _goal(None, 0.5, team=away, minute=60, period=2),
+        {
+            "type_name": "Own Goal Against",
+            "player": sub,
+            "team": home,
+            "minute": 70,
+            "period": 2,
+        },
+        _shot(sub, 0.3, minute=80, period=2),
+        # Period 5 shootout goal excluded
+        _goal(sub, 0.78, minute=121, period=5),
+        {"minute": 92, "second": 30, "period": 2, "type_name": "Half End"},
+    ]
+    _store_match(
+        db,
+        94221,
+        [
+            lineup_player(
+                *starter,
+                positions=[
+                    stint(end="60:00", to_period=2, end_reason="Substitution - Off")
+                ],
+            ),
+            lineup_player(
+                *sub,
+                positions=[stint(start="60:00", from_period=2, **SUB_ON)],
+            ),
+            # Overlapping stints must still count each event once
+            lineup_player(
+                *overlapping,
+                positions=[
+                    stint(start="00:00", end="45:00", to_period=1),
+                    stint(start="05:00", end=None, from_period=1),
+                ],
+            ),
+        ],
+        events,
+        competition_id=94221,
+        final=False,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    m_starter = _metric_map(
+        db, "player_match_metric", "player_id", _player_id(db, starter)
+    )
+    m_sub = _metric_map(db, "player_match_metric", "player_id", _player_id(db, sub))
+    m_overlap = _metric_map(
+        db, "player_match_metric", "player_id", _player_id(db, overlapping)
+    )
+    m_team = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
+
+    assert m_starter["Team goals on pitch"] == 2.0
+    assert "Opp goals on pitch" not in m_starter
+    assert m_starter["Team xG on pitch"] == pytest.approx(0.4)
+    assert m_starter["Opp xG on pitch"] == pytest.approx(0.2)
+
+    assert "Team goals on pitch" not in m_sub
+    assert m_sub["Opp goals on pitch"] == 2.0
+    assert m_sub["Team xG on pitch"] == pytest.approx(0.3)
+    assert m_sub["Opp xG on pitch"] == pytest.approx(0.5)
+
+    assert m_overlap["Team goals on pitch"] == 2.0
+    assert m_overlap["Opp goals on pitch"] == 2.0
+    assert m_overlap["Team xG on pitch"] == pytest.approx(0.7)
+    assert m_overlap["Opp xG on pitch"] == pytest.approx(0.7)
+
+    assert "Team goals on pitch" not in m_team
+    assert "Opp goals on pitch" not in m_team
+    _assert_sums(db)
+
+
+def test_shot_congestion_from_freeze_frames(db: Session) -> None:
+    home, away = (94224, "Cong Home"), (94225, "Cong Away")
+    shooter = _player(226)
+    def_triangle, def_close, def_out, tm_inside = (
+        _player(227),
+        _player(228),
+        _player(229),
+        _player(230),
+    )
+
+    def ff_entry(
+        player: tuple[int, str], loc: list[float], *, teammate: bool = False
+    ) -> dict[str, Any]:
+        return {
+            "location": loc,
+            "player": {"id": player[0], "name": player[1]},
+            "position": {"id": 3, "name": "Right Center Back"},
+            "teammate": teammate,
+        }
+
+    events = [
+        # Shot 1: shooter at (100, 40); def_triangle inside triangle, def_close within 3 yds,
+        # def_out outside both, tm_inside ignored -> congestion = 2
+        {
+            "player": shooter,
+            "type_name": "Shot",
+            "location": [100.0, 40.0],
+            "shot": {
+                "statsbomb_xg": 0.2,
+                "freeze_frame": [
+                    ff_entry(def_triangle, [110.0, 40.0]),
+                    ff_entry(def_close, [98.0, 40.0]),
+                    ff_entry(def_out, [110.0, 25.0]),
+                    ff_entry(tm_inside, [105.0, 40.0], teammate=True),
+                ],
+            },
+        },
+        # Shot 2: has freeze frame, only outside defender -> congestion = 0, still counted
+        {
+            "player": shooter,
+            "type_name": "Shot",
+            "location": [100.0, 40.0],
+            "shot": {
+                "statsbomb_xg": 0.1,
+                "freeze_frame": [ff_entry(def_out, [90.0, 10.0])],
+            },
+        },
+        # Shot 3: NO freeze frame -> excluded from both sum and count
+        {
+            "player": shooter,
+            "type_name": "Shot",
+            "location": [100.0, 40.0],
+            "shot": {"statsbomb_xg": 0.1},
+        },
+        # Shot 4: period 5 shootout shot with freeze frame -> excluded
+        {
+            "player": shooter,
+            "type_name": "Shot",
+            "period": 5,
+            "location": [108.0, 40.0],
+            "shot": {
+                "statsbomb_xg": 0.78,
+                "freeze_frame": [ff_entry(def_triangle, [115.0, 40.0])],
+            },
+        },
+    ]
+    _store_match(
+        db,
+        94222,
+        [lineup_player(*shooter)],
+        events,
+        competition_id=94222,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    p_metrics = _metric_map(
+        db, "player_match_metric", "player_id", _player_id(db, shooter)
+    )
+    t_metrics = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
+    for metrics in (p_metrics, t_metrics):
+        assert metrics["_shot_congestion_sum"] == 2.0
+        assert metrics["_shot_congestion_count"] == 2.0
+    _assert_sums(db)
