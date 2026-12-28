@@ -211,7 +211,7 @@ export function ExportGifDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Export GIF</DialogTitle>
           <DialogDescription className="tabular-nums">
@@ -221,7 +221,7 @@ export function ExportGifDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-4 py-1 text-sm">
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-1 pr-1 text-sm">
           {guardrail === "blocked" && (
             <div className="flex items-start gap-2 rounded-sm border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
               <AlertCircle className="mt-0.5 size-4 shrink-0" />
@@ -431,11 +431,11 @@ export function ExportGifDialog({
                   {result.frameCount} frames · {formatBytes(result.byteLength)}
                 </span>
               </div>
-              <div className="overflow-hidden rounded-sm border border-input">
+              <div className="overflow-hidden rounded-sm border border-input bg-muted/40">
                 <img
                   src={result.url}
                   alt={`${matchTitle} ${sequenceLabel} animated pitch`}
-                  className="block h-auto w-full"
+                  className="mx-auto block max-h-[320px] w-auto object-contain"
                 />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">

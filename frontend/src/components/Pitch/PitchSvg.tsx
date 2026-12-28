@@ -5,7 +5,7 @@ const LENGTH = 120
 const WIDTH = 80
 const FRAME_PAD_X = 3.5
 const FRAME_PAD_Y = 2.5
-const FRAME_PAD_TOP_EXPANDED = 4.2
+const FRAME_PAD_TOP_EXPANDED = 5.5
 const FRAME_PAD_BOT_EXPANDED = 7.8
 const BAND_WIDTH = 10
 

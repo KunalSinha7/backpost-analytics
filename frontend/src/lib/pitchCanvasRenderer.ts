@@ -46,7 +46,7 @@ export interface GifFrameOptions {
 }
 
 const FRAME_PAD_X = 3.5
-const FRAME_PAD_TOP = 4.2
+const FRAME_PAD_TOP = 5.5
 const FRAME_PAD_BOT = 7.8
 const VIEWBOX_WIDTH = PITCH_LENGTH + FRAME_PAD_X * 2
 const BAND_WIDTH = 10
@@ -310,23 +310,23 @@ export function renderTimelineFrameToCanvas(
     ctx.strokeStyle = "#FAF8F4"
     ctx.lineWidth = Math.max(0.7, scale * 0.14)
     ctx.beginPath()
-    ctx.arc(px(1.6), py(-2.05), Math.max(2.5, scale * 1.05), 0, Math.PI * 2)
+    ctx.arc(px(1.6), py(-2.8), Math.max(2.5, scale * 1.05), 0, Math.PI * 2)
     ctx.fill()
     ctx.stroke()
     ctx.fillStyle = palette.railText
     ctx.textAlign = "left"
-    ctx.fillText(`${options.homeTeam.toUpperCase()} →`, px(3.6), py(-1.95))
+    ctx.fillText(`${options.homeTeam.toUpperCase()} →`, px(3.6), py(-2.75))
 
     ctx.fillStyle = palette.pitchBg
     ctx.strokeStyle = palette.away
     ctx.lineWidth = Math.max(1.2, scale * 0.3)
     ctx.beginPath()
-    ctx.arc(px(118.4), py(-2.05), Math.max(2.5, scale * 1.05), 0, Math.PI * 2)
+    ctx.arc(px(118.4), py(-2.8), Math.max(2.5, scale * 1.05), 0, Math.PI * 2)
     ctx.fill()
     ctx.stroke()
     ctx.fillStyle = palette.railText
     ctx.textAlign = "right"
-    ctx.fillText(`← ${options.awayTeam.toUpperCase()}`, px(116.4), py(-1.95))
+    ctx.fillText(`← ${options.awayTeam.toUpperCase()}`, px(116.4), py(-2.75))
     ctx.textAlign = "left"
   }
 

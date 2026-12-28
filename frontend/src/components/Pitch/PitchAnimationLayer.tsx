@@ -134,7 +134,7 @@ export function PitchTopRails({ homeTeam, awayTeam }: PitchTopRailsProps) {
     <g>
       <circle
         cx={1.6}
-        cy={-2.05}
+        cy={-2.8}
         r={1.05}
         fill="var(--team-home)"
         stroke="#FAF8F4"
@@ -142,7 +142,7 @@ export function PitchTopRails({ homeTeam, awayTeam }: PitchTopRailsProps) {
       />
       <text
         x={3.6}
-        y={-1.15}
+        y={-1.95}
         fill={RAIL_TEXT_COLOR}
         fontSize={2.4}
         fontWeight={700}
@@ -153,7 +153,7 @@ export function PitchTopRails({ homeTeam, awayTeam }: PitchTopRailsProps) {
 
       <circle
         cx={118.4}
-        cy={-2.05}
+        cy={-2.8}
         r={1.05}
         fill="var(--pitch-bg)"
         stroke="var(--team-away)"
@@ -161,7 +161,7 @@ export function PitchTopRails({ homeTeam, awayTeam }: PitchTopRailsProps) {
       />
       <text
         x={116.4}
-        y={-1.15}
+        y={-1.95}
         textAnchor="end"
         fill={RAIL_TEXT_COLOR}
         fontSize={2.4}
