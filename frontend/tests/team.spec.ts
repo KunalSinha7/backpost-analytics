@@ -59,7 +59,7 @@ test("a team page shows its stats, then one of its matches", async ({
   for (const section of ["Overview", "Attacking", "Midfield", "Defense"])
     await expect(page.getByRole("heading", { name: section })).toBeVisible()
   await expect(
-    page.getByRole("columnheader", { name: "Passes completed %" }),
+    page.getByRole("columnheader", { name: "Passes completed %", exact: true }),
   ).toBeVisible()
   await page.getByRole("tab", { name: "Events by type" }).click()
   await expect(
