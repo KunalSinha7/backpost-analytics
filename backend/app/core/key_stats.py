@@ -49,6 +49,15 @@ _SAVED = (
 )
 _SCORED = ("Goal Conceded", "Penalty Conceded")
 
+# StatsBomb logs aerial wins as boolean flags on the winning action rather than
+# as Duel events; aerial losses are Duel events with duel_type = "Aerial Lost".
+_AERIAL_WON = (
+    _is("Pass", "pass_aerial_won", "true"),
+    _is("Clearance", "clearance_aerial_won", "true"),
+    _is("Shot", "shot_aerial_won", "true"),
+    _is("Miscontrol", "miscontrol_aerial_won", "true"),
+)
+
 
 @dataclass(frozen=True)
 class KeyStat:
@@ -101,6 +110,8 @@ KEY_STATS = (
     # Counts can't combine two qualifiers, so this is every duel with a
     # winning outcome. Only tackles have an outcome: aerial duels don't.
     KeyStat("Tackles won", (_is("Duel", "duel_outcome", *_WON),), of="Tackles"),
+    KeyStat("Aerial duels", (_is("Duel", "duel_type", "Aerial Lost"), *_AERIAL_WON)),
+    KeyStat("Aerial duels won", _AERIAL_WON, of="Aerial duels"),
     KeyStat("Interceptions", (Term("Interception"),)),
     KeyStat(
         "Interceptions won",
@@ -108,7 +119,11 @@ KEY_STATS = (
         of="Interceptions",
     ),
     KeyStat("Pressures", (Term("Pressure"),)),
-    KeyStat("Ball recoveries", (Term("Ball Recovery"),)),
+    KeyStat(
+        "Ball recoveries",
+        (Term("Ball Recovery"),),
+        minus=(_is("Ball Recovery", "ball_recovery_recovery_failure", "true"),),
+    ),
     KeyStat("Clearances", (Term("Clearance"),)),
     KeyStat("Blocks", (Term("Block"),)),
     KeyStat("Fouls committed", (Term("Foul Committed"),)),

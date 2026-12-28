@@ -22,6 +22,7 @@ from app.api.services.event_counts import (
     goalkeeping,
     in_sections,
     key_stats,
+    metric_stats,
     with_values,
     without_keeping,
 )
@@ -50,6 +51,7 @@ def _per_90(value: float, minutes: float) -> float:
 
 def _placed(
     stored: Mapping[str, int],
+    metrics: Mapping[str, float],
     layout: Layout,
     *,
     keeper: bool,
@@ -67,7 +69,8 @@ def _placed(
         goals_conceded=goals_conceded,
         xg_faced=xg_faced,
     )
-    placed = in_sections(with_values(key_stats(stored), values), layout)
+    combined = key_stats(stored) + metric_stats(metrics, stored)
+    placed = in_sections(with_values(combined, values), layout)
     return placed if keeper else without_keeping(placed)
 
 
@@ -75,6 +78,7 @@ def _totals(
     row: PlayerCompetitionSeasonStats | PlayerCareerStats,
     counts: list[CountRow],
     stored: Mapping[str, int],
+    metrics: Mapping[str, float],
     layout: Layout,
     *,
     keeper: bool,
@@ -119,6 +123,7 @@ def _totals(
             )
             for name, group, total, pct in _placed(
                 stored,
+                metrics,
                 layout,
                 keeper=keeper,
                 xg=xg,
@@ -177,6 +182,7 @@ class PlayerService:
             return None
         counts = self.repo.season_counts(player_id)
         stored = self.repo.season_key_stats(player_id)
+        metrics = self.repo.season_metrics(player_id)
         career = self.repo.career_stats(player_id)
         layout = StatGroupRepository(self.session).layout()
         # Kept goal in any match: every row gets the Goalkeeping section.
@@ -193,6 +199,7 @@ class PlayerService:
                         row,
                         counts.get(row.competition_season_id, []),
                         stored.get(row.competition_season_id, {}),
+                        metrics.get(row.competition_season_id, {}),
                         layout,
                         keeper=keeper,
                     ).model_dump(),
@@ -204,6 +211,7 @@ class PlayerService:
                     career,
                     self.repo.career_counts(player_id),
                     self.repo.career_key_stats(player_id),
+                    self.repo.career_metrics(player_id),
                     layout,
                     keeper=keeper,
                 )
@@ -272,6 +280,7 @@ class PlayerService:
                 # The Goalkeeping section only if they kept goal in this match.
                 for name, group, count, pct in _placed(
                     self.repo.match_key_stats(player_id, match_id),
+                    self.repo.match_metrics(player_id, match_id),
                     StatGroupRepository(self.session).layout(),
                     keeper=stats.minutes_in_goal > 0,
                     xg=stats.xg,

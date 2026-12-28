@@ -7,6 +7,7 @@ A count row is (type_name, qualifier, value, count); see core.key_stats.
 from collections.abc import Iterable, Mapping
 
 from app.core.key_stats import KEY_STATS, CountRow
+from app.core.metrics import METRICS
 
 # (name, total, pct): a key stat, or a value such as xG placed like one.
 Stat = tuple[str, float, float | None]
@@ -46,12 +47,40 @@ def by_type(rows: Iterable[CountRow]) -> list[tuple[CountRow, list[CountRow]]]:
     ]
 
 
+def metric_stats(
+    stored_metrics: Mapping[str, float],
+    stored_key_stats: Mapping[str, int] | None = None,
+    *,
+    team: bool = False,
+) -> list[Stat]:
+    """(name, total, pct) for every registered metric, in METRICS order, from
+    stored float totals. A missing metric reads as 0.0."""
+    key_totals = stored_key_stats or {}
+    metrics = [m for m in METRICS if (not m.player_only if team else not m.team_only)]
+    result: list[Stat] = []
+    for m in metrics:
+        total = stored_metrics.get(m.key, 0.0)
+        if m.of:
+            base: float = (
+                key_totals[m.of]
+                if m.of in key_totals
+                else stored_metrics.get(m.of, 0.0)
+            )
+            pct = round(100.0 * total / base, 1) if base else None
+        else:
+            pct = None
+        result.append((m.name, total, pct))
+    return result
+
+
 # The section of a key stat without a stat_group_member row: shown last.
 OTHER = "Other"
 
 # Key stats with a percentage (a share of another stat). Their pct is null
 # when that stat is 0, so pages decide on columns from this, not the values.
-RATED = frozenset(s.name for s in KEY_STATS if s.of)
+RATED = frozenset(s.name for s in KEY_STATS if s.of) | frozenset(
+    m.name for m in METRICS if m.of
+)
 
 Layout = dict[str, list[tuple[str, int, int]]]
 
@@ -64,7 +93,9 @@ def with_values(stats: list[Stat], values: Mapping[str, float]) -> list[Stat]:
 
 
 # Stats added by with_values: decimals, such as xG, rather than counts.
-DECIMAL = frozenset({"xG", "xGA", "xG faced", "Goals prevented"})
+DECIMAL = frozenset({"xG", "xGA", "xG faced", "Goals prevented"}) | frozenset(
+    m.name for m in METRICS if m.decimal
+)
 
 GOALKEEPING = "Goalkeeping"
 

@@ -370,3 +370,47 @@ class PlayerCareerKeyStatValue(SQLModel, table=True):
     )
     name: str = Field(max_length=100, primary_key=True)
     total: int
+
+
+class PlayerMatchMetric(SQLModel, table=True):
+    __tablename__ = "player_match_metric"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["player_id", "match_id"],
+            ["player_match_stats.player_id", "player_match_stats.match_id"],
+            ondelete="CASCADE",
+        ),
+    )
+    player_id: uuid.UUID = Field(primary_key=True)
+    match_id: uuid.UUID = Field(primary_key=True)
+    name: str = Field(max_length=100, primary_key=True)
+    total: float
+
+
+class PlayerCompetitionSeasonMetric(SQLModel, table=True):
+    __tablename__ = "player_competition_season_metric"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["player_id", "competition_season_id"],
+            [
+                "player_competition_season_stats.player_id",
+                "player_competition_season_stats.competition_season_id",
+            ],
+            ondelete="CASCADE",
+        ),
+    )
+    player_id: uuid.UUID = Field(primary_key=True)
+    competition_season_id: uuid.UUID = Field(primary_key=True)
+    name: str = Field(max_length=100, primary_key=True)
+    total: float
+
+
+class PlayerCareerMetric(SQLModel, table=True):
+    __tablename__ = "player_career_metric"
+    player_id: uuid.UUID = Field(
+        foreign_key="player_career_stats.player_id",
+        primary_key=True,
+        ondelete="CASCADE",
+    )
+    name: str = Field(max_length=100, primary_key=True)
+    total: float

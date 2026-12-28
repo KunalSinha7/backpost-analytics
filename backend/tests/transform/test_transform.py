@@ -418,13 +418,18 @@ def test_events_are_parsed_from_the_nested_payload(db: Session) -> None:
     passed, receipt, shot = (by_id[f"97010-ev-{n}"] for n in (2, 3, 4))
     assert passed.type_name == "Pass"
     assert (passed.end_location_x, passed.end_location_y) == (100.0, 30.0)
+    assert passed.end_location_z is None
     assert (passed.pass_length, passed.pass_height) == (20.5, "Ground Pass")
     assert passed.pass_shot_assist is True
     assert db.get(Player, passed.pass_recipient_id).name == "Alice"
     assert db.get(Player, passed.player_id).name == "Bob"
     assert receipt.type_name == "Ball Receipt*"
     assert receipt.end_location_x is None and receipt.pass_recipient_id is None
-    assert (shot.end_location_x, shot.end_location_y) == (120.0, 38.0)
+    assert (shot.end_location_x, shot.end_location_y, shot.end_location_z) == (
+        120.0,
+        38.0,
+        1.0,
+    )
     assert (shot.shot_statsbomb_xg, shot.shot_outcome) == (0.25, "Goal")
     # Assist links point at events of the same match.
     assert shot.key_pass_event_id == passed.id
@@ -473,6 +478,61 @@ def test_event_graph_is_derived_within_the_match(db: Session) -> None:
     ]
     keeper = next(f for f in frames if f.is_keeper)
     assert db.get(Player, keeper.player_id).name == "Keeper"
+
+
+def test_aerial_and_ball_recovery_flags_are_extracted(db: Session) -> None:
+    match_id = store_and_transform(
+        db,
+        97070,
+        matches=match_payload(97070),
+        events=events_payload(
+            event_payload(
+                1,
+                event_id="97070-ev-1",
+                type_name="Pass",
+                player=ALICE,
+                **{"pass": {"aerial_won": True}},
+            ),
+            event_payload(
+                2,
+                event_id="97070-ev-2",
+                type_name="Clearance",
+                player=ALICE,
+                clearance={"aerial_won": True},
+            ),
+            event_payload(
+                3,
+                event_id="97070-ev-3",
+                type_name="Shot",
+                player=ALICE,
+                shot={"aerial_won": True, "statsbomb_xg": 0.1},
+            ),
+            event_payload(
+                4,
+                event_id="97070-ev-4",
+                type_name="Miscontrol",
+                player=ALICE,
+                miscontrol={"aerial_won": True},
+            ),
+            event_payload(
+                5,
+                event_id="97070-ev-5",
+                type_name="Ball Recovery",
+                player=BOB,
+                ball_recovery={"recovery_failure": True, "offensive": True},
+            ),
+        ),
+    )
+    by_id = {
+        e.statsbomb_id: e
+        for e in db.exec(select(Event).where(Event.match_id == match_id)).all()
+    }
+    assert by_id["97070-ev-1"].pass_aerial_won is True
+    assert by_id["97070-ev-2"].clearance_aerial_won is True
+    assert by_id["97070-ev-3"].shot_aerial_won is True
+    assert by_id["97070-ev-4"].miscontrol_aerial_won is True
+    assert by_id["97070-ev-5"].ball_recovery_recovery_failure is True
+    assert by_id["97070-ev-5"].ball_recovery_offensive is True
 
 
 def test_events_without_tactics_get_no_formation(db: Session) -> None:

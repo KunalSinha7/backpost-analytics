@@ -59,6 +59,12 @@ FLAGS = (
     "foul_won_advantage",
     "foul_won_defensive",
     "foul_won_penalty",
+    "pass_aerial_won",
+    "clearance_aerial_won",
+    "shot_aerial_won",
+    "miscontrol_aerial_won",
+    "ball_recovery_recovery_failure",
+    "ball_recovery_offensive",
 )
 
 # Unpivots an event (alias e) into its count keys: ('', '') for the type

@@ -21,6 +21,7 @@ from app.api.services.event_counts import (
     goalkeeping,
     in_sections,
     key_stats,
+    metric_stats,
     section_last,
     with_values,
 )
@@ -46,6 +47,7 @@ def _per_match(total: float, matches: int) -> float:
 
 def _placed(
     stored: Mapping[str, int],
+    metrics: Mapping[str, float],
     layout: Layout,
     *,
     xg_for: float,
@@ -61,7 +63,8 @@ def _placed(
         goals_conceded=goals_against,
         xg_faced=xg_against,
     )
-    placed = in_sections(with_values(key_stats(stored, team=True), values), layout)
+    combined = key_stats(stored, team=True) + metric_stats(metrics, stored, team=True)
+    placed = in_sections(with_values(combined, values), layout)
     return section_last(placed, GOALKEEPING)
 
 
@@ -69,6 +72,7 @@ def _totals(
     row: TeamTotalsBase,
     counts: list[CountRow],
     stored: Mapping[str, int],
+    metrics: Mapping[str, float],
     layout: Layout,
 ) -> TeamStatsTotals:
     played = row.matches_played
@@ -106,6 +110,7 @@ def _totals(
             )
             for name, group, total, pct in _placed(
                 stored,
+                metrics,
                 layout,
                 xg_for=row.xg_for,
                 xg_against=row.xg_against,
@@ -143,6 +148,7 @@ class TeamService:
             return None
         counts = self.repo.season_counts(team_id)
         stored = self.repo.season_key_stats(team_id)
+        metrics = self.repo.season_metrics(team_id)
         career = self.repo.career_stats(team_id)
         layout = StatGroupRepository(self.session).layout()
         return TeamStatsPublic(
@@ -157,6 +163,7 @@ class TeamService:
                         row,
                         counts.get(row.competition_season_id, []),
                         stored.get(row.competition_season_id, {}),
+                        metrics.get(row.competition_season_id, {}),
                         layout,
                     ).model_dump(),
                 )
@@ -167,6 +174,7 @@ class TeamService:
                     career,
                     self.repo.career_counts(team_id),
                     self.repo.career_key_stats(team_id),
+                    self.repo.career_metrics(team_id),
                     layout,
                 )
                 if career
@@ -214,6 +222,7 @@ class TeamService:
                 )
                 for name, group, count, pct in _placed(
                     self.repo.match_key_stats(team_id, match_id),
+                    self.repo.match_metrics(team_id, match_id),
                     StatGroupRepository(self.session).layout(),
                     xg_for=summary.xg_for,
                     xg_against=summary.xg_against,

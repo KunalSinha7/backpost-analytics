@@ -67,6 +67,9 @@ PLAYER_TABLES = [
     "player_match_key_stat",
     "player_competition_season_key_stat",
     "player_career_key_stat",
+    "player_match_metric",
+    "player_competition_season_metric",
+    "player_career_metric",
 ]
 TEAM_TABLES = [table.replace("player", "team") for table in PLAYER_TABLES]
 STATS_TABLES = PLAYER_TABLES + TEAM_TABLES
@@ -293,6 +296,33 @@ def _assert_sums(db: Session) -> None:
             "SELECT team_id, name, total FROM team_career_key_stat",
             "SELECT team_id, name, sum(total)"
             " FROM team_competition_season_key_stat GROUP BY 1, 2",
+        ),
+        "season metrics": (
+            "SELECT player_id, competition_season_id, name, round(total::numeric, 6)"
+            " FROM player_competition_season_metric",
+            "SELECT s.player_id, s.competition_season_id, m.name,"
+            " round(sum(m.total)::numeric, 6)"
+            " FROM player_match_stats s JOIN player_match_metric m"
+            " USING (player_id, match_id) GROUP BY 1, 2, 3",
+        ),
+        "career metrics": (
+            "SELECT player_id, name, round(total::numeric, 6)"
+            " FROM player_career_metric",
+            "SELECT player_id, name, round(sum(total)::numeric, 6)"
+            " FROM player_competition_season_metric GROUP BY 1, 2",
+        ),
+        "team season metrics": (
+            "SELECT team_id, competition_season_id, name, round(total::numeric, 6)"
+            " FROM team_competition_season_metric",
+            "SELECT s.team_id, s.competition_season_id, m.name,"
+            " round(sum(m.total)::numeric, 6)"
+            " FROM team_match_stats s JOIN team_match_metric m"
+            " USING (team_id, match_id) GROUP BY 1, 2, 3",
+        ),
+        "team career metrics": (
+            "SELECT team_id, name, round(total::numeric, 6) FROM team_career_metric",
+            "SELECT team_id, name, round(sum(total)::numeric, 6)"
+            " FROM team_competition_season_metric GROUP BY 1, 2",
         ),
     }
     for name, (stored, expected) in checks.items():
@@ -1892,3 +1922,81 @@ def test_every_promoted_event_qualifier_is_counted() -> None:
         "under_pressure"
     }
     assert not set(QUALIFIERS) & set(FLAGS)
+
+
+def test_aerial_duels_ball_recoveries_and_crosses_completed(db: Session) -> None:
+    home = _team(165)
+    player = _player(165)
+    incomplete = {"outcome": {"id": 9, "name": "Incomplete"}}
+    lineup = [lineup_player(*player)]
+    events = [
+        {"player": player, "pass": {"cross": True}},
+        {"player": player, "pass": {"cross": True, **incomplete}},
+        {"player": player, "pass": {"aerial_won": True}},
+        {
+            "player": player,
+            "type_name": "Duel",
+            "duel": {"type": {"id": 10, "name": "Aerial Lost"}},
+        },
+        {"player": player, "type_name": "Ball Recovery"},
+        {
+            "player": player,
+            "type_name": "Ball Recovery",
+            "ball_recovery": {"recovery_failure": True},
+        },
+        # Shootout cross must be excluded.
+        {"player": player, "period": 5, "pass": {"cross": True}},
+    ]
+    _store_match(db, 94165, lineup, events, competition_id=94165, home=home)
+    run_stats_jobs(db)
+
+    player_id = _player_id(db, player)
+    team_id = _team_id(db, home)
+    for table, key, entity_id in (
+        ("player_match_key_stat", "player_id", player_id),
+        ("player_competition_season_key_stat", "player_id", player_id),
+        ("player_career_key_stat", "player_id", player_id),
+        ("team_match_key_stat", "team_id", team_id),
+        ("team_competition_season_key_stat", "team_id", team_id),
+        ("team_career_key_stat", "team_id", team_id),
+    ):
+        stored = dict(
+            db.execute(
+                text(f"SELECT name, total FROM {table} WHERE {key} = :e"),
+                {"e": entity_id},
+            ).all()
+        )
+        assert stored["Crosses"] == 2, table
+        assert stored["Aerial duels"] == 2, table
+        assert stored["Aerial duels won"] == 1, table
+        assert stored["Ball recoveries"] == 1, table
+
+    for table, key, entity_id in (
+        ("player_match_metric", "player_id", player_id),
+        ("player_competition_season_metric", "player_id", player_id),
+        ("player_career_metric", "player_id", player_id),
+        ("team_match_metric", "team_id", team_id),
+        ("team_competition_season_metric", "team_id", team_id),
+        ("team_career_metric", "team_id", team_id),
+    ):
+        stored = dict(
+            db.execute(
+                text(f"SELECT name, total FROM {table} WHERE {key} = :e"),
+                {"e": entity_id},
+            ).all()
+        )
+        assert stored == {"Crosses completed": 1.0}, table
+    _assert_sums(db)
+
+    # Removing the player clears their metric rows through the rollup cascade.
+    _store_match(db, 94165, [], [], competition_id=94165, home=home)
+    run_stats_jobs(db)
+    for table in (
+        "player_match_metric",
+        "player_competition_season_metric",
+        "player_career_metric",
+    ):
+        assert not db.execute(
+            text(f"SELECT 1 FROM {table} WHERE player_id = :p"), {"p": player_id}
+        ).first(), table
+    _assert_sums(db)
