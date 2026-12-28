@@ -1,6 +1,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import type { ColumnDef } from "@tanstack/react-table"
+import { X } from "lucide-react"
 import { useState } from "react"
 import type { LineupPublic } from "@/client"
 import { SoccerService } from "@/client"
@@ -8,6 +9,9 @@ import {
   DataTable,
   type DataTableFeatures,
 } from "@/components/Common/DataTable"
+import { FilterBar } from "@/components/Common/FilterBar"
+import { SectionBlock } from "@/components/Common/SectionBlock"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 
 const columns: ColumnDef<DataTableFeatures, LineupPublic>[] = [
@@ -15,7 +19,7 @@ const columns: ColumnDef<DataTableFeatures, LineupPublic>[] = [
     accessorKey: "jersey_number",
     header: "#",
     cell: ({ row }) => (
-      <span className="font-mono text-xs font-medium w-6 inline-block">
+      <span className="tabular-nums text-xs font-medium text-muted-foreground w-6 inline-block">
         {row.original.jersey_number}
       </span>
     ),
@@ -24,7 +28,6 @@ const columns: ColumnDef<DataTableFeatures, LineupPublic>[] = [
     accessorKey: "player_name",
     header: "Player",
     cell: ({ row }) => (
-      // The player's page for this match, not their season.
       <Link
         to="/player/$playerId/match/$matchId"
         params={{
@@ -57,6 +60,16 @@ const columns: ColumnDef<DataTableFeatures, LineupPublic>[] = [
   },
 ]
 
+function getTeamSortRank(
+  teamName: string,
+  homeTeamName?: string,
+  awayTeamName?: string,
+): number {
+  if (homeTeamName && teamName === homeTeamName) return 0
+  if (awayTeamName && teamName === awayTeamName) return 1
+  return 2
+}
+
 interface TeamPanelProps {
   teamName: string
   players: LineupPublic[]
@@ -68,51 +81,65 @@ function TeamPanel({ teamName, players }: TeamPanelProps) {
   const hasStartedData = starters.length > 0
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <h3 className="font-semibold text-sm">{teamName}</h3>
-        <span className="text-xs text-muted-foreground">
-          {players.length} players
+    <SectionBlock
+      title={teamName}
+      headingLevel="h3"
+      className="min-w-0"
+      right={
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {players.length} {players.length === 1 ? "player" : "players"}
         </span>
-      </div>
-
-      {hasStartedData ? (
-        <>
-          <div>
-            <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">
-              Starting XI ({starters.length})
-            </p>
-            <DataTable
-              columns={columns}
-              data={starters}
-              pageSize={starters.length}
-            />
-          </div>
-          {bench.length > 0 && (
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1">
-                Bench ({bench.length})
+      }
+    >
+      <div className="flex flex-col gap-5 min-w-0">
+        {hasStartedData ? (
+          <>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-muted-foreground tabular-nums mb-1.5">
+                Starting XI ({starters.length})
               </p>
               <DataTable
                 columns={columns}
-                data={bench}
-                pageSize={bench.length}
+                data={starters}
+                pageSize={starters.length}
               />
             </div>
-          )}
-        </>
-      ) : (
-        <DataTable columns={columns} data={players} pageSize={players.length} />
-      )}
-    </div>
+            {bench.length > 0 && (
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-muted-foreground tabular-nums mb-1.5">
+                  Bench ({bench.length})
+                </p>
+                <DataTable
+                  columns={columns}
+                  data={bench}
+                  pageSize={bench.length}
+                />
+              </div>
+            )}
+          </>
+        ) : (
+          <DataTable
+            columns={columns}
+            data={players}
+            pageSize={players.length}
+          />
+        )}
+      </div>
+    </SectionBlock>
   )
 }
 
 interface LineupTableProps {
   matchId: string
+  homeTeamName?: string
+  awayTeamName?: string
 }
 
-export function LineupTable({ matchId }: LineupTableProps) {
+export function LineupTable({
+  matchId,
+  homeTeamName,
+  awayTeamName,
+}: LineupTableProps) {
   const { data } = useSuspenseQuery({
     queryKey: ["lineups", matchId],
     queryFn: () => SoccerService.readLineups({ matchId }),
@@ -129,41 +156,55 @@ export function LineupTable({ matchId }: LineupTableProps) {
   }
 
   const searchLower = playerSearch.toLowerCase()
-  const byTeam = data.data
-    .filter(
-      (p) =>
-        playerSearch === "" ||
-        p.player_name.toLowerCase().includes(searchLower),
-    )
-    .reduce<Record<string, LineupPublic[]>>((acc, p) => {
+  const filteredPlayers = data.data.filter(
+    (p) =>
+      playerSearch === "" || p.player_name.toLowerCase().includes(searchLower),
+  )
+
+  const byTeam = filteredPlayers.reduce<Record<string, LineupPublic[]>>(
+    (acc, p) => {
       const team = p.team_name ?? "Unknown"
       if (!acc[team]) acc[team] = []
       acc[team].push(p)
       return acc
-    }, {})
+    },
+    {},
+  )
 
-  const teams = Object.entries(byTeam).sort(([a], [b]) => a.localeCompare(b))
+  const teams = Object.entries(byTeam).sort(([a], [b]) => {
+    const rankDifference =
+      getTeamSortRank(a, homeTeamName, awayTeamName) -
+      getTeamSortRank(b, homeTeamName, awayTeamName)
+    return rankDifference !== 0 ? rankDifference : a.localeCompare(b)
+  })
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
-        <Input
-          placeholder="Search player…"
-          value={playerSearch}
-          onChange={(e) => setPlayerSearch(e.target.value)}
-          className="w-64 h-8 text-sm"
-        />
-        {playerSearch && (
-          <button
-            type="button"
-            onClick={() => setPlayerSearch("")}
-            className="text-xs text-muted-foreground hover:text-foreground underline"
-          >
-            Clear
-          </button>
-        )}
-      </div>
-      <div className="grid grid-cols-2 gap-6">
+    <div className="flex flex-col gap-5 min-w-0">
+      <FilterBar
+        count={`${filteredPlayers.length} of ${data.count} ${data.count === 1 ? "player" : "players"}`}
+      >
+        <div className="relative flex items-center">
+          <Input
+            placeholder="Search player…"
+            value={playerSearch}
+            onChange={(e) => setPlayerSearch(e.target.value)}
+            className="w-64 h-8 pr-8 text-sm"
+          />
+          {playerSearch && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Clear search"
+              onClick={() => setPlayerSearch("")}
+              className="absolute right-0.5 h-7 w-7 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
+      </FilterBar>
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         {teams.map(([teamName, players]) => (
           <TeamPanel key={teamName} teamName={teamName} players={players} />
         ))}

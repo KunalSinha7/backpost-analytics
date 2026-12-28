@@ -9,6 +9,7 @@ import {
   type DataTableFeatures,
   sortableOnly,
 } from "@/components/Common/DataTable"
+import { FilterBar } from "@/components/Common/FilterBar"
 import {
   Select,
   SelectContent,
@@ -16,10 +17,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useTablePageSize } from "@/hooks/useTablePageSize"
 import { type SortOrder, toSortingState } from "@/lib/search"
 
-// The columns the events endpoint can order by.
 export const EVENT_SORT_COLUMNS = [
   "index",
   "period",
@@ -38,25 +43,57 @@ function formatLocation(
   return `${x.toFixed(1)}, ${y.toFixed(1)}`
 }
 
+interface HeaderTooltipProps {
+  label: string
+  description: string
+  focusable?: boolean
+}
+
+function HeaderTooltip({
+  label,
+  description,
+  focusable = false,
+}: HeaderTooltipProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        {focusable ? (
+          <button
+            type="button"
+            className="cursor-help underline decoration-dotted decoration-muted-foreground/60 underline-offset-4 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 rounded-sm"
+          >
+            {label}
+          </button>
+        ) : (
+          <span className="cursor-help underline decoration-dotted decoration-muted-foreground/60 underline-offset-4">
+            {label}
+          </span>
+        )}
+      </TooltipTrigger>
+      <TooltipContent sideOffset={4}>{description}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
   {
     accessorKey: "index",
     header: "#",
     cell: ({ row }) => (
-      <span className="font-mono text-xs text-muted-foreground">
+      <span className="tabular-nums text-xs text-muted-foreground">
         {row.original.index}
       </span>
     ),
   },
   {
     accessorKey: "period",
-    header: "P",
-    cell: ({ row }) => row.original.period,
+    header: () => <HeaderTooltip label="P" description="Period" />,
+    cell: ({ row }) => (
+      <span className="tabular-nums">{row.original.period}</span>
+    ),
   },
   {
     id: "time",
-    // The server orders by the event's index, which is match order; an
-    // accessor is what makes the column sortable at all.
     accessorFn: (row) => row.index,
     header: "Time",
     cell: ({ row }) => (
@@ -68,9 +105,11 @@ export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
   },
   {
     accessorKey: "possession",
-    header: "Poss",
+    header: () => (
+      <HeaderTooltip label="Poss" description="Possession sequence" />
+    ),
     cell: ({ row }) => (
-      <span className="font-mono text-xs text-muted-foreground">
+      <span className="tabular-nums text-xs text-muted-foreground">
         {row.original.possession ?? "—"}
       </span>
     ),
@@ -92,8 +131,6 @@ export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
     cell: ({ row }) => {
       const { player, player_id, match_id } = row.original
       if (!player || !player_id) return player ?? "—"
-      // The player's page for this match. Stops the click so the row's own
-      // handler (the visualizer) doesn't also navigate.
       return (
         <Link
           to="/player/$playerId/match/$matchId"
@@ -117,27 +154,44 @@ export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
   },
   {
     accessorKey: "duration",
-    header: "Dur",
+    header: () => (
+      <HeaderTooltip label="Dur" description="Duration (seconds)" />
+    ),
     cell: ({ row }) => {
-      const d = row.original.duration
+      const duration = row.original.duration
       return (
-        <span className="font-mono text-xs text-muted-foreground">
-          {d != null ? d.toFixed(2) : "—"}
+        <span className="tabular-nums text-xs text-muted-foreground">
+          {duration != null ? duration.toFixed(2) : "—"}
         </span>
       )
     },
   },
   {
     id: "flags",
-    header: "Flags",
+    header: () => (
+      <HeaderTooltip
+        label="Flags"
+        description="UP: Under pressure · OC: Off camera · Out: Ball out"
+        focusable
+      />
+    ),
     cell: ({ row }) => {
       const flags = [
         row.original.under_pressure && "UP",
         row.original.off_camera && "OC",
         row.original.out && "Out",
-      ].filter(Boolean)
+      ].filter((flag): flag is string => Boolean(flag))
       return flags.length ? (
-        <span className="text-xs text-amber-600">{flags.join(" ")}</span>
+        <span className="inline-flex items-center gap-1">
+          {flags.map((flag) => (
+            <span
+              key={flag}
+              className="rounded-sm border border-border bg-muted px-1.5 py-0.5 text-[11px] font-medium leading-none text-muted-foreground"
+            >
+              {flag}
+            </span>
+          ))}
+        </span>
       ) : null
     },
   },
@@ -145,7 +199,6 @@ export const eventColumns: ColumnDef<DataTableFeatures, EventPublic>[] = [
 
 const serverEventColumns = sortableOnly(eventColumns, EVENT_SORT_COLUMNS)
 
-// Where a click on an event row goes: its possession on the Visualize tab.
 export const visualizeEvent = (matchId: string, event: EventPublic) => ({
   to: "/match/$matchId/visualize" as const,
   params: { matchId },
@@ -222,16 +275,21 @@ export function EventTable({
     ...new Set(allEvents.data.map((e) => String(e.period))),
   ].sort()
 
+  const hasActiveFilters =
+    typeFilter !== "all" || teamFilter !== "all" || periodFilter !== "all"
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap gap-3 items-center">
+    <div className="flex flex-col gap-4 min-w-0">
+      <FilterBar
+        count={`${data.count.toLocaleString()} ${data.count === 1 ? "event" : "events"}`}
+      >
         <Select
           value={typeFilter}
           onValueChange={(v) =>
             setFilter({ type: v === "all" ? undefined : v })
           }
         >
-          <SelectTrigger className="w-44 h-8 text-sm">
+          <SelectTrigger size="sm" className="w-44 text-sm">
             <SelectValue placeholder="Event type" />
           </SelectTrigger>
           <SelectContent>
@@ -250,7 +308,7 @@ export function EventTable({
             setFilter({ team: v === "all" ? undefined : v })
           }
         >
-          <SelectTrigger className="w-40 h-8 text-sm">
+          <SelectTrigger size="sm" className="w-40 text-sm">
             <SelectValue placeholder="Team" />
           </SelectTrigger>
           <SelectContent>
@@ -269,7 +327,7 @@ export function EventTable({
             setFilter({ period: v === "all" ? undefined : Number(v) })
           }
         >
-          <SelectTrigger className="w-32 h-8 text-sm">
+          <SelectTrigger size="sm" className="w-32 text-sm">
             <SelectValue placeholder="Period" />
           </SelectTrigger>
           <SelectContent>
@@ -282,9 +340,7 @@ export function EventTable({
           </SelectContent>
         </Select>
 
-        {(typeFilter !== "all" ||
-          teamFilter !== "all" ||
-          periodFilter !== "all") && (
+        {hasActiveFilters && (
           <button
             type="button"
             onClick={() => {
@@ -296,7 +352,7 @@ export function EventTable({
             Clear filters
           </button>
         )}
-      </div>
+      </FilterBar>
 
       <DataTable
         columns={serverEventColumns}
