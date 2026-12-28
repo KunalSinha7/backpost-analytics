@@ -13,3 +13,5 @@ backend/app/frontend/
 .DS_Store
 .omc/
 .serena/
+.worktrees/
+.superpowers/
