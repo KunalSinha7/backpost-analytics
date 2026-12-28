@@ -37,6 +37,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "form-data": "4.0.7",
+    "gifenc": "^1.0.3",
     "lucide-react": "^1.94.0",
     "radix-ui": "^1.9.1",
     "react": "^19.3.1",

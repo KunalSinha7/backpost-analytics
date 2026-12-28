@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
-import { Loader2 } from "lucide-react"
+import { Download, Loader2 } from "lucide-react"
 import {
   type KeyboardEvent,
   Suspense,
@@ -19,6 +19,7 @@ import {
 } from "@/components/Events/EventFilterPanel"
 import { NoMatchEvents } from "@/components/Events/NoMatchEvents"
 import PendingTable from "@/components/Pending/PendingTable"
+import { ExportGifDialog } from "@/components/Pitch/ExportGifDialog"
 import {
   PitchAnimationLayer,
   PitchBottomCaption,
@@ -30,6 +31,7 @@ import {
   type PlaybackSpeed,
 } from "@/components/Pitch/PitchPlaybackBar"
 import { PitchSvg } from "@/components/Pitch/PitchSvg"
+import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useMatch } from "@/hooks/useMatch"
 import {
@@ -117,6 +119,7 @@ function MatchVisualizeContent({
   const [speed, setSpeed] = useState<PlaybackSpeed>(1)
   const [trailStyle, setTrailStyle] = useState<TrailStyle>("fading")
   const [currentTimeMs, setCurrentTimeMs] = useState(0)
+  const [exportOpen, setExportOpen] = useState(false)
   const lastFrameRef = useRef<number | null>(null)
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map())
 
@@ -315,6 +318,27 @@ function MatchVisualizeContent({
     (e) => e.location_x != null && e.location_y != null,
   )
 
+  const sequenceLabel = useMemo(() => {
+    if (filters.sequence === "possession" && filters.possession != null) {
+      return `Possession #${filters.possession}`
+    }
+    if (
+      filters.sequence === "index" &&
+      filters.from != null &&
+      filters.to != null
+    ) {
+      return `Index ${filters.from}–${filters.to}`
+    }
+    if (isDefaultShot) return "Shots"
+    if (filters.types?.length === 1) return filters.types[0]
+    return "Filtered events"
+  }, [filters, isDefaultShot])
+
+  const matchTitle =
+    match.home_score != null && match.away_score != null
+      ? `${match.home_team} ${match.home_score} – ${match.away_score} ${match.away_team}`
+      : `${match.home_team} vs ${match.away_team}`
+
   const selectedCoords = selectedEvent ? formatCoords(selectedEvent) : null
 
   return (
@@ -377,6 +401,19 @@ function MatchVisualizeContent({
                 </TabsTrigger>
               </TabsList>
             </Tabs>
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 gap-1.5 px-3 text-xs"
+              disabled={timeline.plottableCount === 0}
+              onClick={() => {
+                setIsPlaying(false)
+                setExportOpen(true)
+              }}
+            >
+              <Download className="size-3.5" />
+              Export GIF
+            </Button>
           </div>
         </div>
 
@@ -603,6 +640,19 @@ function MatchVisualizeContent({
             </SectionBlock>
           </div>
         </div>
+
+        <ExportGifDialog
+          open={exportOpen}
+          onOpenChange={setExportOpen}
+          timeline={timeline}
+          defaultTrailStyle={trailStyle}
+          matchTitle={matchTitle}
+          homeTeam={orderedTeams[0] ?? match.home_team}
+          awayTeam={orderedTeams[1] ?? match.away_team}
+          sequenceLabel={sequenceLabel}
+          jerseyByPlayerId={jerseyByPlayerId}
+          jerseyByPlayerName={jerseyByPlayerName}
+        />
       </div>
     </Suspense>
   )
