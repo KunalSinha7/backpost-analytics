@@ -20,7 +20,7 @@ Key = tuple[uuid.UUID, uuid.UUID]
 # and, at Goalkeeper, toward the minutes in goal ('goal'), each a union of its
 # own.
 #
-# While in goal: the opponent's shots (xG faced, and of those on target) and
+# While in goal: the opponent's shots (xG faced) and
 # the goals against the player's team, the opponent's and own goals. A clean
 # sheet is at least 60 minutes in goal, conceding
 # none of them, as in the Premier League's rule.
@@ -90,10 +90,6 @@ in_goal AS (
            sum(shot_statsbomb_xg) FILTER (
                WHERE type_name = 'Shot' AND team_id <> own_team_id
            ) AS xg_faced,
-           sum(shot_statsbomb_xg) FILTER (
-               WHERE type_name = 'Shot' AND team_id <> own_team_id
-                 AND shot_outcome IN ('Goal', 'Saved', 'Saved to Post')
-           ) AS xg_faced_on_target,
            count(*) FILTER (
                WHERE (type_name = 'Shot' AND shot_outcome = 'Goal'
                       AND team_id <> own_team_id)
@@ -110,14 +106,14 @@ shots AS (
 INSERT INTO player_match_stats (
     player_id, match_id, competition_season_id, team_id, started,
     jersey_number, appeared, minutes_played, xg,
-    minutes_in_goal, goals_conceded, clean_sheet, xg_faced, xg_faced_on_target
+    minutes_in_goal, goals_conceded, clean_sheet, xg_faced
 )
 SELECT l.player_id, l.match_id, m.competition_season_id, l.team_id, l.started,
        l.jersey_number, p.lineup_id IS NOT NULL, coalesce(p.seconds, 0) / 60.0,
        coalesce(x.xg, 0),
        coalesce(p.in_goal, 0) / 60.0, coalesce(g.conceded, 0),
        coalesce(p.in_goal, 0) >= 60 * 60 AND coalesce(g.conceded, 0) = 0,
-       coalesce(g.xg_faced, 0), coalesce(g.xg_faced_on_target, 0)
+       coalesce(g.xg_faced, 0)
 FROM lineup l
 JOIN soccer_match m ON m.id = l.match_id
 LEFT JOIN played p ON p.lineup_id = l.id
@@ -144,11 +140,11 @@ GROUP BY e.player_id, e.match_id, e.type_name, q.qualifier, q.value
 _SEASON_ROW = """
 INSERT INTO player_competition_season_stats (
     player_id, competition_season_id, appearances, minutes_played, xg,
-    minutes_in_goal, goals_conceded, clean_sheets, xg_faced, xg_faced_on_target
+    minutes_in_goal, goals_conceded, clean_sheets, xg_faced
 )
 SELECT player_id, competition_season_id, count(*) FILTER (WHERE appeared),
        sum(minutes_played), sum(xg), sum(minutes_in_goal), sum(goals_conceded),
-       count(*) FILTER (WHERE clean_sheet), sum(xg_faced), sum(xg_faced_on_target)
+       count(*) FILTER (WHERE clean_sheet), sum(xg_faced)
 FROM player_match_stats
 WHERE player_id = :entity_id AND competition_season_id = :competition_season_id
 GROUP BY player_id, competition_season_id
@@ -170,11 +166,10 @@ GROUP BY s.player_id, s.competition_season_id, c.type_name, c.qualifier, c.value
 _CAREER_ROW = """
 INSERT INTO player_career_stats (
     player_id, appearances, minutes_played, xg,
-    minutes_in_goal, goals_conceded, clean_sheets, xg_faced, xg_faced_on_target
+    minutes_in_goal, goals_conceded, clean_sheets, xg_faced
 )
 SELECT player_id, sum(appearances), sum(minutes_played), sum(xg),
-       sum(minutes_in_goal), sum(goals_conceded), sum(clean_sheets), sum(xg_faced),
-       sum(xg_faced_on_target)
+       sum(minutes_in_goal), sum(goals_conceded), sum(clean_sheets), sum(xg_faced)
 FROM player_competition_season_stats
 WHERE player_id = :entity_id
 GROUP BY player_id

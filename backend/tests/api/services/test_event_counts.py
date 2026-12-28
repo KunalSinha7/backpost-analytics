@@ -180,14 +180,12 @@ def test_goalkeeping_values_and_goals_prevented() -> None:
         stored,
         clean_sheets=1,
         goals_conceded=3,
-        xg_faced=4.0,
-        xg_faced_on_target=2.5,
+        xg_faced=2.5,
     ) == {
         "Clean sheets": 1,
         # Conceded counts an own goal; goals prevented doesn't, as it has no xG.
         "Goals conceded": 3,
-        "xG faced": 4.0,
-        # On target only: blocked and wide shots prevent nothing.
+        "xG faced": 2.5,
         "Goals prevented": 0.5,
     }
 

@@ -57,7 +57,6 @@ def _placed(
     clean_sheets: float,
     goals_conceded: float,
     xg_faced: float,
-    xg_faced_on_target: float,
 ) -> Placed:
     """The key stats with xG and the Goalkeeping values, in their sections.
     Only a player who has kept goal gets the Goalkeeping section, or the
@@ -67,7 +66,6 @@ def _placed(
         clean_sheets=clean_sheets,
         goals_conceded=goals_conceded,
         xg_faced=xg_faced,
-        xg_faced_on_target=xg_faced_on_target,
     )
     placed = in_sections(with_values(key_stats(stored), values), layout)
     return placed if keeper else without_keeping(placed)
@@ -127,7 +125,6 @@ def _totals(
                 clean_sheets=row.clean_sheets,
                 goals_conceded=row.goals_conceded,
                 xg_faced=row.xg_faced,
-                xg_faced_on_target=row.xg_faced_on_target,
             )
         ],
         stats=[line(row, breakdown) for row, breakdown in by_type(counts)],
@@ -281,7 +278,6 @@ class PlayerService:
                     clean_sheets=int(stats.clean_sheet),
                     goals_conceded=stats.goals_conceded,
                     xg_faced=stats.xg_faced,
-                    xg_faced_on_target=stats.xg_faced_on_target,
                 )
             ],
             stats=[

@@ -1312,10 +1312,6 @@ export type TeamCompetitionSeasonStatsPublic = {
      */
     clean_sheets?: number;
     /**
-     * Xg Against On Target
-     */
-    xg_against_on_target?: number;
-    /**
      * Goals For Per Match
      */
     goals_for_per_match: number;
@@ -1486,10 +1482,6 @@ export type TeamMatchPublic = {
      */
     xg_against: number;
     /**
-     * Xg Against On Target
-     */
-    xg_against_on_target: number;
-    /**
      * Key Stats
      */
     key_stats: Array<TeamMatchKeyStat>;
@@ -1565,10 +1557,6 @@ export type TeamMatchSummary = {
      * Xg Against
      */
     xg_against: number;
-    /**
-     * Xg Against On Target
-     */
-    xg_against_on_target: number;
 };
 
 /**
@@ -1729,10 +1717,6 @@ export type TeamStatsTotals = {
      * Clean Sheets
      */
     clean_sheets?: number;
-    /**
-     * Xg Against On Target
-     */
-    xg_against_on_target?: number;
     /**
      * Goals For Per Match
      */

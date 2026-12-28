@@ -22,26 +22,20 @@ Key = tuple[uuid.UUID, uuid.UUID]
 # scored no goals in, own goals included; a match without a score has none.
 _MATCH_ROWS = """
 WITH shots AS (
-    SELECT team_id, sum(shot_statsbomb_xg) AS xg,
-           sum(shot_statsbomb_xg) FILTER (
-               WHERE shot_outcome IN ('Goal', 'Saved', 'Saved to Post')
-           ) AS xg_on_target
-    FROM event
+    SELECT team_id, sum(shot_statsbomb_xg) AS xg FROM event
     WHERE match_id = :match_id AND period <> 5
     GROUP BY team_id
 )
 INSERT INTO team_match_stats (
     team_id, match_id, competition_season_id, opponent_id, is_home,
-    goals_for, goals_against, result, xg_for, xg_against, clean_sheet,
-    xg_against_on_target
+    goals_for, goals_against, result, xg_for, xg_against, clean_sheet
 )
 SELECT side.team_id, m.id, m.competition_season_id, side.opponent_id,
        side.is_home, side.goals_for, side.goals_against,
        CASE WHEN side.goals_for > side.goals_against THEN 'W'
             WHEN side.goals_for < side.goals_against THEN 'L'
             WHEN side.goals_for = side.goals_against THEN 'D' END,
-       coalesce(f.xg, 0), coalesce(a.xg, 0), coalesce(side.goals_against = 0, false),
-       coalesce(a.xg_on_target, 0)
+       coalesce(f.xg, 0), coalesce(a.xg, 0), coalesce(side.goals_against = 0, false)
 FROM soccer_match m
 CROSS JOIN LATERAL (VALUES
     (m.home_team_id, m.away_team_id, true, m.home_score, m.away_score),
@@ -77,13 +71,12 @@ coalesce(sum(goals_for), 0),
 coalesce(sum(goals_against), 0),
 sum(xg_for),
 sum(xg_against),
-count(*) FILTER (WHERE clean_sheet),
-sum(xg_against_on_target)
+count(*) FILTER (WHERE clean_sheet)
 """
 
 _COLUMNS = (
     "matches_played, wins, draws, losses, goals_for, goals_against, xg_for,"
-    " xg_against, clean_sheets, xg_against_on_target"
+    " xg_against, clean_sheets"
 )
 
 _SEASON_ROW = f"""
@@ -112,7 +105,7 @@ _CAREER_ROW = f"""
 INSERT INTO team_career_stats (team_id, {_COLUMNS})
 SELECT team_id, sum(matches_played), sum(wins), sum(draws), sum(losses),
        sum(goals_for), sum(goals_against), sum(xg_for), sum(xg_against),
-       sum(clean_sheets), sum(xg_against_on_target)
+       sum(clean_sheets)
 FROM team_competition_season_stats
 WHERE team_id = :entity_id
 GROUP BY team_id

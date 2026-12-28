@@ -731,7 +731,7 @@ def test_a_keeper_gets_a_goalkeeping_section_first(
     keeper, outfield = (92060, "Keeper"), (92061, "Outfield")
     goal = {"outcome": {"id": 97, "name": "Goal"}}
     saved = {"outcome": {"id": 100, "name": "Saved"}}
-    # Wide: in xG faced, not in goals prevented.
+    # Wide: in xG faced, so in goals prevented too.
     wide = {"outcome": {"id": 98, "name": "Off T"}}
     with procrastinate_app.open():
         match_id = store_and_transform(
@@ -781,8 +781,8 @@ def test_a_keeper_gets_a_goalkeeping_section_first(
         "Clean sheets": (0, None),
         "Goals conceded": (1, None),
         "xG faced": (1.3, None),
-        # 1.2 xG on target, 1 scored past the keeper.
-        "Goals prevented": (0.2, None),
+        # 1.3 xG faced, 1 scored past the keeper.
+        "Goals prevented": (0.3, None),
         "Shots on target faced": (3, None),
         "Saves": (2, 66.7),
     }

@@ -50,7 +50,6 @@ def _placed(
     *,
     xg_for: float,
     xg_against: float,
-    xg_against_on_target: float,
     clean_sheets: float,
     goals_against: float,
 ) -> Placed:
@@ -61,7 +60,6 @@ def _placed(
         clean_sheets=clean_sheets,
         goals_conceded=goals_against,
         xg_faced=xg_against,
-        xg_faced_on_target=xg_against_on_target,
     )
     placed = in_sections(with_values(key_stats(stored, team=True), values), layout)
     return section_last(placed, GOALKEEPING)
@@ -111,7 +109,6 @@ def _totals(
                 layout,
                 xg_for=row.xg_for,
                 xg_against=row.xg_against,
-                xg_against_on_target=row.xg_against_on_target,
                 clean_sheets=row.clean_sheets,
                 goals_against=row.goals_against,
             )
@@ -220,7 +217,6 @@ class TeamService:
                     StatGroupRepository(self.session).layout(),
                     xg_for=summary.xg_for,
                     xg_against=summary.xg_against,
-                    xg_against_on_target=summary.xg_against_on_target,
                     clean_sheets=int(summary.goals_against == 0),
                     goals_against=summary.goals_against or 0,
                 )

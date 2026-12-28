@@ -1097,8 +1097,7 @@ def _keeping(db: Session, match_id: uuid.UUID) -> dict[uuid.UUID, tuple]:
     rows = db.execute(
         text(
             "SELECT player_id, minutes_in_goal, goals_conceded, clean_sheet,"
-            " xg_faced, xg_faced_on_target FROM player_match_stats"
-            " WHERE match_id = :m"
+            " xg_faced FROM player_match_stats WHERE match_id = :m"
         ),
         {"m": match_id},
     ).all()
@@ -1159,10 +1158,9 @@ def test_goalkeeping_is_timed_inside_the_stints_in_goal(db: Session) -> None:
     run_stats_jobs(db)
 
     assert _keeping(db, match_id) == {
-        # Only the goal was on target.
-        _player_id(db, keeper): (70.0, 2, False, pytest.approx(0.5), 0.3),
-        _player_id(db, sub_keeper): (22.5, 0, False, pytest.approx(0.4), 0.0),
-        _player_id(db, striker): (0.0, 0, False, 0.0, 0.0),
+        _player_id(db, keeper): (70.0, 2, False, pytest.approx(0.5)),
+        _player_id(db, sub_keeper): (22.5, 0, False, pytest.approx(0.4)),
+        _player_id(db, striker): (0.0, 0, False, 0.0),
     }
     # A team's clean sheet is the match score's: home scored none.
     assert _clean_sheets(db, match_id) == {
@@ -1191,7 +1189,7 @@ def test_a_clean_sheet_is_60_minutes_in_goal_conceding_none(db: Session) -> None
     run_stats_jobs(db)
 
     assert _keeping(db, match_id) == {
-        _player_id(db, keeper): (92.5, 0, True, pytest.approx(0.2), 0.0),
+        _player_id(db, keeper): (92.5, 0, True, pytest.approx(0.2)),
     }
     assert _clean_sheets(db, match_id) == {
         _team_id(db, home): True,
@@ -1247,14 +1245,8 @@ def test_goals_go_to_the_keeper_in_goal_by_period_and_clock(db: Session) -> None
     run_stats_jobs(db)
 
     assert _keeping(db, match_id) == {
-        _player_id(db, first): (45.0, 1, False, pytest.approx(0.2), pytest.approx(0.2)),
-        _player_id(db, second): (
-            47.5,
-            1,
-            False,
-            pytest.approx(0.4),
-            pytest.approx(0.4),
-        ),
+        _player_id(db, first): (45.0, 1, False, pytest.approx(0.2)),
+        _player_id(db, second): (47.5, 1, False, pytest.approx(0.4)),
     }
     _assert_sums(db)
 

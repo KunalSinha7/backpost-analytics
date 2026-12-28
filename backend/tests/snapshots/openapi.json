@@ -2260,11 +2260,6 @@
             "title": "Xg Against",
             "type": "number"
           },
-          "xg_against_on_target": {
-            "default": 0,
-            "title": "Xg Against On Target",
-            "type": "number"
-          },
           "xg_against_per_match": {
             "title": "Xg Against Per Match",
             "type": "number"
@@ -2494,10 +2489,6 @@
             "title": "Xg Against",
             "type": "number"
           },
-          "xg_against_on_target": {
-            "title": "Xg Against On Target",
-            "type": "number"
-          },
           "xg_for": {
             "title": "Xg For",
             "type": "number"
@@ -2519,7 +2510,6 @@
           "result",
           "xg_for",
           "xg_against",
-          "xg_against_on_target",
           "key_stats",
           "stats"
         ],
@@ -2610,10 +2600,6 @@
             "title": "Xg Against",
             "type": "number"
           },
-          "xg_against_on_target": {
-            "title": "Xg Against On Target",
-            "type": "number"
-          },
           "xg_for": {
             "title": "Xg For",
             "type": "number"
@@ -2634,8 +2620,7 @@
           "goals_against",
           "result",
           "xg_for",
-          "xg_against",
-          "xg_against_on_target"
+          "xg_against"
         ],
         "title": "TeamMatchSummary",
         "type": "object"
@@ -2877,11 +2862,6 @@
           },
           "xg_against": {
             "title": "Xg Against",
-            "type": "number"
-          },
-          "xg_against_on_target": {
-            "default": 0,
-            "title": "Xg Against On Target",
             "type": "number"
           },
           "xg_against_per_match": {

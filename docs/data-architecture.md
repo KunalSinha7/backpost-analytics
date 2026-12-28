@@ -77,7 +77,7 @@ Stats are matched by name, so renaming or adding one in code needs a data migrat
 Goalkeeping stats come from both sources:
 - **Event counts.** Saves, shots on target faced, and claims and punches are key stats like any other. Save % is saves as a share of shots on target faced.
 - **Stats rows.** The stats job matches opponent shots and goals to the player's Goalkeeper stints by period and clock. The clock restarts each period, so first-half stoppage time shares minutes with the start of the second half. A stint's end is exclusive, so a goal at the second of a keeper change counts for the one coming on. That gives minutes in goal, goals conceded (own goals by the keeper's team included), xG faced (every shot) and clean sheets. A clean sheet means at least 60 minutes in goal without conceding, the Premier League's rule.
-- **Combined.** Goals prevented is the xG of the on-target shots faced (saved or scored) less the goals scored past the keeper, so blocked and wide shots prevent nothing. Those goals come from the keeper's own events, so own goals, which have no xG, are left out of both. It uses pre-shot xG, as the open data has no post-shot xG, so it's a rough measure.
+- **Combined.** Goals prevented is xG faced less the goals scored past the keeper. Those goals come from the keeper's own events, so own goals, which have no xG, are left out of both. The open data has no post-shot xG, so this uses the pre-shot xG of every shot faced, and so it rates the defence in front of the keeper too. Counting only on-target shots would be worse: pre-shot xG undervalues them, which put every keeper well below 0.
 
 A keeper stat's per-90 rate is per 90 minutes in goal.
 

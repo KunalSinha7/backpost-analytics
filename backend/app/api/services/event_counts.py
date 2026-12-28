@@ -75,19 +75,20 @@ def goalkeeping(
     clean_sheets: float,
     goals_conceded: float,
     xg_faced: float,
-    xg_faced_on_target: float,
 ) -> dict[str, float]:
     """The Goalkeeping values kept on the stats rows, for with_values, and
-    goals prevented: the xG of the on-target shots faced less the goals
-    scored past the keeper. Those come from keeper events, so own goals,
-    which have no xG, are in neither. Pre-shot xG: the open data has no
-    post-shot xG."""
+    goals prevented: xG faced less the goals scored past the keeper. Those
+    come from keeper events, so own goals, which have no xG, are in neither.
+    The open data has no post-shot xG, so this is pre-shot xG of every shot
+    faced: it rates the defence in front of the keeper too. Counting only
+    on-target shots would be worse: pre-shot xG undervalues them, which put
+    every keeper well below 0."""
     scored = stored.get("Shots on target faced", 0) - stored.get("Saves", 0)
     return {
         "Clean sheets": clean_sheets,
         "Goals conceded": goals_conceded,
         "xG faced": xg_faced,
-        "Goals prevented": xg_faced_on_target - scored,
+        "Goals prevented": xg_faced - scored,
     }
 
 
