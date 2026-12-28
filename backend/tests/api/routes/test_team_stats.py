@@ -698,3 +698,126 @@ def test_finishing_ratio_invariance_on_team_endpoints(
         assert fin[name]["total"] == expected
         assert fin[name]["per_match"] == expected
         assert fin[name]["decimal"] is True
+
+
+def test_passing_and_possession_ratio_invariance_on_team_endpoints(
+    client: TestClient, headers: dict[str, str], db: Session
+) -> None:
+    team, opp = (89965, "Possession FC"), (89966, "Chaser FC")
+    team_ref = {"id": team[0], "name": team[1]}
+    opp_ref = {"id": opp[0], "name": opp[1]}
+    with procrastinate_app.open():
+        for m_id, date, home_events in (
+            (
+                89065,
+                "2099-09-01",
+                [
+                    event_payload(
+                        1,
+                        type_name="Pass",
+                        team=team,
+                        possession=1,
+                        possession_team=team_ref,
+                        location=[20.0, 40.0],
+                        minute=0,
+                        second=0,
+                        duration=5.0,
+                        **{"pass": {"end_location": [40.0, 40.0], "length": 20.0}},
+                    ),
+                    event_payload(
+                        2,
+                        type_name="Pass",
+                        team=team,
+                        possession=1,
+                        possession_team=team_ref,
+                        location=[40.0, 40.0],
+                        minute=0,
+                        second=5,
+                        duration=5.0,
+                        **{"pass": {"end_location": [70.0, 40.0], "length": 30.0}},
+                    ),
+                    event_payload(
+                        3,
+                        type_name="Pass",
+                        team=opp,
+                        possession=2,
+                        possession_team=opp_ref,
+                        location=[60.0, 40.0],
+                        minute=1,
+                        second=0,
+                        duration=10.0,
+                        **{"pass": {"end_location": [50.0, 40.0], "length": 10.0}},
+                    ),
+                ],
+            ),
+            (
+                89066,
+                "2099-09-08",
+                [
+                    event_payload(
+                        1,
+                        type_name="Pass",
+                        team=team,
+                        possession=1,
+                        possession_team=team_ref,
+                        location=[30.0, 40.0],
+                        minute=0,
+                        second=0,
+                        duration=10.0,
+                        under_pressure=True,
+                        **{"pass": {"end_location": [40.0, 40.0], "length": 10.0}},
+                    ),
+                    event_payload(
+                        2,
+                        type_name="Pass",
+                        team=opp,
+                        possession=2,
+                        possession_team=opp_ref,
+                        location=[70.0, 40.0],
+                        minute=1,
+                        second=0,
+                        duration=10.0,
+                        **{"pass": {"end_location": [50.0, 40.0], "length": 20.0}},
+                    ),
+                ],
+            ),
+        ):
+            store_and_transform(
+                db,
+                m_id,
+                matches=match_payload(
+                    m_id,
+                    competition_id=89065,
+                    season_id=89065,
+                    home=team,
+                    away=opp,
+                    match_date=date,
+                ),
+                events=events_payload(*home_events),
+                lineups=lineups_payload((team, [lineup_player(*PLAYER)])),
+            )
+        run_stats_jobs(db)
+
+    team_id = _team_id(db, team)
+    career = _get(client, headers, f"/{team_id}/stats")["career"]["key_stats"]
+    passing = {s["name"]: s for s in career if s["group"] == "Passing"}
+    overview = {s["name"]: s for s in career if s["group"] == "Overview"}
+
+    # Total across 2 matches: poss_seconds=20, match_poss_seconds=40, possessions=2,
+    # poss_passes=3, direct_yards=60, direct_seconds=20.
+    expected_ratios = (
+        ("Possession %", 50.0),
+        ("Passes / possession", 1.5),
+        ("Avg possession (s)", 10.0),
+        ("Direct speed (yd/s)", 3.0),
+    )
+    for name, expected in expected_ratios:
+        assert passing[name]["total"] == expected
+        assert passing[name]["per_match"] == expected
+        assert passing[name]["decimal"] is True
+
+    assert overview["Possession %"]["total"] == 50.0
+    assert overview["Possession %"]["per_match"] == 50.0
+    assert passing["Short passes"]["total"] == 1
+    assert passing["Medium passes"]["total"] == 2
+    assert passing["Passes under pressure"]["total"] == 1

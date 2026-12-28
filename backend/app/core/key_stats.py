@@ -109,6 +109,16 @@ KEY_STATS = (
         (_is("Dribble", "dribble_outcome", "Complete"),),
         of="Dribbles",
     ),
+    KeyStat("Dispossessed", (Term("Dispossessed"),)),
+    KeyStat("Miscontrols", (Term("Miscontrol"),)),
+    KeyStat(
+        "Turnovers",
+        (
+            Term("Dispossessed"),
+            Term("Miscontrol"),
+            _is("Dribble", "dribble_outcome", "Incomplete"),
+        ),
+    ),
     KeyStat("Tackles", (_is("Duel", "duel_type", "Tackle"),)),
     # Counts can't combine two qualifiers, so this is every duel with a
     # winning outcome. Only tackles have an outcome: aerial duels don't.
