@@ -1,4 +1,4 @@
-import { useSuspenseQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import type { ColumnDef, SortingState } from "@tanstack/react-table"
 import { useState } from "react"
@@ -11,7 +11,10 @@ import {
 } from "@/components/Common/DataTable"
 import { EventDataBadge } from "@/components/Common/EventDataBadge"
 import { EventsOnlyFilter } from "@/components/Common/EventsOnlyFilter"
+import { FilterBar } from "@/components/Common/FilterBar"
 import { SearchInput } from "@/components/Common/SearchInput"
+import PendingTable from "@/components/Pending/PendingTable"
+import { Button } from "@/components/ui/button"
 import {
   Select,
   SelectContent,
@@ -51,7 +54,7 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
     setPage(0)
   }
 
-  const { data } = useSuspenseQuery({
+  const { data, isFetching, isError, refetch } = useQuery({
     queryKey: [
       "matches",
       competitionFilter,
@@ -68,22 +71,19 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
         competitionSeasonId:
           competitionFilter === "all" ? undefined : competitionFilter,
         teamName: committedTeamSearch || undefined,
-        // Sent to the server rather than filtered client-side: this table is
-        // paginated server-side, so a client filter would drop rows out of an
-        // already-paged slice and leave `data.count` overstating the total.
         hasEvents: eventsOnly || undefined,
         ...toSortParams<(typeof SORTABLE_COLUMNS)[number]>(sorting),
       }),
+    placeholderData: keepPreviousData,
   })
 
-  // Only show competitions that have ingested matches in the dropdown
-  const { data: compsData } = useSuspenseQuery({
+  const { data: compsData } = useQuery({
     queryKey: ["competitions", "hasMatches"],
     queryFn: () =>
       SoccerService.readCompetitions({ skip: 0, limit: 500, hasMatches: true }),
   })
 
-  const sortedComps = [...(compsData.data ?? [])].sort((a, b) =>
+  const sortedComps = [...(compsData?.data ?? [])].sort((a, b) =>
     a.competition_name.localeCompare(b.competition_name),
   )
 
@@ -92,12 +92,18 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
       accessorKey: "match_week",
       header: "Wk",
       cell: ({ row }) => (
-        <span className="font-mono text-xs text-muted-foreground">
+        <span className="text-xs text-muted-foreground tabular-nums">
           {row.original.match_week ?? "—"}
         </span>
       ),
     },
-    { accessorKey: "match_date", header: "Date" },
+    {
+      accessorKey: "match_date",
+      header: "Date",
+      cell: ({ row }) => (
+        <span className="tabular-nums">{row.original.match_date}</span>
+      ),
+    },
     {
       accessorKey: "competition_stage_name",
       header: "Stage",
@@ -109,19 +115,15 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
     },
     {
       id: "fixture",
-      // The server orders by home team, then away team; an accessor is what
-      // makes the column sortable at all.
       accessorFn: (row) => `${row.home_team} ${row.away_team}`,
       header: "Fixture",
       cell: ({ row }) => (
         <span className="flex items-center gap-2">
-          {/* A real link, for new tabs and keyboard users. It stops the click
-              so the row's own handler doesn't also navigate this tab. */}
           <Link
             to="/match/$matchId"
             params={{ matchId: row.original.id }}
             onClick={(e) => e.stopPropagation()}
-            className="font-medium hover:underline"
+            className="font-medium hover:underline underline-offset-4"
           >
             {row.original.home_team}{" "}
             <span className="text-muted-foreground font-normal">vs</span>{" "}
@@ -138,7 +140,7 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
         const { home_score, away_score } = row.original
         if (home_score == null || away_score == null) return "—"
         return (
-          <span className="font-mono font-medium">
+          <span className="font-medium tabular-nums">
             {home_score} – {away_score}
           </span>
         )
@@ -171,8 +173,8 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
   ]
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap gap-3 items-center">
+    <div className="flex flex-col gap-5">
+      <FilterBar count={data ? `${data.count} matches` : undefined}>
         <Select
           value={competitionFilter}
           onValueChange={(v) => {
@@ -180,16 +182,13 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
             setPage(0)
           }}
         >
-          <SelectTrigger className="w-64">
+          <SelectTrigger className="w-full sm:w-64">
             <SelectValue placeholder="All competitions" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All competitions</SelectItem>
             {sortedComps.map((comp) => (
               <SelectItem key={comp.id} value={comp.id}>
-                {/* This dropdown is filtered to hasMatches, not hasEvents, so
-                    it holds a mix — the badge is what distinguishes the
-                    editions worth filtering to. */}
                 <span className="flex items-center gap-2">
                   {comp.competition_name} — {comp.season_name}
                   <EventDataBadge hasEvents={comp.has_events ?? false} />
@@ -213,34 +212,49 @@ export function MatchTable({ initialCompetitionSeasonId }: MatchTableProps) {
             setPage(0)
           }}
         />
-        <span className="text-sm text-muted-foreground ml-auto">
-          {data.count} matches
-        </span>
-      </div>
-      <DataTable
-        columns={sortableOnly(columns, SORTABLE_COLUMNS)}
-        data={data.data}
-        onRowClick={(match) =>
-          navigate({ to: "/match/$matchId", params: { matchId: match.id } })
-        }
-        serverPagination={{
-          totalCount: data.count,
-          page,
-          pageSize,
-          onPageChange: setPage,
-          sorting: {
-            state: sorting,
-            onChange: (s) => {
-              setSorting(s)
-              setPage(0)
-            },
-          },
-          onPageSizeChange: (s) => {
-            setPageSize(s)
-            setPage(0)
-          },
-        }}
-      />
+      </FilterBar>
+      {isError ? (
+        <div
+          role="alert"
+          className="flex flex-col items-center justify-center gap-3 border-t border-border py-10 text-center"
+        >
+          <p className="text-sm text-muted-foreground">
+            Failed to load matches. Please try again.
+          </p>
+          <Button variant="outline" size="sm" onClick={() => refetch()}>
+            Retry
+          </Button>
+        </div>
+      ) : !data ? (
+        <PendingTable />
+      ) : (
+        <div className={isFetching ? "opacity-60 transition-opacity" : ""}>
+          <DataTable
+            columns={sortableOnly(columns, SORTABLE_COLUMNS)}
+            data={data.data}
+            onRowClick={(match) =>
+              navigate({ to: "/match/$matchId", params: { matchId: match.id } })
+            }
+            serverPagination={{
+              totalCount: data.count,
+              page,
+              pageSize,
+              onPageChange: setPage,
+              sorting: {
+                state: sorting,
+                onChange: (s) => {
+                  setSorting(s)
+                  setPage(0)
+                },
+              },
+              onPageSizeChange: (s) => {
+                setPageSize(s)
+                setPage(0)
+              },
+            }}
+          />
+        </div>
+      )}
     </div>
   )
 }
