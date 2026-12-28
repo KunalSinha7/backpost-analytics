@@ -1,7 +1,9 @@
 import { createFileRoute, Link, notFound } from "@tanstack/react-router"
 import { AxiosError } from "axios"
 
+import { MetricStrip } from "@/components/Common/MetricStrip"
 import NotFound from "@/components/Common/NotFound"
+import { SectionBlock } from "@/components/Common/SectionBlock"
 import { EventTypesTable, StatSections } from "@/components/Stats/StatTables"
 import { teamMatchQueryOptions, useTeamMatch } from "@/hooks/useTeam"
 
@@ -66,15 +68,14 @@ function TeamMatch() {
     )
 
   const hasScore = match.goals_for != null && match.goals_against != null
-  const details: [string, string][] = [["Result", match.result ?? "—"]]
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-7 min-w-0">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold">
             {match.team_name}{" "}
-            <span className="font-mono">
+            <span className="tabular-nums text-primary font-bold">
               {hasScore ? `${match.goals_for} – ${match.goals_against}` : "vs"}
             </span>{" "}
             <Link
@@ -85,7 +86,7 @@ function TeamMatch() {
               {match.opponent_name}
             </Link>
           </h2>
-          <p className="text-muted-foreground">
+          <p className="text-sm text-muted-foreground mt-0.5">
             {match.competition_name} — {match.season_name} · {match.match_date}{" "}
             · {match.is_home ? "Home" : "Away"}
           </p>
@@ -93,16 +94,10 @@ function TeamMatch() {
         {links}
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-        {details.map(([label, value]) => (
-          <div key={label}>
-            <dt className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              {label}
-            </dt>
-            <dd className="text-sm">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <MetricStrip
+        items={[{ label: "Result", value: match.result ?? "—" }]}
+        className="pb-5 border-b border-border"
+      />
 
       <StatSections
         rows={[
@@ -111,10 +106,9 @@ function TeamMatch() {
         modes={["total"]}
       />
 
-      <section className="flex flex-col gap-3">
-        <h3 className="text-lg font-semibold">Events by type</h3>
+      <SectionBlock headingLevel="h3" title="Events by type">
         <EventTypesTable stats={match.stats} countHeader="Count" rates={[]} />
-      </section>
+      </SectionBlock>
     </div>
   )
 }

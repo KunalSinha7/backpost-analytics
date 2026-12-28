@@ -11,6 +11,7 @@ import { useEffect } from "react"
 
 import ErrorComponent from "@/components/Common/ErrorComponent"
 import NotFound from "@/components/Common/NotFound"
+import { PageHeader } from "@/components/Common/PageHeader"
 import { teamQueryOptions, useTeam } from "@/hooks/useTeam"
 
 export const Route = createFileRoute("/_layout/team/$teamId")({
@@ -54,23 +55,22 @@ function TeamLayout() {
   const team = useTeam(teamId)
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">
+    <div className="flex flex-col gap-6 min-w-0">
+      <PageHeader
+        breadcrumb={
           <Link
-            to="/team/$teamId"
-            params={{ teamId }}
-            className="hover:underline"
+            to="/soccer"
+            className="hover:text-foreground transition-colors"
           >
-            {team.name}
+            Competitions
           </Link>
-        </h1>
-        {(team.country_name || team.gender) && (
-          <p className="text-muted-foreground">
-            {[team.country_name, team.gender].filter(Boolean).join(" · ")}
-          </p>
-        )}
-      </div>
+        }
+        title={team.name}
+        subtitle={
+          [team.country_name, team.gender].filter(Boolean).join(" · ") ||
+          undefined
+        }
+      />
       {/* Keyed so page state (paging, the chosen season) resets on
           team → team. */}
       <Outlet key={teamId} />

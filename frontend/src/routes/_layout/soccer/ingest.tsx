@@ -3,14 +3,9 @@ import { createFileRoute } from "@tanstack/react-router"
 import { useEffect, useState } from "react"
 
 import { SoccerService } from "@/client"
+import { PageHeader } from "@/components/Common/PageHeader"
+import { SectionBlock } from "@/components/Common/SectionBlock"
 import { Badge } from "@/components/ui/badge"
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
 import { LoadingButton } from "@/components/ui/loading-button"
 import {
   Select,
@@ -66,7 +61,7 @@ function JobStatus({ jobId }: { jobId: number }) {
 
   if (!job) return null
   return (
-    <div className="flex flex-col gap-1 text-sm border rounded-md px-4 py-3">
+    <div className="flex flex-col gap-1.5 border-t border-b border-border py-2.5 text-sm">
       <div className="flex items-center gap-2">
         <Badge
           variant={
@@ -79,10 +74,12 @@ function JobStatus({ jobId }: { jobId: number }) {
         >
           {job.status}
         </Badge>
-        <span className="text-muted-foreground">Attempts: {job.attempts}</span>
+        <span className="text-muted-foreground tabular-nums">
+          Attempts: {job.attempts}
+        </span>
       </div>
       {job.last_error && job.status !== "succeeded" && (
-        <pre className="text-destructive text-xs whitespace-pre-wrap break-words max-h-48 overflow-auto">
+        <pre className="text-destructive text-xs font-mono whitespace-pre-wrap break-words max-h-48 overflow-auto">
           {job.last_error}
         </pre>
       )}
@@ -101,6 +98,21 @@ function IngestPage() {
     queryKey: ["competitions", "available"],
     queryFn: () => SoccerService.getAvailableCompetitions(),
   })
+
+  const { data: competitionsData } = useQuery({
+    queryKey: ["competitions"],
+    queryFn: () => SoccerService.readCompetitions({ skip: 0, limit: 500 }),
+  })
+
+  const loadedSeasons = competitionsData?.data ?? []
+  const eventReadySeasonCount = loadedSeasons.filter((c) => c.has_events).length
+  const totalLoadedMatches = loadedSeasons.reduce(
+    (sum, c) => sum + (c.match_count ?? 0),
+    0,
+  )
+  const coverageSummary = competitionsData
+    ? `${loadedSeasons.length} loaded seasons · ${eventReadySeasonCount} event-ready · ${totalLoadedMatches} matches`
+    : undefined
 
   const selected = available.find(
     (c) => `${c.competition_id}:${c.season_id}` === selectedKey,
@@ -138,51 +150,43 @@ function IngestPage() {
   }, {})
 
   return (
-    <div className="flex flex-col gap-6 max-w-2xl">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Ingest</h1>
-        <p className="text-muted-foreground">
-          Import StatsBomb open data into the database
-        </p>
-      </div>
+    <div className="flex flex-col gap-8 max-w-3xl min-w-0">
+      <PageHeader
+        title="Ingest"
+        subtitle={
+          coverageSummary
+            ? `Import StatsBomb open data · ${coverageSummary}`
+            : "Import StatsBomb open data into the database"
+        }
+      />
 
-      {/* Step 1 */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Competitions &amp; Matches</CardTitle>
-          <CardDescription>
-            Imports the full StatsBomb open data catalog of competitions and
-            their matches. Safe to run repeatedly — skips already-ingested rows.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+      <SectionBlock
+        title="Competitions & Matches"
+        subtitle="Imports the full StatsBomb open data catalog of competitions and their matches. Safe to run repeatedly — skips already-ingested rows."
+      >
+        <div className="flex flex-col gap-4">
           <LoadingButton
+            className="w-fit"
             loading={ingestAll.isPending}
             onClick={() => ingestAll.mutate()}
           >
             {ingestAll.isPending ? "Queueing…" : "Ingest All"}
           </LoadingButton>
           {allJobId && <JobStatus jobId={allJobId} />}
-        </CardContent>
-      </Card>
+        </div>
+      </SectionBlock>
 
-      {/* Step 2 */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Events, Lineups &amp; 360 Frames</CardTitle>
-          <CardDescription>
-            Imports detailed match data for a single competition and season.
-            Competitions &amp; Matches must be ingested first. The list is
-            StatsBomb's catalog, synced daily; Refresh catalog syncs it now.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+      <SectionBlock
+        title="Events, Lineups & 360 Frames"
+        subtitle="Imports detailed match data for a single competition and season. Competitions & Matches must be ingested first. The list is StatsBomb's catalog, synced daily; Refresh catalog syncs it now."
+      >
+        <div className="flex flex-col gap-4">
           <Select
             value={selectedKey}
             onValueChange={setSelectedKey}
             disabled={loadingAvailable}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="w-full max-w-md">
               <SelectValue
                 placeholder={
                   loadingAvailable
@@ -216,8 +220,9 @@ function IngestPage() {
             </SelectContent>
           </Select>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <LoadingButton
+              className="w-fit"
               loading={ingestEvents.isPending}
               disabled={!selected || ingestEvents.isPending}
               onClick={() => ingestEvents.mutate()}
@@ -225,6 +230,7 @@ function IngestPage() {
               {ingestEvents.isPending ? "Queueing…" : "Ingest"}
             </LoadingButton>
             <LoadingButton
+              className="w-fit"
               variant="outline"
               loading={refreshCatalog.isPending}
               onClick={() => refreshCatalog.mutate()}
@@ -234,8 +240,8 @@ function IngestPage() {
           </div>
           {eventsJobId && <JobStatus jobId={eventsJobId} />}
           {refreshJobId && <JobStatus jobId={refreshJobId} />}
-        </CardContent>
-      </Card>
+        </div>
+      </SectionBlock>
     </div>
   )
 }

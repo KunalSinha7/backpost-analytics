@@ -2,9 +2,11 @@ import { useSuspenseQuery } from "@tanstack/react-query"
 import { useState } from "react"
 import type { PlayerStatsTotals } from "@/client"
 import { SoccerService } from "@/client"
+import { SectionBlock } from "@/components/Common/SectionBlock"
 import {
   EventTypesTable,
   type ExtraColumn,
+  type Mode,
   StatSections,
   type StatsRow,
 } from "@/components/Stats/StatTables"
@@ -45,9 +47,15 @@ const RATES = ["per_90", "per_match"] as const
 export function PlayerSeasonStats({
   playerId,
   part,
+  mode,
+  onModeChange,
+  hideModeTabs,
 }: {
   playerId: string
   part: "stats" | "events"
+  mode?: Mode
+  onModeChange?: (mode: Mode) => void
+  hideModeTabs?: boolean
 }) {
   const { data } = useSuspenseQuery({
     queryKey: ["player", playerId, "stats"],
@@ -79,12 +87,16 @@ export function PlayerSeasonStats({
         rows={rows}
         modes={["total", "per_90", "per_match"]}
         extras={extras}
+        mode={mode}
+        onModeChange={onModeChange}
+        hideModeTabs={hideModeTabs}
       />
     )
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <h3 className="font-semibold text-sm">Events by type</h3>
+    <SectionBlock
+      headingLevel="h3"
+      title="Events by type"
+      right={
         <Select value={shown.id} onValueChange={setSelected}>
           <SelectTrigger
             className="w-72 h-8 text-sm"
@@ -100,8 +112,9 @@ export function PlayerSeasonStats({
             ))}
           </SelectContent>
         </Select>
-      </div>
+      }
+    >
       <EventTypesTable stats={shown.stats} countHeader="Total" rates={RATES} />
-    </div>
+    </SectionBlock>
   )
 }

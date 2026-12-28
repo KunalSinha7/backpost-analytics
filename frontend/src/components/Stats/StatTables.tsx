@@ -5,6 +5,7 @@ import {
   DataTable,
   type DataTableFeatures,
 } from "@/components/Common/DataTable"
+import { SectionBlock } from "@/components/Common/SectionBlock"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
 // The API's event-count lines (player or team, season or match) and key
@@ -46,8 +47,8 @@ const RATE_HEADERS: Record<Rate, string> = {
   per_match: "Per match",
 }
 
-const mono = (v: string | number) => (
-  <span className="font-mono text-xs">{v}</span>
+const numeric = (value: string | number) => (
+  <span className="tabular-nums">{value}</span>
 )
 
 // pass_outcome → "Pass outcome"
@@ -98,13 +99,13 @@ function columns(
     {
       accessorKey: "n",
       header: countHeader,
-      cell: ({ row }) => mono(row.original.n),
+      cell: ({ row }) => numeric(row.original.n),
     },
     ...rates.map(
       (rate): ColumnDef<DataTableFeatures, Row> => ({
         id: rate,
         header: RATE_HEADERS[rate],
-        cell: ({ row }) => mono((row.original[rate] ?? 0).toFixed(2)),
+        cell: ({ row }) => numeric((row.original[rate] ?? 0).toFixed(2)),
       }),
     ),
   ]
@@ -118,7 +119,7 @@ interface TableProps {
 
 export type Mode = "total" | "per_90" | "per_match"
 
-const MODE_LABELS: Record<Mode, string> = {
+export const MODE_LABELS: Record<Mode, string> = {
   total: "Totals",
   per_90: "Per 90",
   per_match: "Per match",
@@ -129,7 +130,7 @@ const MODE_LABELS: Record<Mode, string> = {
 export interface StatsRow {
   id: string
   label: string
-  // The career (or all-time) row, shown last and in bold.
+  note?: string
   summary?: boolean
   // Ordered by section, then by position in it (the stat_group tables).
   key_stats: (KeyStatLine & { group: string; rated: boolean })[]
@@ -162,12 +163,16 @@ function sectionColumns<R extends StatsRow>(
   const label: ColumnDef<DataTableFeatures, R> = {
     id: "label",
     header: rows.length > 1 ? "Season" : "Match",
-    cell: ({ row }) =>
-      row.original.summary ? (
-        <span className="font-semibold">{row.original.label}</span>
-      ) : (
-        row.original.label
-      ),
+    cell: ({ row }) => (
+      <>
+        {row.original.label}
+        {row.original.note && (
+          <span className="ml-2 inline-flex items-center rounded-sm border border-border px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
+            {row.original.note}
+          </span>
+        )}
+      </>
+    ),
   }
   const find = (row: R, name: string) =>
     row.key_stats.find((s) => s.name === name)
@@ -179,7 +184,7 @@ function sectionColumns<R extends StatsRow>(
         (c, i): ColumnDef<DataTableFeatures, R> => ({
           id: `extra-${i}`,
           header: c.header,
-          cell: ({ row }) => mono(c.value(row.original, mode)),
+          cell: ({ row }) => numeric(c.value(row.original, mode)),
         }),
       ),
     ...stats.flatMap((stat): ColumnDef<DataTableFeatures, R>[] => {
@@ -188,7 +193,7 @@ function sectionColumns<R extends StatsRow>(
         header: stat.name,
         cell: ({ row }) => {
           const s = find(row.original, stat.name)
-          return mono(s ? keyStatValue(s, mode) : "—")
+          return numeric(s ? keyStatValue(s, mode) : "—")
         },
       }
       // A percentage of a related stat (passes completed of passes): the
@@ -201,7 +206,7 @@ function sectionColumns<R extends StatsRow>(
           header: `${stat.name} %`,
           cell: ({ row }) => {
             const pct = find(row.original, stat.name)?.pct
-            return mono(pct == null ? "—" : pct.toFixed(1))
+            return numeric(pct == null ? "—" : pct.toFixed(1))
           },
         },
       ]
@@ -215,21 +220,36 @@ export function StatSections<R extends StatsRow>({
   rows,
   modes,
   extras = {},
+  mode: controlledMode,
+  onModeChange,
+  hideModeTabs = false,
 }: {
   rows: R[]
-  // The first is the default; a lone mode shows no switch.
   modes: Mode[]
-  // Columns before a section's key stats, by section name, such as minutes
-  // in Overview.
   extras?: Partial<Record<string, ExtraColumn<R>[]>>
+  mode?: Mode
+  onModeChange?: (mode: Mode) => void
+  hideModeTabs?: boolean
 }) {
-  const [mode, setMode] = useState<Mode>(modes[0])
-  // The sections, in the order the API lists their stats.
+  const [internalMode, setInternalMode] = useState<Mode>(modes[0])
+  const activeMode = controlledMode ?? internalMode
+  const handleModeChange = (value: string) => {
+    const nextMode = value as Mode
+    if (onModeChange) {
+      onModeChange(nextMode)
+    } else {
+      setInternalMode(nextMode)
+    }
+  }
   const sections = [...new Set(rows[0].key_stats.map((s) => s.group))]
   return (
-    <div className="flex flex-col gap-4">
-      {modes.length > 1 && (
-        <Tabs value={mode} onValueChange={(v) => setMode(v as Mode)}>
+    <div className="flex flex-col gap-7">
+      {!hideModeTabs && modes.length > 1 && (
+        <Tabs
+          variant="segmented"
+          value={activeMode}
+          onValueChange={handleModeChange}
+        >
           <TabsList aria-label="Show stats as">
             {modes.map((m) => (
               <TabsTrigger key={m} value={m}>
@@ -240,15 +260,22 @@ export function StatSections<R extends StatsRow>({
         </Tabs>
       )}
       {sections.map((group) => (
-        <section key={group} className="flex flex-col gap-2">
-          <h3 className="font-semibold text-sm">{group}</h3>
+        <SectionBlock key={group} headingLevel="h3" title={group}>
           <DataTable
-            columns={sectionColumns(rows, group, mode, extras[group] ?? [])}
+            columns={sectionColumns(
+              rows,
+              group,
+              activeMode,
+              extras[group] ?? [],
+            )}
             data={rows}
             pageSize={rows.length}
             enableSorting={false}
+            getRowClassName={(r) =>
+              r.summary ? "bg-muted/70 font-semibold" : ""
+            }
           />
-        </section>
+        </SectionBlock>
       ))}
     </div>
   )
