@@ -1,14 +1,10 @@
-"""Defending and pressing match metric calculators."""
-
 import uuid
-from collections.abc import Callable
 from typing import Literal
 
 from sqlalchemy import text
-from sqlmodel import Session
+from sqlalchemy.orm import Session
 
 Entity = Literal["player", "team"]
-Calculator = Callable[[Session, Entity, uuid.UUID], None]
 
 _NON_PLAY_EVENT_TYPES = (
     "('Starting XI', 'Half Start', 'Half End', 'Substitution',"
@@ -70,15 +66,15 @@ def _ppda(session: Session, entity: Entity, match_id: uuid.UUID) -> None:
                 JOIN def_actions da
                   ON da.team_id = op.team_id AND da.match_id = op.match_id
             )
-            INSERT INTO team_match_metric (
-                team_id, match_id, name, total
+            INSERT INTO team_match_stat_value (
+                team_id, match_id, stat_key, total
             )
-            SELECT c.team_id, c.match_id, v.name, v.total
+            SELECT c.team_id, c.match_id, v.stat_key, v.total
             FROM combined c
             CROSS JOIN LATERAL (VALUES
                 ('_ppda_opp_passes', c.opp_pass_count),
                 ('_ppda_def_actions', c.def_action_count)
-            ) AS v(name, total)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
@@ -116,15 +112,15 @@ def _pressure_regains(session: Session, entity: Entity, match_id: uuid.UUID) -> 
                   )
                 GROUP BY e.{entity}_id, e.match_id
             )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT a.entity_id, a.match_id, v.name, v.total
+            SELECT a.entity_id, a.match_id, v.stat_key, v.total
             FROM agg a
             CROSS JOIN LATERAL (VALUES
-                ('Pressure regains', a.pressure_regains),
-                ('Counterpress regains', a.counterpress_regains)
-            ) AS v(name, total)
+                ('pressure_regains', a.pressure_regains),
+                ('counterpress_regains', a.counterpress_regains)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
@@ -176,15 +172,15 @@ def _high_turnovers(session: Session, entity: Entity, match_id: uuid.UUID) -> No
                   )
                 GROUP BY e.{entity}_id, e.match_id
             )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT a.entity_id, a.match_id, v.name, v.total
+            SELECT a.entity_id, a.match_id, v.stat_key, v.total
             FROM agg a
             CROSS JOIN LATERAL (VALUES
-                ('High turnovers', a.high_turnovers),
-                ('High turnovers to shot', a.high_turnovers_to_shot)
-            ) AS v(name, total)
+                ('high_turnovers', a.high_turnovers),
+                ('high_turnovers_to_shot', a.high_turnovers_to_shot)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
@@ -215,15 +211,15 @@ def _defensive_action_height(
                   )
                 GROUP BY e.{entity}_id, e.match_id
             )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT a.entity_id, a.match_id, v.name, v.total
+            SELECT a.entity_id, a.match_id, v.stat_key, v.total
             FROM agg a
             CROSS JOIN LATERAL (VALUES
                 ('_def_action_x_sum', a.def_action_x_sum),
                 ('_def_action_count', a.def_action_count)
-            ) AS v(name, total)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
@@ -290,15 +286,15 @@ def _padj_possession(session: Session, entity: Entity, match_id: uuid.UUID) -> N
             targets AS (
                 {target_select}
             )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT tg.entity_id, tg.match_id, v.name, v.total
+            SELECT tg.entity_id, tg.match_id, v.stat_key, v.total
             FROM targets tg
             CROSS JOIN LATERAL (VALUES
                 ('_padj_opp_poss_seconds', tg.opp_poss),
                 ('_padj_match_poss_seconds', tg.match_total)
-            ) AS v(name, total)
+            ) AS v(stat_key, total)
             WHERE tg.match_total > 0 AND v.total > 0
             """
         ),
@@ -306,7 +302,7 @@ def _padj_possession(session: Session, entity: Entity, match_id: uuid.UUID) -> N
     )
 
 
-CALCULATORS: tuple[Calculator, ...] = (
+CALCULATORS = (
     _ppda,
     _pressure_regains,
     _high_turnovers,

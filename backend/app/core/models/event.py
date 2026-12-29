@@ -90,7 +90,7 @@ class Event(EventBase, table=True):
         default=None, foreign_key="event.id", ondelete="SET NULL"
     )
 
-    # --- Metric/qualifier columns promoted from raw_event (issue #33) -------
+    # --- Promoted qualifier/stat columns from raw_event (issue #33) ---------
     # Plain columns, deliberately no lookup tables: these are 3-8 distinct
     # values apiece, and a join on a 376k-row hot path costs more than the
     # storage saves (same call the plan makes for type_name/play_pattern_name).
@@ -98,7 +98,7 @@ class Event(EventBase, table=True):
     # description for why, and add them there once field presence is
     # confirmed against the real dataset.
 
-    # Headline metric: expected goals. 2,536 shots, 100% coverage, mean ~0.115.
+    # Expected goals: 2,536 shots, 100% coverage, mean ~0.115.
     end_location_z: float | None = None
     pass_length: float | None = None
     pass_angle: float | None = None
