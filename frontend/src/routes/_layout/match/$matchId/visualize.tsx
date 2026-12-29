@@ -1,8 +1,10 @@
-import { useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
-import { ArrowLeft, Download, Loader2 } from "lucide-react"
+import { Download, Loader2 } from "lucide-react"
 import {
   type KeyboardEvent,
+  memo,
+  type RefObject,
   Suspense,
   useCallback,
   useEffect,
@@ -27,14 +29,15 @@ import {
 } from "@/components/Pitch/PitchAnimationLayer"
 import { PitchEventLayer } from "@/components/Pitch/PitchEventLayer"
 import {
+  type ClipReplayScope,
   PitchPlaybackBar,
   type PlaybackSpeed,
 } from "@/components/Pitch/PitchPlaybackBar"
 import { PitchPlayers360Layer } from "@/components/Pitch/PitchPlayers360Layer"
 import {
   PitchStaticCanvas,
+  STATIC_FRAME_PAD_TOP,
   STATIC_FRAME_PAD_X,
-  STATIC_FRAME_PAD_Y,
   STATIC_SVG_THRESHOLD,
   STATIC_VIEWBOX_HEIGHT,
   STATIC_VIEWBOX_WIDTH,
@@ -73,13 +76,8 @@ export const Route = createFileRoute("/_layout/match/$matchId/visualize")({
       types: types.length > 0 ? types : undefined,
       team: asString(search.team),
       player: asString(search.player),
-      sequence:
-        search.sequence === "index" || search.sequence === "possession"
-          ? search.sequence
-          : undefined,
+      sequence: search.sequence === "possession" ? "possession" : undefined,
       possession: asPositiveInt(search.possession),
-      from: asPositiveInt(search.from),
-      to: asPositiveInt(search.to),
     }
   },
   component: MatchVisualize,
@@ -94,10 +92,8 @@ const TEAM_COLORS = [
 
 const DEFAULT_SHOT_TYPES = ["Shot"]
 const EVENT_LOG_LIMIT = 300
-const MAX_INDEX_FRAME_EVENTS = 250
 
 type ViewMode = "static" | "animate"
-type ClipReplayMode = "event" | "clip" | "possession"
 
 function formatTime(event: EventPublic): string {
   return `${event.minute}:${String(event.second).padStart(2, "0")}`
@@ -131,6 +127,159 @@ function scrollRowIntoContainer(container: HTMLElement, row: HTMLElement) {
   }
 }
 
+interface EventLogPanelProps {
+  visibleEvents: EventPublic[]
+  totalCount: number
+  isDefaultShot: boolean
+  selectedEventId: string | null
+  colorByTeam: Record<string, string>
+  onSelectEvent: (eventId: string) => void
+  scrollRef: RefObject<HTMLDivElement | null>
+  rowRefs: RefObject<Map<string, HTMLTableRowElement>>
+}
+
+const EventLogPanel = memo(function EventLogPanel({
+  visibleEvents,
+  totalCount,
+  isDefaultShot,
+  selectedEventId,
+  colorByTeam,
+  onSelectEvent,
+  scrollRef,
+  rowRefs,
+}: EventLogPanelProps) {
+  const handleRowKeyDown = (
+    e: KeyboardEvent<HTMLTableRowElement>,
+    eventId: string,
+  ) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault()
+      onSelectEvent(eventId)
+    }
+  }
+
+  return (
+    <div className="min-w-0 lg:col-span-5">
+      <SectionBlock
+        headingLevel="h3"
+        title={isDefaultShot ? "Shot log" : "Event log"}
+        right={
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {totalCount}
+          </span>
+        }
+      >
+        <div
+          ref={scrollRef}
+          className="max-h-[460px] min-w-0 overflow-x-auto overflow-y-auto [scrollbar-gutter:stable]"
+        >
+          <table className="w-full border-collapse text-sm">
+            <thead className="sticky top-0 z-10 bg-background">
+              <tr className="border-b border-border text-left text-xs font-medium text-muted-foreground">
+                <th className="py-2 pr-2 sm:pr-3 font-medium">Time</th>
+                <th className="py-2 pr-2 sm:pr-3 font-medium">Player</th>
+                <th className="py-2 pr-2 sm:pr-3 font-medium">Type</th>
+                <th className="py-2 pr-2 sm:pr-3 text-right font-medium whitespace-nowrap">
+                  Loc / Flags
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleEvents.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4}
+                    className="py-8 text-center text-xs text-muted-foreground"
+                  >
+                    No events match the current filters.
+                  </td>
+                </tr>
+              ) : (
+                visibleEvents.map((event) => {
+                  const isSelected = event.id === selectedEventId
+                  const isGoal = isGoalEvent(event)
+                  const outcome = formatEventOutcome(event)
+                  const coords = formatCoords(event)
+                  const flags = eventFlags(event)
+                  const secondaryDetail =
+                    outcome ??
+                    (event.pass_recipient
+                      ? `→ ${event.pass_recipient}`
+                      : event.play_pattern_name)
+
+                  return (
+                    <tr
+                      key={event.id}
+                      ref={(el) => {
+                        if (el) {
+                          rowRefs.current.set(event.id, el)
+                        } else {
+                          rowRefs.current.delete(event.id)
+                        }
+                      }}
+                      tabIndex={0}
+                      aria-current={isSelected ? "true" : undefined}
+                      onClick={() => onSelectEvent(event.id)}
+                      onKeyDown={(e) => handleRowKeyDown(e, event.id)}
+                      className={cn(
+                        "cursor-pointer border-b border-border align-top transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                        isSelected && "bg-muted",
+                      )}
+                    >
+                      <td className="py-2 pr-2 sm:pr-3 font-mono text-xs text-muted-foreground whitespace-nowrap tabular-nums">
+                        {formatTime(event)}
+                      </td>
+                      <td className="max-w-[100px] sm:max-w-[140px] py-2 pr-2 sm:pr-3">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className="size-2 shrink-0 rounded-full"
+                            style={{
+                              backgroundColor:
+                                colorByTeam[event.team] ??
+                                "var(--muted-foreground)",
+                            }}
+                          />
+                          <span className="truncate text-xs font-medium text-foreground">
+                            {event.player ?? "—"}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="max-w-[96px] sm:max-w-[160px] py-2 pr-2 sm:pr-3">
+                        <div className="flex items-center gap-1.5 text-xs text-foreground">
+                          <span>{event.type_name}</span>
+                          {isGoal && (
+                            <span className="rounded-xs bg-[#F5C542]/20 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#9A6F00] dark:text-[#F5C542]">
+                              Goal
+                            </span>
+                          )}
+                        </div>
+                        {secondaryDetail && (
+                          <div className="truncate text-[11px] text-muted-foreground tabular-nums">
+                            {secondaryDetail}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-2 pr-2 sm:pr-3 text-right font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                        {coords && <div>{coords}</div>}
+                        {flags.length > 0 && <div>{flags.join(" · ")}</div>}
+                      </td>
+                    </tr>
+                  )
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+        {totalCount > EVENT_LOG_LIMIT && (
+          <p className="mt-2 text-xs text-muted-foreground tabular-nums">
+            Showing {EVENT_LOG_LIMIT} of {totalCount} events
+          </p>
+        )}
+      </SectionBlock>
+    </div>
+  )
+})
+
 function MatchVisualize() {
   const match = useMatch(Route.useParams().matchId)
 
@@ -155,19 +304,26 @@ function MatchVisualizeContent({
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
   const [hoveredEvent, setHoveredEvent] = useState<EventPublic | null>(null)
   const [viewMode, setViewMode] = useState<ViewMode>("static")
-  const [clipReplayMode, setClipReplayMode] = useState<ClipReplayMode>("event")
+  const [clipReplayMode, setClipReplayMode] = useState<ClipReplayScope>("event")
   const [isPlaying, setIsPlaying] = useState(false)
   const [pendingAutoPlay, setPendingAutoPlay] = useState(false)
   const [speed, setSpeed] = useState<PlaybackSpeed>(1)
   const [trailStyle, setTrailStyle] = useState<TrailStyle>("fading")
   const [currentTimeMs, setCurrentTimeMs] = useState(0)
+  const [showLoadingOverlay, setShowLoadingOverlay] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [player360Options, setPlayer360Options] = useState<Player360Options>(
     DEFAULT_PLAYER_360_OPTIONS,
   )
+  const currentTimeRef = useRef(0)
   const lastFrameRef = useRef<number | null>(null)
   const logScrollRef = useRef<HTMLDivElement | null>(null)
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map())
+
+  const setPlaybackTimeMs = useCallback((nextMs: number) => {
+    currentTimeRef.current = nextMs
+    setCurrentTimeMs(nextMs)
+  }, [])
 
   const framesEnabled = viewMode === "animate" || exportOpen
 
@@ -229,9 +385,7 @@ function MatchVisualizeContent({
       filters.team ||
       filters.player ||
       filters.sequence ||
-      filters.possession != null ||
-      filters.from != null ||
-      filters.to != null,
+      filters.possession != null,
   )
 
   const isDefaultShot =
@@ -241,8 +395,7 @@ function MatchVisualizeContent({
   const mirroredTeam = orderedTeams.length >= 2 ? orderedTeams[1] : null
   const homeTeamName = orderedTeams[0] ?? match.home_team
 
-  const hasExplicitSequence =
-    filters.sequence === "possession" || filters.sequence === "index"
+  const hasExplicitSequence = filters.sequence === "possession"
 
   const selectedForScope = useMemo(
     () =>
@@ -268,7 +421,11 @@ function MatchVisualizeContent({
   const useServerClip =
     framesEnabled && !hasExplicitSequence && clipTargetEvent != null
 
-  const { data: matchClipData, isLoading: isLoadingMatchClip } = useQuery({
+  const {
+    data: matchClipData,
+    isLoading: isLoadingMatchClip,
+    isPlaceholderData: isPlaceholderMatchClip,
+  } = useQuery({
     queryKey: [
       "matchClip",
       match.id,
@@ -282,6 +439,7 @@ function MatchVisualizeContent({
         mode: clipReplayMode,
       }),
     enabled: useServerClip,
+    placeholderData: keepPreviousData,
   })
 
   const animationScope = useMemo(() => {
@@ -348,69 +506,50 @@ function MatchVisualizeContent({
     targetEvent?.possession,
   ])
 
-  const scopedEventIds = useMemo(() => {
-    if (
-      animationScope.possession != null ||
-      animationScope.events.length === 0 ||
-      animationScope.events.length > MAX_INDEX_FRAME_EVENTS
-    ) {
-      return null
-    }
-    return animationScope.events.map((event) => event.id)
-  }, [animationScope.possession, animationScope.events])
-
   const framesQueryEnabled =
-    framesEnabled &&
-    hasExplicitSequence &&
-    (animationScope.possession != null || scopedEventIds != null)
+    framesEnabled && hasExplicitSequence && animationScope.possession != null
 
-  const framesScopeKey =
-    animationScope.possession != null
-      ? ["possession", animationScope.possession]
-      : animationScope.mode === "event" && scopedEventIds?.length === 1
-        ? ["event", scopedEventIds[0]]
-        : [
-            "index",
-            filters.from ?? 0,
-            filters.to ?? 0,
-            scopedEventIds?.length ?? 0,
-          ]
+  const framesScopeKey = ["possession", animationScope.possession]
 
   const { data: frames360Data, isLoading: isLoadingFrames360 } = useQuery({
     queryKey: ["frames360", match.id, ...framesScopeKey],
     queryFn: () =>
-      animationScope.possession != null
-        ? SoccerService.readFrames({
-            matchId: match.id,
-            limit: 500,
-            possession: animationScope.possession,
-          })
-        : SoccerService.readFrames({
-            matchId: match.id,
-            limit: 500,
-            eventIds: scopedEventIds,
-          }),
+      SoccerService.readFrames({
+        matchId: match.id,
+        limit: 500,
+        possession: animationScope.possession!,
+      }),
     enabled: framesQueryEnabled,
   })
 
   const { data: shotFreezeData, isLoading: isLoadingShotFreeze } = useQuery({
     queryKey: ["shotFreezeFrames", match.id, ...framesScopeKey],
     queryFn: () =>
-      animationScope.possession != null
-        ? SoccerService.readShotFreezeFrames({
-            matchId: match.id,
-            possession: animationScope.possession,
-          })
-        : SoccerService.readShotFreezeFrames({
-            matchId: match.id,
-            eventIds: scopedEventIds,
-          }),
+      SoccerService.readShotFreezeFrames({
+        matchId: match.id,
+        possession: animationScope.possession!,
+      }),
     enabled: framesQueryEnabled,
   })
 
+  const isWaitingForClip =
+    useServerClip && (isLoadingMatchClip || isPlaceholderMatchClip)
   const isLoadingFrames = useServerClip
-    ? isLoadingMatchClip
+    ? isWaitingForClip
     : framesQueryEnabled && (isLoadingFrames360 || isLoadingShotFreeze)
+  const isBusyLoading =
+    isLoadingEvents || (viewMode === "animate" && isLoadingFrames)
+
+  useEffect(() => {
+    if (!isBusyLoading) {
+      setShowLoadingOverlay(false)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      setShowLoadingOverlay(true)
+    }, 150)
+    return () => window.clearTimeout(timer)
+  }, [isBusyLoading])
 
   const framesByEventId = useMemo(() => {
     const sourceFrames =
@@ -517,39 +656,49 @@ function MatchVisualizeContent({
 
   const lastEventsKeyRef = useRef("")
 
-  const handleFilteredEventsChange = useCallback((events: EventPublic[]) => {
-    const nextKey =
-      events.length === 0
-        ? ""
-        : `${events.length}:${events[0].id}:${events[events.length - 1].id}`
-    if (lastEventsKeyRef.current !== nextKey) {
-      lastEventsKeyRef.current = nextKey
-      setIsPlaying(false)
-      setPendingAutoPlay(false)
-      setClipReplayMode("event")
-      setHoveredEvent(null)
-      setCurrentTimeMs(0)
-      setSelectedEventId(null)
-      lastFrameRef.current = null
-    }
-    setFilteredEvents(events)
-  }, [])
+  const handleFilteredEventsChange = useCallback(
+    (events: EventPublic[]) => {
+      const nextKey =
+        events.length === 0
+          ? ""
+          : `${events.length}:${events[0].id}:${events[events.length - 1].id}`
+      if (lastEventsKeyRef.current !== nextKey) {
+        lastEventsKeyRef.current = nextKey
+        setIsPlaying(false)
+        setPendingAutoPlay(false)
+        setClipReplayMode("event")
+        setHoveredEvent(null)
+        setPlaybackTimeMs(0)
+        setSelectedEventId(null)
+        lastFrameRef.current = null
+      }
+      setFilteredEvents(events)
+    },
+    [setPlaybackTimeMs],
+  )
 
   useEffect(() => {
     if (!pendingAutoPlay || viewMode !== "animate" || isLoadingFrames) return
     setPendingAutoPlay(false)
-    setCurrentTimeMs(0)
+    setPlaybackTimeMs(0)
     lastFrameRef.current = null
     if (timeline.segments.length > 0) {
       setIsPlaying(true)
     }
-  }, [pendingAutoPlay, viewMode, isLoadingFrames, timeline.segments.length])
+  }, [
+    pendingAutoPlay,
+    viewMode,
+    isLoadingFrames,
+    timeline.segments.length,
+    setPlaybackTimeMs,
+  ])
 
   useEffect(() => {
     if (!isPlaying || viewMode !== "animate" || timeline.totalDurationMs <= 0) {
       lastFrameRef.current = null
       return
     }
+    const isSingleEventTimeline = timeline.segments.length === 1
     let frameId = 0
     const step = (timestamp: number) => {
       if (lastFrameRef.current == null) {
@@ -557,10 +706,20 @@ function MatchVisualizeContent({
       }
       const deltaMs = Math.min(80, timestamp - lastFrameRef.current)
       lastFrameRef.current = timestamp
-      setCurrentTimeMs((prev) => {
-        const next = prev + deltaMs * speed
-        return next >= timeline.totalDurationMs ? 0 : next
-      })
+      const nextTimeMs = currentTimeRef.current + deltaMs * speed
+      if (nextTimeMs >= timeline.totalDurationMs) {
+        if (isSingleEventTimeline) {
+          currentTimeRef.current = timeline.totalDurationMs
+          setCurrentTimeMs(timeline.totalDurationMs)
+          setIsPlaying(false)
+          return
+        }
+        currentTimeRef.current = 0
+        setCurrentTimeMs(0)
+      } else {
+        currentTimeRef.current = nextTimeMs
+        setCurrentTimeMs(nextTimeMs)
+      }
       frameId = requestAnimationFrame(step)
     }
     frameId = requestAnimationFrame(step)
@@ -568,7 +727,13 @@ function MatchVisualizeContent({
       cancelAnimationFrame(frameId)
       lastFrameRef.current = null
     }
-  }, [isPlaying, viewMode, speed, timeline.totalDurationMs])
+  }, [
+    isPlaying,
+    viewMode,
+    speed,
+    timeline.totalDurationMs,
+    timeline.segments.length,
+  ])
 
   const activeEventId =
     viewMode === "animate"
@@ -602,16 +767,19 @@ function MatchVisualizeContent({
     setUseDefaultShotFilter(false)
   }, [])
 
-  const startEventReplay = useCallback((event: EventPublic) => {
-    setSelectedEventId(event.id)
-    setHoveredEvent(null)
-    setClipReplayMode("event")
-    setViewMode("animate")
-    setCurrentTimeMs(0)
-    setIsPlaying(false)
-    setPendingAutoPlay(true)
-    lastFrameRef.current = null
-  }, [])
+  const startEventReplay = useCallback(
+    (event: EventPublic) => {
+      setSelectedEventId(event.id)
+      setHoveredEvent(null)
+      setClipReplayMode("event")
+      setViewMode("animate")
+      setPlaybackTimeMs(0)
+      setIsPlaying(false)
+      setPendingAutoPlay(true)
+      lastFrameRef.current = null
+    },
+    [setPlaybackTimeMs],
+  )
 
   const handleSelectFromPitch = useCallback(
     (event: EventPublic) => {
@@ -639,7 +807,7 @@ function MatchVisualizeContent({
         const segmentIndex = segmentIndexByEventId.get(eventId)
         if (segmentIndex != null) {
           setIsPlaying(false)
-          setCurrentTimeMs(timeline.segments[segmentIndex].startTimeMs + 40)
+          setPlaybackTimeMs(timeline.segments[segmentIndex].startTimeMs + 40)
         }
       }
     },
@@ -650,24 +818,27 @@ function MatchVisualizeContent({
       viewMode,
       segmentIndexByEventId,
       timeline.segments,
+      setPlaybackTimeMs,
     ],
   )
-
-  const handleRowKeyDown = (
-    e: KeyboardEvent<HTMLTableRowElement>,
-    eventId: string,
-  ) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault()
-      handleSelectLogRow(eventId)
-    }
-  }
 
   const handleTogglePlay = useCallback(() => {
     if (timeline.segments.length === 0) return
     setPendingAutoPlay(false)
+    if (
+      !isPlaying &&
+      timeline.segments.length === 1 &&
+      currentTimeRef.current >= timeline.totalDurationMs
+    ) {
+      setPlaybackTimeMs(0)
+    }
     setIsPlaying((prev) => !prev)
-  }, [timeline.segments.length])
+  }, [
+    isPlaying,
+    timeline.segments.length,
+    timeline.totalDurationMs,
+    setPlaybackTimeMs,
+  ])
 
   const handlePrevEvent = useCallback(() => {
     if (timeline.segments.length === 0) return
@@ -675,8 +846,8 @@ function MatchVisualizeContent({
     setIsPlaying(false)
     const currentIndex = timelineSample?.segmentIndex ?? 0
     const targetIndex = Math.max(0, currentIndex - 1)
-    setCurrentTimeMs(timeline.segments[targetIndex].startTimeMs + 40)
-  }, [timeline.segments, timelineSample])
+    setPlaybackTimeMs(timeline.segments[targetIndex].startTimeMs + 40)
+  }, [timeline.segments, timelineSample, setPlaybackTimeMs])
 
   const handleNextEvent = useCallback(() => {
     if (timeline.segments.length === 0) return
@@ -684,14 +855,17 @@ function MatchVisualizeContent({
     setIsPlaying(false)
     const currentIndex = timelineSample?.segmentIndex ?? 0
     const targetIndex = Math.min(timeline.segments.length - 1, currentIndex + 1)
-    setCurrentTimeMs(timeline.segments[targetIndex].startTimeMs + 40)
-  }, [timeline.segments, timelineSample])
+    setPlaybackTimeMs(timeline.segments[targetIndex].startTimeMs + 40)
+  }, [timeline.segments, timelineSample, setPlaybackTimeMs])
 
-  const handleSeek = useCallback((timeMs: number) => {
-    setPendingAutoPlay(false)
-    setIsPlaying(false)
-    setCurrentTimeMs(timeMs)
-  }, [])
+  const handleSeek = useCallback(
+    (timeMs: number) => {
+      setPendingAutoPlay(false)
+      setIsPlaying(false)
+      setPlaybackTimeMs(timeMs)
+    },
+    [setPlaybackTimeMs],
+  )
 
   const handleReturnToStatic = useCallback(() => {
     setPendingAutoPlay(false)
@@ -701,18 +875,42 @@ function MatchVisualizeContent({
     setViewMode("static")
   }, [])
 
+  useEffect(() => {
+    if (viewMode !== "animate" || exportOpen) return
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLSelectElement
+      ) {
+        return
+      }
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="menu"], [role="listbox"]',
+        )
+      ) {
+        return
+      }
+      handleReturnToStatic()
+    }
+    window.addEventListener("keydown", handleKeyDown)
+    return () => window.removeEventListener("keydown", handleKeyDown)
+  }, [viewMode, exportOpen, handleReturnToStatic])
+
   const handleSetClipReplayMode = useCallback(
-    (nextMode: ClipReplayMode) => {
+    (nextMode: ClipReplayScope) => {
       if (targetEvent) {
         setSelectedEventId(targetEvent.id)
       }
       setClipReplayMode(nextMode)
-      setCurrentTimeMs(0)
+      setPlaybackTimeMs(0)
       setIsPlaying(false)
       setPendingAutoPlay(true)
       lastFrameRef.current = null
     },
-    [targetEvent],
+    [targetEvent, setPlaybackTimeMs],
   )
 
   const hasPlottableEvents =
@@ -739,7 +937,7 @@ function MatchVisualizeContent({
     )
     return {
       leftPct: ((x + STATIC_FRAME_PAD_X) / STATIC_VIEWBOX_WIDTH) * 100,
-      topPct: ((y + STATIC_FRAME_PAD_Y) / STATIC_VIEWBOX_HEIGHT) * 100,
+      topPct: ((y + STATIC_FRAME_PAD_TOP) / STATIC_VIEWBOX_HEIGHT) * 100,
     }
   }, [viewMode, hoveredEvent, mirroredTeam])
 
@@ -748,10 +946,6 @@ function MatchVisualizeContent({
       ? `${match.home_team} ${match.home_score} – ${match.away_score} ${match.away_team}`
       : `${match.home_team} vs ${match.away_team}`
 
-  const selectedCoords = selectedEvent ? formatCoords(selectedEvent) : null
-  const selectedOutcome = selectedEvent
-    ? formatEventOutcome(selectedEvent)
-    : null
   const hasShotInView = useMemo(
     () => filteredEvents.some((event) => event.type_name === "Shot"),
     [filteredEvents],
@@ -809,17 +1003,20 @@ function MatchVisualizeContent({
               {filteredEvents.length}{" "}
               {filteredEvents.length === 1 ? "event" : "events"} shown
             </span>
-            {isDefaultShot && <span>· default Shot view</span>}
             <Tabs
               variant="segmented"
               value={viewMode}
               onValueChange={(value) => {
                 const nextMode = value as ViewMode
+                if (nextMode === "static") {
+                  handleReturnToStatic()
+                  return
+                }
                 setIsPlaying(false)
                 setPendingAutoPlay(false)
                 setHoveredEvent(null)
-                if (nextMode === "animate" && viewMode !== "animate") {
-                  setCurrentTimeMs(0)
+                if (viewMode !== "animate") {
+                  setPlaybackTimeMs(0)
                 }
                 setViewMode(nextMode)
               }}
@@ -855,24 +1052,29 @@ function MatchVisualizeContent({
             <div className="relative overflow-hidden rounded-sm border border-input bg-pitch-frame">
               <PitchSvg
                 topRail={
-                  viewMode === "animate" ? (
-                    <PitchTopRails
-                      homeTeam={orderedTeams[0] ?? match.home_team}
-                      awayTeam={orderedTeams[1] ?? match.away_team}
-                    />
-                  ) : undefined
+                  <PitchTopRails
+                    homeTeam={orderedTeams[0] ?? match.home_team}
+                    awayTeam={orderedTeams[1] ?? match.away_team}
+                  />
                 }
                 bottomCaption={
-                  viewMode === "animate" ? (
-                    <PitchBottomCaption
-                      event={timelineSample?.segment.event ?? null}
-                      colorByTeam={colorByTeam}
-                      jerseyByPlayerId={jerseyByPlayerId}
-                      jerseyByPlayerName={jerseyByPlayerName}
-                      displayNameByPlayerId={displayNameByPlayerId}
-                      displayNameByPlayerName={displayNameByPlayerName}
-                    />
-                  ) : undefined
+                  <PitchBottomCaption
+                    event={
+                      viewMode === "animate"
+                        ? (timelineSample?.segment.event ?? null)
+                        : (hoveredEvent ?? selectedEvent)
+                    }
+                    emptyText={
+                      viewMode === "static"
+                        ? "Click a marker or row to animate that event"
+                        : undefined
+                    }
+                    colorByTeam={colorByTeam}
+                    jerseyByPlayerId={jerseyByPlayerId}
+                    jerseyByPlayerName={jerseyByPlayerName}
+                    displayNameByPlayerId={displayNameByPlayerId}
+                    displayNameByPlayerName={displayNameByPlayerName}
+                  />
                 }
               >
                 {viewMode === "animate" && timelineSample ? (
@@ -936,8 +1138,7 @@ function MatchVisualizeContent({
                     </div>
                   </div>
                 )}
-              {(isLoadingEvents ||
-                (viewMode === "animate" && isLoadingFrames)) && (
+              {showLoadingOverlay && (
                 <output
                   aria-label={
                     viewMode === "animate" && isLoadingFrames
@@ -965,113 +1166,7 @@ function MatchVisualizeContent({
               )}
             </div>
 
-            {viewMode === "animate" && !hasExplicitSequence && targetEvent && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-border bg-muted/40 px-3 py-1.5 text-xs">
-                <span className="truncate text-muted-foreground tabular-nums">
-                  {clipReplayMode === "event" ? (
-                    <>
-                      <span className="font-mono text-foreground">
-                        {formatTime(targetEvent)}
-                      </span>
-                      {" · "}
-                      <span className="font-medium text-foreground">
-                        {targetEvent.type_name}
-                      </span>
-                      {targetEvent.player ? ` by ${targetEvent.player}` : ""}
-                    </>
-                  ) : (
-                    <>
-                      <span className="font-medium text-foreground">
-                        {animationScope.label}
-                      </span>
-                      {" · "}
-                      {animationScope.events.length}{" "}
-                      {animationScope.events.length === 1 ? "event" : "events"}
-                      {" · "}
-                      {targetEvent.type_name}
-                      {targetEvent.player ? ` by ${targetEvent.player}` : ""}
-                      {" at "}
-                      {formatTime(targetEvent)}
-                    </>
-                  )}
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {clipReplayMode === "event" && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-7 px-2 text-xs"
-                      onClick={() => handleSetClipReplayMode("clip")}
-                    >
-                      Play clip (10–15)
-                    </Button>
-                  )}
-                  {clipReplayMode === "clip" && (
-                    <>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7 px-2 text-xs"
-                        onClick={() => handleSetClipReplayMode("event")}
-                      >
-                        Single event
-                      </Button>
-                      {targetEvent.possession != null &&
-                        targetPossessionCount >
-                          animationScope.events.length && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-7 px-2 text-xs tabular-nums"
-                            onClick={() =>
-                              handleSetClipReplayMode("possession")
-                            }
-                          >
-                            Full possession ({targetPossessionCount})
-                          </Button>
-                        )}
-                    </>
-                  )}
-                  {clipReplayMode === "possession" && (
-                    <>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7 px-2 text-xs"
-                        onClick={() => handleSetClipReplayMode("clip")}
-                      >
-                        Play clip (10–15)
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7 px-2 text-xs"
-                        onClick={() => handleSetClipReplayMode("event")}
-                      >
-                        Single event
-                      </Button>
-                    </>
-                  )}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-7 gap-1 px-2 text-xs"
-                    onClick={handleReturnToStatic}
-                  >
-                    <ArrowLeft className="size-3.5" />
-                    Back to {isDefaultShot ? "Shots" : "Static"}
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {viewMode === "animate" ? (
+            {viewMode === "animate" && (
               <PitchPlaybackBar
                 timeline={timeline}
                 colorByTeam={colorByTeam}
@@ -1096,176 +1191,38 @@ function MatchVisualizeContent({
                 playerOptions={player360Options}
                 onPlayerOptionsChange={setPlayer360Options}
                 triggerEventId={animationScope.triggerEventId}
+                replayScope={
+                  !hasExplicitSequence && targetEvent
+                    ? clipReplayMode
+                    : undefined
+                }
+                onReplayScopeChange={
+                  !hasExplicitSequence && targetEvent
+                    ? handleSetClipReplayMode
+                    : undefined
+                }
+                canSelectPossession={targetEvent?.possession != null}
+                possessionLabel={
+                  targetEvent?.possession != null
+                    ? targetPossessionCount > 0
+                      ? `Full possession #${targetEvent.possession} (${targetPossessionCount} events)`
+                      : `Full possession #${targetEvent.possession}`
+                    : "No possession data for this event"
+                }
               />
-            ) : (
-              <p className="mt-2 min-h-5 truncate text-xs text-muted-foreground">
-                {selectedEvent ? (
-                  <>
-                    <span className="font-mono text-foreground tabular-nums">
-                      {formatTime(selectedEvent)}
-                    </span>
-                    {" · "}
-                    <span className="font-medium text-foreground">
-                      {selectedEvent.player ?? "—"}
-                    </span>
-                    {" · "}
-                    <span>{selectedEvent.type_name}</span>
-                    {selectedOutcome && (
-                      <>
-                        {" · "}
-                        <span
-                          className={
-                            isGoalEvent(selectedEvent)
-                              ? "font-semibold text-[#D4A017] dark:text-[#F5C542]"
-                              : undefined
-                          }
-                        >
-                          {selectedOutcome}
-                        </span>
-                      </>
-                    )}
-                    {" · "}
-                    <span>{selectedEvent.team}</span>
-                    {selectedEvent.play_pattern_name && (
-                      <> · {selectedEvent.play_pattern_name}</>
-                    )}
-                    {selectedEvent.pass_recipient && (
-                      <> → {selectedEvent.pass_recipient}</>
-                    )}
-                    {selectedCoords && (
-                      <>
-                        {" · "}
-                        <span className="font-mono">{selectedCoords}</span>
-                      </>
-                    )}
-                  </>
-                ) : (
-                  "Click a marker or row to animate that event."
-                )}
-              </p>
             )}
           </div>
 
-          <div className="min-w-0 lg:col-span-5">
-            <SectionBlock
-              headingLevel="h3"
-              title={isDefaultShot ? "Shot log" : "Event log"}
-              right={
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {filteredEvents.length}
-                </span>
-              }
-            >
-              <div
-                ref={logScrollRef}
-                className="max-h-[460px] min-w-0 overflow-x-auto overflow-y-auto [scrollbar-gutter:stable]"
-              >
-                <table className="w-full border-collapse text-sm">
-                  <thead className="sticky top-0 z-10 bg-background">
-                    <tr className="border-b border-border text-left text-xs font-medium text-muted-foreground">
-                      <th className="py-2 pr-2 sm:pr-3 font-medium">Time</th>
-                      <th className="py-2 pr-2 sm:pr-3 font-medium">Player</th>
-                      <th className="py-2 pr-2 sm:pr-3 font-medium">Type</th>
-                      <th className="py-2 pr-2 sm:pr-3 text-right font-medium whitespace-nowrap">
-                        Loc / Flags
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleEvents.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={4}
-                          className="py-8 text-center text-xs text-muted-foreground"
-                        >
-                          No events match the current filters.
-                        </td>
-                      </tr>
-                    ) : (
-                      visibleEvents.map((event) => {
-                        const isSelected = event.id === logSelectedEventId
-                        const isGoal = isGoalEvent(event)
-                        const outcome = formatEventOutcome(event)
-                        const coords = formatCoords(event)
-                        const flags = eventFlags(event)
-                        const secondaryDetail =
-                          outcome ??
-                          (event.pass_recipient
-                            ? `→ ${event.pass_recipient}`
-                            : event.play_pattern_name)
-
-                        return (
-                          <tr
-                            key={event.id}
-                            ref={(el) => {
-                              if (el) {
-                                rowRefs.current.set(event.id, el)
-                              } else {
-                                rowRefs.current.delete(event.id)
-                              }
-                            }}
-                            tabIndex={0}
-                            aria-current={isSelected ? "true" : undefined}
-                            onClick={() => handleSelectLogRow(event.id)}
-                            onKeyDown={(e) => handleRowKeyDown(e, event.id)}
-                            className={cn(
-                              "cursor-pointer border-b border-border align-top transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                              isSelected && "bg-muted",
-                            )}
-                          >
-                            <td className="py-2 pr-2 sm:pr-3 font-mono text-xs text-muted-foreground whitespace-nowrap tabular-nums">
-                              {formatTime(event)}
-                            </td>
-                            <td className="max-w-[100px] sm:max-w-[140px] py-2 pr-2 sm:pr-3">
-                              <div className="flex items-center gap-1.5">
-                                <span
-                                  className="size-2 shrink-0 rounded-full"
-                                  style={{
-                                    backgroundColor:
-                                      colorByTeam[event.team] ??
-                                      "var(--muted-foreground)",
-                                  }}
-                                />
-                                <span className="truncate text-xs font-medium text-foreground">
-                                  {event.player ?? "—"}
-                                </span>
-                              </div>
-                            </td>
-                            <td className="max-w-[96px] sm:max-w-[160px] py-2 pr-2 sm:pr-3">
-                              <div className="flex items-center gap-1.5 text-xs text-foreground">
-                                <span>{event.type_name}</span>
-                                {isGoal && (
-                                  <span className="rounded-xs bg-[#F5C542]/20 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#9A6F00] dark:text-[#F5C542]">
-                                    Goal
-                                  </span>
-                                )}
-                              </div>
-                              {secondaryDetail && (
-                                <div className="truncate text-[11px] text-muted-foreground tabular-nums">
-                                  {secondaryDetail}
-                                </div>
-                              )}
-                            </td>
-                            <td className="py-2 pr-2 sm:pr-3 text-right font-mono text-[11px] text-muted-foreground whitespace-nowrap">
-                              {coords && <div>{coords}</div>}
-                              {flags.length > 0 && (
-                                <div>{flags.join(" · ")}</div>
-                              )}
-                            </td>
-                          </tr>
-                        )
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              {filteredEvents.length > EVENT_LOG_LIMIT && (
-                <p className="mt-2 text-xs text-muted-foreground tabular-nums">
-                  Showing {EVENT_LOG_LIMIT} of {filteredEvents.length} events
-                </p>
-              )}
-            </SectionBlock>
-          </div>
+          <EventLogPanel
+            visibleEvents={visibleEvents}
+            totalCount={filteredEvents.length}
+            isDefaultShot={isDefaultShot}
+            selectedEventId={logSelectedEventId}
+            colorByTeam={colorByTeam}
+            onSelectEvent={handleSelectLogRow}
+            scrollRef={logScrollRef}
+            rowRefs={rowRefs}
+          />
         </div>
 
         <ExportGifDialog

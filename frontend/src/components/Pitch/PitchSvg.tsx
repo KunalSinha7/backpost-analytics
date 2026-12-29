@@ -3,10 +3,10 @@ import { cn } from "@/lib/utils"
 
 const LENGTH = 120
 const WIDTH = 80
-const FRAME_PAD_X = 3.5
+export const PITCH_FRAME_PAD_X = 3.5
 const FRAME_PAD_Y = 2.5
-const FRAME_PAD_TOP_EXPANDED = 5.5
-const FRAME_PAD_BOT_EXPANDED = 7.8
+export const PITCH_FRAME_PAD_TOP_EXPANDED = 5.5
+export const PITCH_FRAME_PAD_BOT_EXPANDED = 7.8
 const BAND_WIDTH = 10
 
 const CENTER_X = LENGTH / 2
@@ -34,6 +34,7 @@ const LINE_WIDTH = 0.9
 
 interface PitchSvgProps {
   className?: string
+  reserveChrome?: boolean
   topRail?: ReactNode
   bottomCaption?: ReactNode
   children?: ReactNode
@@ -41,20 +42,21 @@ interface PitchSvgProps {
 
 export function PitchSvg({
   className,
+  reserveChrome = false,
   topRail,
   bottomCaption,
   children,
 }: PitchSvgProps) {
   const turfPatternId = useId()
-  const hasChrome = topRail != null || bottomCaption != null
-  const padTop = hasChrome ? FRAME_PAD_TOP_EXPANDED : FRAME_PAD_Y
-  const padBot = hasChrome ? FRAME_PAD_BOT_EXPANDED : FRAME_PAD_Y
-  const viewBoxWidth = LENGTH + FRAME_PAD_X * 2
+  const hasChrome = reserveChrome || topRail != null || bottomCaption != null
+  const padTop = hasChrome ? PITCH_FRAME_PAD_TOP_EXPANDED : FRAME_PAD_Y
+  const padBot = hasChrome ? PITCH_FRAME_PAD_BOT_EXPANDED : FRAME_PAD_Y
+  const viewBoxWidth = LENGTH + PITCH_FRAME_PAD_X * 2
   const viewBoxHeight = WIDTH + padTop + padBot
 
   return (
     <svg
-      viewBox={`${-FRAME_PAD_X} ${-padTop} ${viewBoxWidth} ${viewBoxHeight}`}
+      viewBox={`${-PITCH_FRAME_PAD_X} ${-padTop} ${viewBoxWidth} ${viewBoxHeight}`}
       preserveAspectRatio="xMidYMid meet"
       width="100%"
       role="img"
@@ -86,7 +88,7 @@ export function PitchSvg({
       </defs>
 
       <rect
-        x={-FRAME_PAD_X}
+        x={-PITCH_FRAME_PAD_X}
         y={-padTop}
         width={viewBoxWidth}
         height={viewBoxHeight}

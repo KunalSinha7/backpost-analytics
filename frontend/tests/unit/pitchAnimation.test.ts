@@ -314,27 +314,6 @@ describe("pitchAnimation", () => {
     expect(explicitPoss.possession).toBe(2)
     expect(explicitPoss.label).toBe("Possession #2")
     expect(explicitPoss.events).toHaveLength(3)
-
-    const mixedIndex = resolveAnimationScope(
-      allEvents,
-      allEvents.slice(0, 3),
-      { sequence: "index", from: 1, to: 3 },
-      null,
-    )
-    expect(mixedIndex.mode).toBe("index")
-    expect(mixedIndex.possession).toBeNull()
-    expect(mixedIndex.label).toBe("Index 1–3")
-    expect(mixedIndex.events).toHaveLength(3)
-
-    const singlePossIndex = resolveAnimationScope(
-      allEvents,
-      allEvents.slice(1, 4),
-      { sequence: "index", from: 2, to: 4 },
-      null,
-    )
-    expect(singlePossIndex.mode).toBe("index")
-    expect(singlePossIndex.possession).toBe(2)
-    expect(singlePossIndex.label).toBe("Index 2–4")
   })
 
   test("uses ball_location_x/y when provided and falls back to location_x/y", () => {

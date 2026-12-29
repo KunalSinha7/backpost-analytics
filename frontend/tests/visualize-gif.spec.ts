@@ -37,6 +37,11 @@ test("visualizer defaults to Static, supports Animate playback, and exports a GI
     "active",
   )
 
+  const pitchSvg = page.locator('svg[aria-label="Soccer pitch"]')
+  await expect(pitchSvg).toBeVisible()
+  const staticPitchBox = await pitchSvg.boundingBox()
+  expect(staticPitchBox).not.toBeNull()
+
   await page.getByRole("tab", { name: "Possession chain" }).click()
   await page.getByRole("tab", { name: "Animate" }).click()
 
@@ -49,9 +54,11 @@ test("visualizer defaults to Static, supports Animate playback, and exports a GI
   await expect(page.getByRole("button", { name: "Next event" })).toBeVisible()
   await expect(page.getByLabel("Animation timeline scrubber")).toBeVisible()
 
-  const pitchSvg = page.locator('svg[aria-label="Soccer pitch"]')
   await expect(pitchSvg).toBeVisible()
   await expect(pitchSvg).toContainText(match!.home_team.toUpperCase())
+  const animatePitchBox = await pitchSvg.boundingBox()
+  expect(animatePitchBox).not.toBeNull()
+  expect(animatePitchBox!.height).toBeCloseTo(staticPitchBox!.height, 1)
 
   await expect(page.getByText(/Event 1 \/ \d+ ·/)).toBeVisible()
   await page.getByRole("button", { name: "Next event" }).click()
@@ -282,7 +289,8 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
   const { count: passCount } = (await passResponse.json()) as { count: number }
 
   await page.goto(`/match/${match!.id}/visualize`)
-  await expect(page.getByText("default Shot view")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Shot log" })).toBeVisible()
+  await expect(page.getByRole("tab", { name: "Index range" })).toHaveCount(0)
 
   await page.getByRole("button", { name: "Filter by event type" }).click()
   await page.getByRole("menuitemcheckbox", { name: "Pass" }).click()
@@ -299,7 +307,7 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
   expect(frameRequests).toEqual([])
 
   await page.goto(`/match/${match!.id}/visualize`)
-  await expect(page.getByText("default Shot view")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Shot log" })).toBeVisible()
 
   const goalResponse = await page.request.get(
     `/api/v1/soccer/events/?match_id=${match!.id}&type_name=Shot&limit=200`,
@@ -321,40 +329,69 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
     ).toHaveCount(expectedGoals)
   }
 
+  const staticPitchHeight = await page
+    .locator('svg[aria-label="Soccer pitch"]')
+    .evaluate((el) => el.getBoundingClientRect().height)
+
   const firstShotRow = page.locator("tbody tr").first()
   await firstShotRow.click()
 
-  await expect(page.getByText(/Event 1 \/ 1 ·/)).toBeVisible()
+  const replayScope = page.getByRole("tablist", { name: "Replay scope" })
+  await expect(replayScope).toBeVisible()
+  await expect(replayScope.getByRole("tab", { name: "Event" })).toHaveAttribute(
+    "data-state",
+    "active",
+  )
+  await expect(
+    page.getByRole("button", { name: "Replay animation" }),
+  ).toBeVisible({ timeout: 5_000 })
+  await expect(
+    page.getByRole("button", { name: "Previous event" }),
+  ).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Next event" })).toBeDisabled()
   await expect(
     page.getByRole("tablist", { name: "Event log view" }),
   ).toHaveCount(0)
-  await expect(
-    page.getByRole("button", { name: "Back to Shots" }),
-  ).toBeVisible()
+  await expect(page.getByRole("button", { name: "Back to Shots" })).toHaveCount(
+    0,
+  )
+  const animatePitchHeight = await page
+    .locator('svg[aria-label="Soccer pitch"]')
+    .evaluate((el) => el.getBoundingClientRect().height)
+  expect(animatePitchHeight).toBeCloseTo(staticPitchHeight, 1)
   expect(clipRequests.some((url) => url.includes("mode=event"))).toBe(true)
   expect(frameRequests).toEqual([])
 
-  const clipButton = page.getByRole("button", { name: "Play clip (10–15)" })
-  await expect(clipButton).toBeVisible()
-  await clipButton.click()
+  const clipTab = replayScope.getByRole("tab", { name: "Clip" })
+  await expect(clipTab).toBeVisible()
+  await clipTab.click()
 
   await expect
     .poll(() => clipRequests.some((url) => url.includes("mode=clip")))
     .toBe(true)
-  await expect(page.getByRole("button", { name: "Single event" })).toBeVisible()
+  await expect(clipTab).toHaveAttribute("data-state", "active")
   const counterText = await page.getByText(/Event \d+ \/ \d+ ·/).textContent()
   const matchCount = counterText?.match(/\/ (\d+) ·/)
   expect(matchCount).not.toBeNull()
   expect(Number(matchCount![1])).toBeLessThanOrEqual(15)
 
+  const possessionTab = replayScope.getByRole("tab", { name: "Possession" })
+  if (await possessionTab.isEnabled()) {
+    await possessionTab.click()
+    await expect
+      .poll(() => clipRequests.some((url) => url.includes("mode=possession")))
+      .toBe(true)
+    await expect(possessionTab).toHaveAttribute("data-state", "active")
+  }
+
   const rowCount = await page.locator("tbody tr").count()
   for (let idx = 1; idx < Math.min(4, rowCount); idx += 1) {
     await page.locator("tbody tr").nth(idx).click()
-    await expect(page.getByText(/Event 1 \/ 1 ·/)).toBeVisible()
-    await page.getByRole("button", { name: "Play clip (10–15)" }).click()
     await expect(
-      page.getByRole("button", { name: "Single event" }),
-    ).toBeVisible()
+      replayScope.getByRole("tab", { name: "Event" }),
+    ).toHaveAttribute("data-state", "active")
+    await clipTab.click()
+    await expect(clipTab).toHaveAttribute("data-state", "active")
   }
 
   await page.getByRole("button", { name: "Export GIF" }).click()
@@ -363,6 +400,12 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
   await expect(dialog).toContainText(/clip/i)
   await dialog.getByRole("button", { name: "Close" }).first().click()
   await expect(dialog).toBeHidden()
+
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("tab", { name: "Static" })).toHaveAttribute(
+    "data-state",
+    "active",
+  )
 
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])

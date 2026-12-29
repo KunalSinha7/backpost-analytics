@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { ChevronDown, X } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo } from "react"
 import type { EventPublic } from "@/client"
 import { SoccerService } from "@/client"
 import { FilterBar } from "@/components/Common/FilterBar"
@@ -19,10 +19,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Slider } from "@/components/ui/slider"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
-export type SequenceMode = "off" | "index" | "possession"
+export type SequenceMode = "off" | "possession"
 
 export interface EventFilters {
   types?: string[]
@@ -30,8 +29,6 @@ export interface EventFilters {
   player?: string
   sequence?: SequenceMode
   possession?: number
-  from?: number
-  to?: number
 }
 
 function FilterPill({
@@ -135,21 +132,6 @@ export function EventFilterPanel({
     onTeamsChange?.(teams)
   }, [teams, onTeamsChange])
 
-  const [minIndex, maxIndex] = useMemo(() => {
-    if (allEvents.data.length === 0) return [0, 0]
-    const indices = allEvents.data.map((e) => e.index)
-    return [Math.min(...indices), Math.max(...indices)]
-  }, [allEvents.data])
-
-  const clamp = (v: number) => Math.min(Math.max(v, minIndex), maxIndex)
-  const urlStart = clamp(filters.from ?? minIndex)
-  const urlEnd = clamp(filters.to ?? maxIndex)
-  const urlRangeValid = urlStart <= urlEnd
-  const rangeStart = urlRangeValid ? urlStart : minIndex
-  const rangeEnd = urlRangeValid ? urlEnd : maxIndex
-  const [dragRange, setDragRange] = useState<number[] | null>(null)
-  const [shownStart, shownEnd] = dragRange ?? [rangeStart, rangeEnd]
-
   useEffect(() => {
     onAllEventsChange?.(allEvents.data)
   }, [allEvents.data, onAllEventsChange])
@@ -165,12 +147,6 @@ export function EventFilterPanel({
         return false
       if (teamFilter !== "all" && e.team !== teamFilter) return false
       if (playerFilter !== "all" && e.player !== playerFilter) return false
-      if (
-        sequenceMode === "index" &&
-        (e.index < rangeStart || e.index > rangeEnd)
-      ) {
-        return false
-      }
       if (selectedPossession != null && e.possession !== selectedPossession) {
         return false
       }
@@ -183,8 +159,6 @@ export function EventFilterPanel({
     playerFilter,
     sequenceMode,
     possessionFilter,
-    rangeStart,
-    rangeEnd,
   ])
 
   useEffect(() => {
@@ -227,8 +201,6 @@ export function EventFilterPanel({
     update({
       sequence: undefined,
       possession: undefined,
-      from: undefined,
-      to: undefined,
     })
 
   const clearFilters = () => {
@@ -244,17 +216,14 @@ export function EventFilterPanel({
         : `${selectedTypes.size} types`
 
   const sequencePillLabel =
-    sequenceMode === "index"
-      ? `Index ${rangeStart}–${rangeEnd}`
-      : sequenceMode === "possession"
-        ? possessionFilter === "all"
-          ? "Possession chain"
-          : `Possession #${possessionFilter} — ${
-              possessions.find(
-                ([id]) => String(id) === possessionFilter,
-              )?.[1] ?? "Unknown"
-            }`
-        : null
+    sequenceMode === "possession"
+      ? possessionFilter === "all"
+        ? "Possession chain"
+        : `Possession #${possessionFilter} — ${
+            possessions.find(([id]) => String(id) === possessionFilter)?.[1] ??
+            "Unknown"
+          }`
+      : null
 
   return (
     <div className="flex flex-col gap-3">
@@ -330,7 +299,6 @@ export function EventFilterPanel({
         >
           <TabsList>
             <TabsTrigger value="off">No sequence</TabsTrigger>
-            <TabsTrigger value="index">Index range</TabsTrigger>
             <TabsTrigger value="possession">Possession chain</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -370,29 +338,6 @@ export function EventFilterPanel({
           {sequencePillLabel && (
             <FilterPill label={sequencePillLabel} onRemove={clearSequence} />
           )}
-        </div>
-      )}
-
-      {sequenceMode === "index" && (
-        <div className="flex max-w-md items-center gap-3">
-          <span className="w-8 font-mono text-xs text-muted-foreground tabular-nums">
-            {shownStart}
-          </span>
-          <Slider
-            min={minIndex}
-            max={maxIndex}
-            step={1}
-            value={[shownStart, shownEnd]}
-            onValueChange={setDragRange}
-            onValueCommit={(v) => {
-              setDragRange(null)
-              update({ from: v[0], to: v[1] })
-            }}
-            className="flex-1"
-          />
-          <span className="w-8 font-mono text-xs text-muted-foreground tabular-nums">
-            {shownEnd}
-          </span>
         </div>
       )}
 

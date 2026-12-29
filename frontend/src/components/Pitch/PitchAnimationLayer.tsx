@@ -208,6 +208,7 @@ function truncateText(value: string, maxChars: number): string {
 interface PitchBottomCaptionProps {
   event: EventPublic | null
   colorByTeam: Record<string, string>
+  emptyText?: string
   jerseyByPlayerId?: Record<string, number>
   jerseyByPlayerName?: Record<string, number>
   displayNameByPlayerId?: Record<string, string>
@@ -217,6 +218,7 @@ interface PitchBottomCaptionProps {
 export function PitchBottomCaption({
   event,
   colorByTeam,
+  emptyText = "No plottable events in selection",
   jerseyByPlayerId,
   jerseyByPlayerName,
   displayNameByPlayerId,
@@ -310,7 +312,7 @@ export function PitchBottomCaption({
         </>
       ) : (
         <text x={1.2} y={86.05} fill="var(--pitch-line)" fontSize={2.25}>
-          No plottable events in selection
+          {emptyText}
         </text>
       )}
     </g>

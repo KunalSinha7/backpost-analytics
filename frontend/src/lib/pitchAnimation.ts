@@ -161,10 +161,8 @@ export function buildBallTimeline(
 }
 
 export interface AnimationScopeFilters {
-  sequence?: "off" | "index" | "possession"
+  sequence?: "off" | "possession"
   possession?: number
-  from?: number
-  to?: number
 }
 
 export interface AnimationScope {
@@ -172,7 +170,7 @@ export interface AnimationScope {
   possession: number | null
   label: string
   triggerEventId: string | null
-  mode: "event" | "possession" | "index"
+  mode: "event" | "possession"
 }
 
 export interface ResolveAnimationScopeOptions {
@@ -190,25 +188,6 @@ export function resolveAnimationScope(
   selectedEvent: EventPublic | null,
   options?: ResolveAnimationScopeOptions,
 ): AnimationScope {
-  if (
-    filters.sequence === "index" &&
-    filters.from != null &&
-    filters.to != null
-  ) {
-    const possessions = new Set<number>()
-    for (const event of filteredEvents) {
-      if (event.possession != null) possessions.add(event.possession)
-    }
-    const possession = possessions.size === 1 ? [...possessions][0] : null
-    return {
-      events: filteredEvents,
-      possession,
-      label: `Index ${filters.from}–${filters.to}`,
-      triggerEventId: selectedEvent?.id ?? null,
-      mode: "index",
-    }
-  }
-
   if (filters.sequence === "possession" && filters.possession != null) {
     return {
       events: filteredEvents,
