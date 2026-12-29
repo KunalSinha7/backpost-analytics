@@ -16,6 +16,11 @@ from sqlalchemy import text
 from sqlmodel import Session, col, select
 
 from app.core.db import engine
+from app.core.event_fields import (
+    EVENT_FLAGS,
+    EVENT_QUALIFIERS,
+    PROMOTED_EVENT_FIELDS,
+)
 from app.core.key_stats import totals as key_stat_totals
 from app.core.models.competition import Competition, CompetitionSeason
 from app.core.models.player import Player
@@ -32,10 +37,8 @@ from app.core.models.team_stats import (
 )
 from app.core.queue import procrastinate_app
 from app.core.services.job import JobService
-from app.stats.repositories.qualifiers import FLAGS, QUALIFIERS
 from app.stats.services.stats import StatsService
 from app.stats.tasks import rollup, rollup_career, stats, stats_all
-from app.transform.statsbomb import METRIC_FIELDS
 from app.transform.tasks import transform, transform_all
 from tests.utils.soccer import create_team
 from tests.utils.stats import run_stats_jobs
@@ -1918,10 +1921,10 @@ def test_every_promoted_event_qualifier_is_counted() -> None:
     """A qualifier column added to the transform is counted too, or the
     breakdowns silently miss it."""
     numeric = {"shot_statsbomb_xg", "pass_length", "pass_angle"}
-    assert set(QUALIFIERS) | set(FLAGS) == (set(METRIC_FIELDS) - numeric) | {
-        "under_pressure"
-    }
-    assert not set(QUALIFIERS) & set(FLAGS)
+    assert set(EVENT_QUALIFIERS) | set(EVENT_FLAGS) == (
+        set(PROMOTED_EVENT_FIELDS) - numeric
+    ) | {"under_pressure"}
+    assert not set(EVENT_QUALIFIERS) & set(EVENT_FLAGS)
 
 
 def test_aerial_duels_ball_recoveries_and_crosses_completed(db: Session) -> None:
