@@ -7,7 +7,7 @@ How soccer data moves from providers to the API, and the rules that keep it corr
 - **Layered data.** Keep what a provider sent, separately from the cleaned data, and separately from calculated stats, so each layer can be rebuilt from the one below.
 - **Incremental processing.** A new or corrected match reprocesses only that match and the players, teams and competition seasons in it.
 - **Fast reads.** Stats endpoints serve precomputed rows and never aggregate events per request.
-- **Room to grow.** More stats, more providers, live data and model-based metrics, without redesigning the pipeline.
+- **Room to grow.** More stats, more providers, live data and model-based stats, without redesigning the pipeline.
 - **Stay simple.** One repo, one Docker image, one Postgres database. New infrastructure is added only when a concrete need appears.
 
 Non-goals: real-time serving, and microservices.
@@ -63,16 +63,16 @@ Everything lives in one Postgres database: the three data layers and the job que
 
 A source adapter turns a provider's payloads into the canonical model, so a new provider adds an adapter, not a new pipeline. A kind with no raw row means "not fetched", not "empty": the transform leaves that kind's clean rows alone. That makes the order of ingests and transforms irrelevant.
 
-**Calculated.** Per-match rows come from the clean layer. Season rows are sums of per-match rows, and career rows are sums of season rows; no level is computed independently of the one below. Additive stats (counts, minutes, goals, xG) fit this shape, and rates such as per 90 are computed from the totals when they're read. Event counts are kept per type and per value of each qualifier within it, such as passes by outcome. Named key stats, such as passes completed, are defined in code as sums of those counts. Additive float and compound stats (such as completed crosses, xAG, npxG, or PPDA numerators/denominators) are registered in `app/core/metrics.py`, computed per match by `app/stats/repositories/metrics.py`, and stored in the `*_metric` tables (`player_*_metric`, `team_*_metric`) so rollups sum them like key stats. The stats job stores each match's totals, and the rollups sum them like the counts, so pages read them rather than derive them. Percentages, such as passes completed of passes, are worked out from the stored totals when they're read. Adding or changing a key stat or metric needs a `stats_all` rebuild and, to place it in a named section, a data migration for its `stat_group_member` row. Which page sections (goalkeeping, overview, attacking, midfield, defense) each key stat appears in is data, in the `stat_group` tables, so sections can be regrouped without a deploy. A stat can be in several, such as goals in Overview and Attacking, and xG (a team's xG against too) is placed the same way, though it comes from the stats rows rather than event counts. For example, to move a stat:
+**Calculated.** Per-match rows come from the clean layer. Season rows are sums of per-match rows, and career rows are sums of season rows; no level is computed independently of the one below. Additive stats (counts, minutes, goals, xG) fit this shape, and rates such as per 90 are computed from the totals when they're read. Event counts are kept per type and per value of each qualifier (`app/core/event_fields.py`: `EVENT_QUALIFIERS` and `EVENT_FLAGS`), such as passes by outcome. All stat definitions (visible stats and hidden additive components) live in the `stat_definition` table (`kind` in `event_count`, `calculated`, `column`, `formula`, `component`), and per-match/season/career values for `event_count`, `calculated`, and `component` rows live in the unified `*_stat_value` tables (`player_*_stat_value`, `team_*_stat_value`). Named `event_count` stats are defined by `COUNT_RULES` in `app/stats/calculators/event_counts.py`; SQL-computed `calculated` and `component` totals live in `app/stats/calculators/` (`progression.py`, `finishing.py`, `possession.py`, `defending.py`, `goalkeeping.py`) and roll up via `SUM(total)` in `app/stats/repositories/stat_values.py`. Read-time `column` and `formula` stats are resolved by `FORMULA_RESOLVERS` in `app/api/services/stat_formulas.py`, and `app/api/services/stat_assembly.py` (`assemble_stats`) merges catalog definitions, `stat_group` layout, stored values, and column values for the API. Adding or changing a stat requires a `stat_definition` migration (`app/alembic/stat_helpers.py`) and a `stats_all` rebuild when calculated values change (see [adding-stats.md](adding-stats.md)). Which page sections (goalkeeping, overview, attacking, midfield, defense, etc.) each visible stat appears in is data in `stat_group` and `stat_group_member` (matched by `stat_key`), so sections can be regrouped without a deploy. A stat can be in several sections, such as goals in Overview and Attacking. For example, to move a stat:
 
 ```sql
 UPDATE stat_group_member
 SET group_id = (SELECT id FROM stat_group WHERE name = 'Midfield'), position = 5
-WHERE stat_name = 'Crosses'
+WHERE stat_key = 'crosses'
   AND group_id = (SELECT id FROM stat_group WHERE name = 'Attacking');
 ```
 
-Stats are matched by name, so renaming or adding one in code needs a data migration for its row. A stat with no row appears under "Other".
+Stats are matched by `stat_key`, so a visible stat with no `stat_group_member` row appears under "Other".
 
 Goalkeeping stats come from both sources:
 - **Event counts.** Saves, shots on target faced, and claims and punches are key stats like any other. Save % is saves as a share of shots on target faced.
@@ -179,11 +179,11 @@ flowchart LR
 
 | Change | What it needs |
 |---|---|
-| A new stat | A key stat in `app/core/key_stats.py` (a sum of event counts; then defer `stats_all`); a compound or float metric in `app/core/metrics.py` with a calculator in `app/stats/repositories/metrics.py` (stored in `*_metric` and rolled up by `SUM()`); or a column or table in the calculated layer, filled by the stats job, which rollups sum |
+| A new stat | Follow [adding-stats.md](adding-stats.md): register in `stat_definition` + `stat_group_member` via `app/alembic/stat_helpers.py`, add a `CountRule` (`app/stats/calculators/event_counts.py`), SQL calculator (`app/stats/calculators/`), or `FORMULA_RESOLVERS` entry (`app/api/services/stat_formulas.py`), and defer `stats_all` |
 | Another batch provider (API, scraper) | A fetcher writing raw rows and a source adapter; scrapers store the raw HTML or a versioned parse, so it can be re-parsed without re-scraping |
 | Live feeds (#135) | A long-running receiver writing *provisional* raw rows; frequent reprocessing of the live match; *final* payloads replace provisional ones; push updates to the UI |
 | Multiple providers for the same entities (#134, #146) | Provider-neutral ids, canonical entities with per-provider id mappings, matching rules with review, per-field precedence, coordinate normalization in each adapter |
-| Model-based metrics (#136) | Not incremental: one result changes ratings across many teams. Recomputed in full on a schedule (e.g. DuckDB reading Postgres), written and served with a `model_version` |
+| Model-based stats (#136) | Not incremental: one result changes ratings across many teams. Recomputed in full on a schedule (e.g. DuckDB reading Postgres), written and served with a `model_version` |
 
 ## Technology choices
 
@@ -207,7 +207,7 @@ None of these is started.
 - **Later:**
   - #134: multi-source identity;
   - #135: live data;
-  - #136: opposition-adjusted metrics.
+  - #136: opposition-adjusted stats.
 - **Follow-ups:**
   - #152: remove an unused endpoint;
   - #153: tables that page on the server but sort in the browser;
