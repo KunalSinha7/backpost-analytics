@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -141,6 +142,8 @@ function deriveAnimateMetadata(
   timeMs: number,
   playerModel: PlayerTimelineModel | null,
   playerOptions: Player360Options,
+  has360Frames: boolean,
+  hasShotFreezeFrames: boolean,
   displayNameByPlayerId?: Record<string, string>,
   displayNameByPlayerName?: Record<string, string>,
 ): AnimateMetadata {
@@ -153,10 +156,34 @@ function deriveAnimateMetadata(
     }
   }
 
-  const playerSample =
-    playerModel && playerOptions.showPlayers
-      ? samplePlayersAt(playerModel, sample, playerOptions)
-      : null
+  const rawActorTag = formatShortPlayerName(
+    sample.segment.event.player,
+    sample.segment.event.player_id,
+    displayNameByPlayerId,
+    displayNameByPlayerName,
+  )
+
+  if (!playerModel) {
+    const fallbackSource: PlayerSourceKind = !playerOptions.showPlayers
+      ? "none"
+      : has360Frames
+        ? "360"
+        : hasShotFreezeFrames
+          ? "shot_freeze_frame"
+          : "none"
+    return {
+      playerSource: fallbackSource,
+      hasCameraCone:
+        fallbackSource === "360" &&
+        playerOptions.showPlayers &&
+        playerOptions.showCameraCone,
+      activeActorTag: rawActorTag,
+    }
+  }
+
+  const playerSample = playerOptions.showPlayers
+    ? samplePlayersAt(playerModel, sample, playerOptions)
+    : null
   const playerSource: PlayerSourceKind = playerSample?.source ?? "none"
   const hasCameraCone = Boolean(
     playerSample &&
@@ -165,12 +192,6 @@ function deriveAnimateMetadata(
       playerSample.visibleArea.length >= 6,
   )
   const actorDot = playerSample?.players.find((dot) => dot.isActor) ?? null
-  const rawActorTag = formatShortPlayerName(
-    sample.segment.event.player,
-    sample.segment.event.player_id,
-    displayNameByPlayerId,
-    displayNameByPlayerName,
-  )
   const activeActorTag =
     rawActorTag && (!actorDot || actorDot.opacity > 0.05) ? rawActorTag : null
 
@@ -441,6 +462,8 @@ export function PitchPlate({
         timeMs,
         playerModel,
         playerOptions,
+        has360Frames,
+        hasShotFreezeFrames,
         displayNameByPlayerId,
         displayNameByPlayerName,
       )
@@ -477,6 +500,8 @@ export function PitchPlate({
       awayTeam,
       displayNameByPlayerId,
       displayNameByPlayerName,
+      has360Frames,
+      hasShotFreezeFrames,
       homeTeam,
       mirroredTeam,
       playerModel,
@@ -495,8 +520,7 @@ export function PitchPlate({
     [renderAnimatedAt],
   )
 
-  useEffect(() => {
-    void themeVersion
+  useLayoutEffect(() => {
     if (prevModeRef.current !== mode) {
       prevModeRef.current = mode
       if (mode === "animate") {
@@ -507,6 +531,30 @@ export function PitchPlate({
       prevInitialTimeMsRef.current = initialTimeMs
       lastRenderedTimeRef.current = initialTimeMs
     }
+
+    const nextMeta: AnimateMetadata =
+      mode === "animate"
+        ? deriveAnimateMetadata(
+            timeline,
+            lastRenderedTimeRef.current,
+            playerModel,
+            playerOptions,
+            has360Frames,
+            hasShotFreezeFrames,
+            displayNameByPlayerId,
+            displayNameByPlayerName,
+          )
+        : {
+            playerSource: "none",
+            hasCameraCone: false,
+            activeActorTag: null,
+          }
+    applyContainerAnimateDataset(containerRef.current, nextMeta)
+  })
+
+  useEffect(() => {
+    void initialTimeMs
+    void themeVersion
     if (mode !== "animate") return
     renderAnimatedAt(lastRenderedTimeRef.current)
   }, [initialTimeMs, mode, renderAnimatedAt, themeVersion])
@@ -625,47 +673,17 @@ export function PitchPlate({
         activeActorTag: null,
       }
     }
-    const targetTimeMs =
-      captionEvent != null
-        ? (timeline.segments.find((s) => s.event.id === captionEvent.id)
-            ?.startTimeMs ?? initialTimeMs)
-        : initialTimeMs
-    if (playerModel) {
-      return deriveAnimateMetadata(
-        timeline,
-        targetTimeMs,
-        playerModel,
-        playerOptions,
-        displayNameByPlayerId,
-        displayNameByPlayerName,
-      )
-    }
-    const fallbackSource: PlayerSourceKind = !playerOptions.showPlayers
-      ? "none"
-      : has360Frames
-        ? "360"
-        : hasShotFreezeFrames
-          ? "shot_freeze_frame"
-          : "none"
-    const fallbackSample = sampleTimelineAt(timeline, targetTimeMs)
-    const fallbackEvent = captionEvent ?? fallbackSample?.segment.event ?? null
-    return {
-      playerSource: fallbackSource,
-      hasCameraCone:
-        fallbackSource === "360" &&
-        playerOptions.showPlayers &&
-        playerOptions.showCameraCone,
-      activeActorTag: fallbackEvent
-        ? formatShortPlayerName(
-            fallbackEvent.player,
-            fallbackEvent.player_id,
-            displayNameByPlayerId,
-            displayNameByPlayerName,
-          )
-        : null,
-    }
+    return deriveAnimateMetadata(
+      timeline,
+      initialTimeMs,
+      playerModel,
+      playerOptions,
+      has360Frames,
+      hasShotFreezeFrames,
+      displayNameByPlayerId,
+      displayNameByPlayerName,
+    )
   }, [
-    captionEvent,
     displayNameByPlayerId,
     displayNameByPlayerName,
     has360Frames,
