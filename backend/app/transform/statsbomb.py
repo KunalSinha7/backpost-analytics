@@ -14,6 +14,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from app.core.db import STATSBOMB_SOURCE_KEY
+from app.core.event_fields import PROMOTED_EVENT_FIELDS
 from app.core.models.raw_payload import RawKind
 from app.transform.canonical import (
     CompetitionRef,
@@ -42,67 +43,6 @@ NON_TOUCH_GK_TYPES = frozenset({"Shot Faced", "Goal Conceded"})
 
 END_LOCATION_FIELDS = ("pass_end_location", "shot_end_location", "carry_end_location")
 
-# Metric/qualifier fields promoted to event columns (issue #33), by their
-# flattened names.
-METRIC_FIELDS = (
-    "shot_statsbomb_xg",
-    "pass_length",
-    "pass_angle",
-    "foul_committed_card",
-    "bad_behaviour_card",
-    "pass_height",
-    "pass_body_part",
-    "pass_outcome",
-    "pass_type",
-    "pass_technique",
-    "shot_outcome",
-    "shot_body_part",
-    "shot_technique",
-    "shot_type",
-    "duel_type",
-    "duel_outcome",
-    "dribble_outcome",
-    "ball_receipt_outcome",
-    "interception_outcome",
-    "goalkeeper_type",
-    "goalkeeper_outcome",
-    "goalkeeper_position",
-    "goalkeeper_technique",
-    "goalkeeper_body_part",
-    "counterpress",
-    "pass_cross",
-    "pass_switch",
-    "pass_through_ball",
-    "pass_goal_assist",
-    "pass_shot_assist",
-    "pass_cut_back",
-    "pass_deflected",
-    "pass_no_touch",
-    "pass_miscommunication",
-    "shot_first_time",
-    "shot_one_on_one",
-    "shot_open_goal",
-    "shot_deflected",
-    "shot_redirect",
-    "shot_saved_off_target",
-    "shot_saved_to_post",
-    "shot_follows_dribble",
-    "dribble_nutmeg",
-    "dribble_overrun",
-    "dribble_no_touch",
-    "foul_committed_advantage",
-    "foul_committed_penalty",
-    "foul_won_advantage",
-    "foul_won_defensive",
-    "foul_won_penalty",
-    "pass_aerial_won",
-    "clearance_aerial_won",
-    "shot_aerial_won",
-    "miscontrol_aerial_won",
-    "ball_recovery_recovery_failure",
-    "ball_recovery_offensive",
-)
-
 # Entities whose id statsbombpy keeps as `<key>_id` when it flattens an event.
 _EVENT_ID_KEYS = {
     "possession_team",
@@ -119,7 +59,7 @@ GOALKEEPER_POSITION_ID = 1
 
 class _StatsBombRow(BaseModel):
     # Keeps the fields a model doesn't declare: the event parser reads the
-    # metric fields and entity ids from them.
+    # promoted event fields and entity ids from them.
     model_config = ConfigDict(extra="allow")
 
 
@@ -669,7 +609,7 @@ class StatsBombAdapter:
                 "under_pressure": row.under_pressure,
                 "off_camera": row.off_camera,
                 "out": row.out,
-                **{field: flat.get(field) for field in METRIC_FIELDS},
+                **{field: flat.get(field) for field in PROMOTED_EVENT_FIELDS},
             },
             related_events=list(flat.get("related_events") or []),
             key_pass_event=flat.get("shot_key_pass_id"),

@@ -1,7 +1,7 @@
 """Parser retention guarantees for the StatsBomb row models.
 
 `extra="allow"` lives on `_StatsBombRow` so every row type keeps the feed columns
-it does not declare: the event parser reads metric fields and ids from them.
+it does not declare: the event parser reads promoted event fields and ids from them.
 """
 
 from app.transform.statsbomb import (
