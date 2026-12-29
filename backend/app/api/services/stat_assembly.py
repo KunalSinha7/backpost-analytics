@@ -54,7 +54,7 @@ def assemble_stats(
             continue
 
         total = _resolve_value(defn, stored_values, column_values)
-        if defn.rated_of_key:
+        if defn.rated_of_key is not None:
             base = (
                 stored_values[defn.rated_of_key]
                 if defn.rated_of_key in stored_values

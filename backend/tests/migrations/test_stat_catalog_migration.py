@@ -101,7 +101,10 @@ def _insert_parent_fixtures(conn, ids: dict[str, uuid.UUID]) -> None:
             "INSERT INTO player (id, statsbomb_id, name)"
             " VALUES (:id, :sb_id, 'Test Player')"
         ),
-        {"id": ids["player_id"], "sb_id": 900_000_000 + (ids["player_id"].int % 100_000)},
+        {
+            "id": ids["player_id"],
+            "sb_id": 900_000_000 + (ids["player_id"].int % 100_000),
+        },
     )
     conn.execute(
         text(
@@ -143,11 +146,11 @@ def _insert_parent_fixtures(conn, ids: dict[str, uuid.UUID]) -> None:
         {"team_id": ids["team_id"]},
     )
     conn.execute(
-        text(
-            "INSERT INTO stat_group (id, name, position)"
-            " VALUES (:id, :name, 999)"
-        ),
-        {"id": ids["group_id"], "name": f"Migration Test Section {ids['group_id'].hex[:8]}"},
+        text("INSERT INTO stat_group (id, name, position) VALUES (:id, :name, 999)"),
+        {
+            "id": ids["group_id"],
+            "name": f"Migration Test Section {ids['group_id'].hex[:8]}",
+        },
     )
 
 
@@ -216,13 +219,17 @@ def _new_fixture_ids() -> dict[str, uuid.UUID]:
 
 def test_stat_definition_catalog_counts_and_flags() -> None:
     with engine.connect() as conn:
-        rows = conn.execute(
-            text(
-                "SELECT key, display_name, kind, scope, decimal, ratio,"
-                " keeper_only, rated_of_key, is_hidden, is_active, sort_order"
-                " FROM stat_definition ORDER BY sort_order"
+        rows = (
+            conn.execute(
+                text(
+                    "SELECT key, display_name, kind, scope, decimal, ratio,"
+                    " keeper_only, rated_of_key, is_hidden, is_active, sort_order"
+                    " FROM stat_definition ORDER BY sort_order"
+                )
             )
-        ).mappings().all()
+            .mappings()
+            .all()
+        )
 
     assert len(rows) == 135
     counts: dict[str, int] = {}
@@ -474,8 +481,7 @@ def test_in_place_migration_preserves_rows_and_downgrades() -> None:
             tc_legacy = dict(
                 conn.execute(
                     text(
-                        "SELECT name, total FROM team_career_metric"
-                        " WHERE team_id = :t"
+                        "SELECT name, total FROM team_career_metric WHERE team_id = :t"
                     ),
                     {"t": ids["team_id"]},
                 ).all()

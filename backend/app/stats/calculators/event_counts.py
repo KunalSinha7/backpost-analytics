@@ -98,7 +98,9 @@ COUNT_RULES: tuple[CountRule, ...] = (
     CountRule("aerial_duels", (_is("Duel", "duel_type", "Aerial Lost"), *_AERIAL_WON)),
     CountRule("aerial_duels_won", _AERIAL_WON),
     CountRule("interceptions", (Term("Interception"),)),
-    CountRule("interceptions_won", (_is("Interception", "interception_outcome", *_WON),)),
+    CountRule(
+        "interceptions_won", (_is("Interception", "interception_outcome", *_WON),)
+    ),
     CountRule("pressures", (Term("Pressure"),)),
     CountRule(
         "ball_recoveries",
