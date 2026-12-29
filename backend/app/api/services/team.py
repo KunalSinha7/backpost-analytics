@@ -9,28 +9,12 @@ from app.api.exceptions.team import (
     TeamNotFoundError,
     TeamNotInMatchError,
 )
-from app.api.repositories.stat_group import StatGroupRepository
+from app.api.repositories.stat_catalog import StatCatalogRepository
 from app.api.repositories.team import TeamRepository
-from app.api.services.event_counts import (
-    DECIMAL,
-    GOALKEEPING,
-    RATED,
-    RATIO_STATS,
-    Layout,
-    Placed,
-    by_type,
-    context_stats,
-    defending,
-    finishing,
-    goalkeeping,
-    in_sections,
-    key_stats,
-    metric_stats,
-    possession,
-    section_last,
-    with_values,
-)
-from app.core.key_stats import CountRow
+from app.api.services.event_counts import by_type
+from app.api.services.stat_assembly import Layout, assemble_stats
+from app.core.event_fields import CountRow
+from app.core.models.stat_definition import StatDefinition
 from app.core.models.team import Team
 from app.core.models.team_stats import (
     TeamCompetitionSeasonStatsPublic,
@@ -50,42 +34,11 @@ def _per_match(total: float, matches: int) -> float:
     return round(total / matches, 2) if matches else 0.0
 
 
-def _placed(
-    stored: Mapping[str, int],
-    metrics: Mapping[str, float],
-    layout: Layout,
-    *,
-    xg_for: float,
-    xg_against: float,
-    clean_sheets: float,
-    goals_against: float,
-) -> Placed:
-    """The key stats with xG, xGA and the Goalkeeping values, in their
-    sections. A team's Goalkeeping section comes last, after its own play."""
-    values = (
-        {"xG": xg_for, "xGA": xg_against}
-        | goalkeeping(
-            stored,
-            clean_sheets=clean_sheets,
-            goals_conceded=goals_against,
-            xg_faced=xg_against,
-            metrics=metrics,
-        )
-        | finishing(metrics)
-        | possession(metrics)
-        | defending(stored, metrics, team=True)
-        | context_stats(metrics, team=True)
-    )
-    combined = key_stats(stored, team=True) + metric_stats(metrics, stored, team=True)
-    placed = in_sections(with_values(combined, values), layout)
-    return section_last(placed, GOALKEEPING)
-
-
 def _totals(
     row: TeamTotalsBase,
     counts: list[CountRow],
-    stored: Mapping[str, int],
-    metrics: Mapping[str, float],
+    stored_values: Mapping[str, float],
+    definitions: Sequence[StatDefinition],
     layout: Layout,
 ) -> TeamStatsTotals:
     played = row.matches_played
@@ -101,6 +54,21 @@ def _totals(
             breakdown=[line(r) for r in breakdown],
         )
 
+    assembled = assemble_stats(
+        definitions,
+        layout,
+        stored_values,
+        {
+            "xg": row.xg_for,
+            "xga": row.xg_against,
+            "clean_sheets": float(row.clean_sheets),
+            "goals_conceded": float(row.goals_against),
+            "xg_faced": row.xg_against,
+        },
+        team=True,
+        keeper=True,
+    )
+
     return TeamStatsTotals(
         **TeamTotalsBase.model_validate(row, from_attributes=True).model_dump(
             exclude={"xg_for", "xg_against"}
@@ -113,27 +81,19 @@ def _totals(
         xg_against_per_match=_per_match(row.xg_against, played),
         key_stats=[
             TeamKeyStat(
-                name=name,
-                group=group,
-                rated=name in RATED,
-                decimal=name in DECIMAL,
-                total=round(total, 2),
+                name=stat.name,
+                group=stat.group,
+                rated=stat.rated,
+                decimal=stat.decimal,
+                total=round(stat.total, 2),
                 per_match=(
-                    round(total, 2)
-                    if name in RATIO_STATS
-                    else _per_match(total, played)
+                    round(stat.total, 2)
+                    if stat.ratio
+                    else _per_match(stat.total, played)
                 ),
-                pct=pct,
+                pct=stat.pct,
             )
-            for name, group, total, pct in _placed(
-                stored,
-                metrics,
-                layout,
-                xg_for=row.xg_for,
-                xg_against=row.xg_against,
-                clean_sheets=row.clean_sheets,
-                goals_against=row.goals_against,
-            )
+            for stat in assembled
         ],
         stats=[line(count, breakdown) for count, breakdown in by_type(counts)],
     )
@@ -164,10 +124,11 @@ class TeamService:
         if team is None:
             return None
         counts = self.repo.season_counts(team_id)
-        stored = self.repo.season_key_stats(team_id)
-        metrics = self.repo.season_metrics(team_id)
+        stored = self.repo.season_stat_values(team_id)
         career = self.repo.career_stats(team_id)
-        layout = StatGroupRepository(self.session).layout()
+        catalog = StatCatalogRepository(self.session)
+        definitions = catalog.definitions()
+        layout = catalog.layout()
         return TeamStatsPublic(
             team_id=team.id,
             team_name=team.name,
@@ -180,7 +141,7 @@ class TeamService:
                         row,
                         counts.get(row.competition_season_id, []),
                         stored.get(row.competition_season_id, {}),
-                        metrics.get(row.competition_season_id, {}),
+                        definitions,
                         layout,
                     ).model_dump(),
                 )
@@ -190,8 +151,8 @@ class TeamService:
                 _totals(
                     career,
                     self.repo.career_counts(team_id),
-                    self.repo.career_key_stats(team_id),
-                    self.repo.career_metrics(team_id),
+                    self.repo.career_stat_values(team_id),
+                    definitions,
                     layout,
                 )
                 if career
@@ -226,26 +187,33 @@ class TeamService:
         if summary is None:
             raise MatchStatsNotBuiltError
         counts = self.repo.match_counts(team_id, match_id)
+        catalog = StatCatalogRepository(self.session)
+        assembled = assemble_stats(
+            catalog.definitions(),
+            catalog.layout(),
+            self.repo.match_stat_values(team_id, match_id),
+            {
+                "xg": summary.xg_for,
+                "xga": summary.xg_against,
+                "clean_sheets": float(int(summary.goals_against == 0)),
+                "goals_conceded": float(summary.goals_against or 0),
+                "xg_faced": summary.xg_against,
+            },
+            team=True,
+            keeper=True,
+        )
         return TeamMatchPublic(
             **summary.model_dump(),
             key_stats=[
                 TeamMatchKeyStat(
-                    name=name,
-                    group=group,
-                    rated=name in RATED,
-                    decimal=name in DECIMAL,
-                    count=round(count, 2),
-                    pct=pct,
+                    name=stat.name,
+                    group=stat.group,
+                    rated=stat.rated,
+                    decimal=stat.decimal,
+                    count=round(stat.total, 2),
+                    pct=stat.pct,
                 )
-                for name, group, count, pct in _placed(
-                    self.repo.match_key_stats(team_id, match_id),
-                    self.repo.match_metrics(team_id, match_id),
-                    StatGroupRepository(self.session).layout(),
-                    xg_for=summary.xg_for,
-                    xg_against=summary.xg_against,
-                    clean_sheets=int(summary.goals_against == 0),
-                    goals_against=summary.goals_against or 0,
-                )
+                for stat in assembled
             ],
             stats=[_match_line(row, breakdown) for row, breakdown in by_type(counts)],
         )

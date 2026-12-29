@@ -1,33 +1,24 @@
-"""Key stats and breakdown grouping (#166), from hand-built count rows: each
-definition's exact StatsBomb strings, `minus` terms and percentages."""
+"""Stat catalog assembly, formula resolvers, and event-count breakdown tests."""
+
+import uuid
 
 import pytest
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
-from app.api.services.event_counts import (
-    DECIMAL,
+from app.api.repositories.stat_catalog import StatCatalogRepository
+from app.api.services.event_counts import by_type
+from app.api.services.player import _totals as player_totals
+from app.api.services.stat_assembly import (
     GOALKEEPING,
-    KEEPER_STATS,
-    KEY_STATS,
     OTHER,
-    RATED,
-    RATIO_STATS,
-    by_type,
-    context_stats,
-    defending,
-    finishing,
-    goalkeeping,
-    in_sections,
-    key_stats,
-    metric_stats,
-    possession,
-    section_last,
-    with_values,
-    without_keeping,
+    AssembledStat,
+    assemble_stats,
 )
-from app.core.key_stats import totals
-from app.core.metrics import METRICS
+from app.api.services.stat_formulas import FORMULA_RESOLVERS
+from app.core.models.player_stats import PlayerCareerStats
+from app.core.models.stat_definition import StatDefinition, StatKind, StatScope
 from app.core.models.stat_group import StatGroupMember
+from app.stats.calculators.event_counts import COUNT_RULES, totals
 
 ROWS = [
     ("Pass", "", "", 10),
@@ -87,71 +78,85 @@ ROWS = [
 ]
 
 
-def test_key_stats() -> None:
-    stats = {name: (total, pct) for name, total, pct in key_stats(totals(ROWS))}
-    assert stats == {
-        "Goals": (2, None),
-        "Shots": (5, None),
-        # Saved Off Target is off target.
-        "Shots on target": (4, 80.0),
-        "Assists": (1, None),
-        "Key passes": (3, None),
-        "Passes": (10, None),
-        # Every pass with an outcome is incomplete.
-        "Passes completed": (7, 70.0),
-        "Crosses": (3, None),
-        "Through balls": (2, None),
-        "Cutbacks": (1, None),
-        "Switches": (4, None),
-        "Dribbles": (4, None),
-        "Dribbles completed": (3, 75.0),
-        "Dispossessed": (2, None),
-        "Miscontrols": (1, None),
-        "Turnovers": (4, None),
-        "Tackles": (4, None),
-        "Tackles won": (2, 50.0),
-        "Dribbled past": (2, None),
-        # 2 Aerial Lost + 4 aerial wins across Pass/Shot/Clearance/Miscontrol.
-        "Aerial duels": (6, None),
-        "Aerial duels won": (4, 66.7),
-        "Interceptions": (2, None),
-        "Interceptions won": (1, 50.0),
-        "Pressures": (0, None),
-        # 5 Ball Recovery events less 2 recovery failures.
-        "Ball recoveries": (3, None),
-        "Clearances": (2, None),
-        "Blocks": (0, None),
-        "Fouls committed": (3, None),
-        "Fouls won": (0, None),
-        # Bench cards (Bad Behaviour) count; a second yellow is a red.
-        "Yellow cards": (2, None),
-        "Red cards": (2, None),
-        # Saves and goals past the keeper; Shot Faced (off target, or blocked)
-        # is neither.
-        "Shots on target faced": (5, None),
-        "Saves": (3, 60.0),
-        "Penalties saved": (1, None),
-        "Claims": (2, None),
-        "Punches": (1, None),
-        "Sweeper actions": (1, None),
-        "Smothers": (1, None),
-        "Own goals": (1, None),
+def _make_def(
+    key: str,
+    display_name: str | None = None,
+    *,
+    kind: StatKind = StatKind.EVENT_COUNT,
+    scope: StatScope = StatScope.BOTH,
+    decimal: bool = False,
+    ratio: bool = False,
+    keeper_only: bool = False,
+    rated_of_key: str | None = None,
+    is_hidden: bool = False,
+    is_active: bool = True,
+    sort_order: int = 0,
+) -> StatDefinition:
+    return StatDefinition(
+        key=key,
+        display_name=display_name or key,
+        kind=kind,
+        scope=scope,
+        decimal=decimal,
+        ratio=ratio,
+        keeper_only=keeper_only,
+        rated_of_key=rated_of_key,
+        is_hidden=is_hidden,
+        is_active=is_active,
+        sort_order=sort_order,
+    )
+
+
+def _by_key(assembled: list[AssembledStat]) -> dict[str, AssembledStat]:
+    return {stat.key: stat for stat in assembled}
+
+
+def test_event_count_totals_and_team_scope() -> None:
+    player_counts = totals(ROWS)
+    assert player_counts == {
+        "goals": 2,
+        "shots": 5,
+        "shots_on_target": 4,
+        "assists": 1,
+        "key_passes": 3,
+        "passes": 10,
+        "passes_completed": 7,
+        "crosses": 3,
+        "through_balls": 2,
+        "cutbacks": 1,
+        "switches": 4,
+        "dribbles": 4,
+        "dribbles_completed": 3,
+        "dispossessed": 2,
+        "miscontrols": 1,
+        "turnovers": 4,
+        "tackles": 4,
+        "tackles_won": 2,
+        "dribbled_past": 2,
+        "aerial_duels": 6,
+        "aerial_duels_won": 4,
+        "interceptions": 2,
+        "interceptions_won": 1,
+        "pressures": 0,
+        "ball_recoveries": 3,
+        "clearances": 2,
+        "blocks": 0,
+        "fouls_committed": 3,
+        "fouls_won": 0,
+        "yellow_cards": 2,
+        "red_cards": 2,
+        "shots_on_target_faced": 5,
+        "saves": 3,
+        "penalties_saved": 1,
+        "claims": 2,
+        "punches": 1,
+        "sweeper_actions": 1,
+        "smothers": 1,
+        "own_goals": 1,
     }
-
-
-def test_team_only_stats_are_for_teams() -> None:
-    team = {
-        name: total for name, total, _ in key_stats(totals(ROWS, team=True), team=True)
-    }
-    assert team["Opponent own goals"] == 1
-    assert len(team) == len(KEY_STATS)
-
-
-@pytest.mark.parametrize("rows", [[], [("Shot", "", "", 0)]])
-def test_no_percentage_without_a_base(rows: list) -> None:
-    stats = {name: pct for name, _, pct in key_stats(totals(rows))}
-    assert stats["Shots on target"] is None
-    assert stats["Passes completed"] is None
+    team_counts = totals(ROWS, team=True)
+    assert team_counts["opponent_own_goals"] == 1
+    assert len(team_counts) == len(COUNT_RULES)
 
 
 def test_by_type_groups_qualifiers_under_their_type() -> None:
@@ -175,419 +180,376 @@ def test_by_type_groups_qualifiers_under_their_type() -> None:
     ]
 
 
-def test_in_sections_orders_by_section_then_position() -> None:
-    layout = {
-        "Tackles": [("Defense", 2, 0)],
-        "Goals": [("Overview", 0, 1), ("Attacking", 1, 0)],
-    }
-    stats = [("Goals", 3, None), ("Mystery", 1, None), ("Tackles", 2, 50.0)]
-    assert in_sections(stats, layout) == [
-        ("Goals", "Overview", 3, None),
-        # In two sections: once in each.
-        ("Goals", "Attacking", 3, None),
-        ("Tackles", "Defense", 2, 50.0),
-        # Not in the stat_group tables: shown last, not hidden.
-        ("Mystery", OTHER, 1, None),
-    ]
-
-
 def test_every_key_stat_is_placed_in_a_section(db: Session) -> None:
-    """The migration's seed covers the catalog; a stat added later without a
-    row would land in "Other"."""
-    placed = set(db.exec(select(StatGroupMember.stat_name)).all())
-    # Plus the registered metrics and values from the stats rows placed like key stats.
-    assert placed == (
-        {s.name for s in KEY_STATS}
-        | {m.name for m in METRICS}
-        | {
-            "xG",
-            "xGA",
-            "Clean sheets",
-            "Goals conceded",
-            "xG faced",
-            "Goals prevented",
-            "npG - npxG",
-            "npxG / shot",
-            "Avg shot distance",
-            "Possession %",
-            "Passes / possession",
-            "Avg possession (s)",
-            "Direct speed (yd/s)",
-            "Challenge win %",
-            "Avg def action height",
-            "PPDA",
-            "PAdj tackles",
-            "PAdj interceptions",
-            "PAdj pressures",
-            "Crosses stopped %",
-            "GK launch %",
-            "Avg sweeper distance",
-            "Avg shot congestion",
-            "On-pitch GD",
-            "On-pitch xG diff",
-        }
+    active_visible = set(
+        db.exec(
+            select(StatDefinition.key).where(
+                col(StatDefinition.is_active).is_(True),
+                col(StatDefinition.is_hidden).is_(False),
+            )
+        ).all()
     )
+    placed = set(db.exec(select(StatGroupMember.stat_key)).all())
+    assert active_visible <= placed
 
 
-def test_goalkeeping_values_and_goals_prevented() -> None:
-    # 5 on-target shots faced, 3 saved: 2 scored past the keeper.
-    stored = {"Shots on target faced": 5, "Saves": 3, "Claims": 2}
-    assert goalkeeping(
-        stored,
-        clean_sheets=1,
-        goals_conceded=3,
-        xg_faced=2.5,
-        metrics={
-            "_gk_crosses_faced": 8.0,
-            "GK launches": 5.0,
-            "_gk_passes_total": 20.0,
-            "_gk_sweeper_x_sum": 52.0,
-            "_gk_sweeper_count": 4.0,
-        },
-    ) == {
-        "Clean sheets": 1,
-        # Conceded counts an own goal; goals prevented doesn't, as it has no xG.
-        "Goals conceded": 3,
-        "xG faced": 2.5,
-        "Goals prevented": 0.5,
-        "Crosses stopped %": 25.0,
-        "GK launch %": 25.0,
-        "Avg sweeper distance": 13.0,
-    }
-    assert goalkeeping(
-        {"Shots on target faced": 0, "Saves": 0},
-        clean_sheets=0,
-        goals_conceded=0,
-        xg_faced=0.0,
-    ) == {
-        "Clean sheets": 0,
-        "Goals conceded": 0,
-        "xG faced": 0.0,
-        "Goals prevented": 0.0,
-        "Crosses stopped %": 0.0,
-        "GK launch %": 0.0,
-        "Avg sweeper distance": 0.0,
-    }
+def test_formula_resolvers_match_active_definitions(db: Session) -> None:
+    active_formula_or_column = set(
+        db.exec(
+            select(StatDefinition.key).where(
+                col(StatDefinition.is_active).is_(True),
+                col(StatDefinition.kind).in_((StatKind.COLUMN, StatKind.FORMULA)),
+            )
+        ).all()
+    )
+    assert set(FORMULA_RESOLVERS) == active_formula_or_column
 
 
-def test_keeper_stats_are_the_goalkeeping_values_and_keeper_events() -> None:
-    assert {
-        "Clean sheets",
-        "Goals prevented",
-        "Saves",
-        "Claims",
-        "Crosses stopped %",
-        "GK launch %",
-        "Avg sweeper distance",
-        "GK launches",
-        "GK launches completed",
-    } <= KEEPER_STATS
-    assert not {"Goals", "Passes", "Tackles"} & KEEPER_STATS
+def test_stat_catalog_repository_orders_definitions_and_maps_layout(
+    db: Session,
+) -> None:
+    repo = StatCatalogRepository(db)
+    defs = repo.definitions()
+    assert len(defs) == 135
+    assert [(d.sort_order, d.key) for d in defs] == sorted(
+        (d.sort_order, d.key) for d in defs
+    )
+    layout = repo.layout()
+    assert ("Overview", 0, 0) in layout["goals"] or any(
+        group == "Overview" for group, _, _ in layout["goals"]
+    )
+    assert any(group == "Attacking" for group, _, _ in layout["goals"])
 
 
-def test_an_outfield_player_loses_keeper_stats_in_any_section() -> None:
-    placed = [
-        ("Saves", GOALKEEPING, 3, None),
-        ("Goals", "Overview", 2, None),
-        # Moved by hand out of Goalkeeping: still a keeper stat.
-        ("Clean sheets", OTHER, 0, None),
+def test_inactive_stat_hidden_from_assembled_output() -> None:
+    defs = [
+        _make_def("goals", "Goals", sort_order=0),
+        _make_def(
+            "retired_formula",
+            "Retired formula",
+            kind=StatKind.FORMULA,
+            is_active=False,
+            sort_order=1,
+        ),
     ]
-    assert without_keeping(placed) == [("Goals", "Overview", 2, None)]
+    assembled = assemble_stats(
+        defs,
+        {"goals": [("Overview", 0, 0)], "retired_formula": [("Overview", 0, 1)]},
+        {"goals": 2.0},
+        {},
+        team=False,
+        keeper=False,
+    )
+    assert [s.key for s in assembled] == ["goals"]
 
 
-def test_a_section_moved_last_stays_before_other() -> None:
-    placed = [
-        ("Saves", GOALKEEPING, 3, None),
-        ("Goals", "Overview", 2, None),
-        ("Mystery", OTHER, 1, None),
+def test_unplaced_active_stat_orders_in_other() -> None:
+    defs = [
+        _make_def("saves", "Saves", keeper_only=True, sort_order=0),
+        _make_def("goals", "Goals", sort_order=1),
+        _make_def("zebra", "Zebra", sort_order=10),
+        _make_def("alpha", "Alpha", sort_order=10),
+        _make_def("earlier", "Earlier", sort_order=5),
     ]
-    assert section_last(placed, GOALKEEPING) == [placed[1], placed[0], placed[2]]
+    layout = {
+        "saves": [(GOALKEEPING, 0, 0)],
+        "goals": [("Overview", 1, 0)],
+    }
+    assembled = assemble_stats(
+        defs,
+        layout,
+        {"saves": 3.0, "goals": 2.0, "zebra": 1.0, "alpha": 1.0, "earlier": 1.0},
+        {},
+        team=True,
+        keeper=True,
+    )
+    assert [(s.key, s.group) for s in assembled] == [
+        ("goals", "Overview"),
+        ("saves", GOALKEEPING),
+        ("earlier", OTHER),
+        ("alpha", OTHER),
+        ("zebra", OTHER),
+    ]
 
 
 def test_sections_sharing_a_position_stay_apart() -> None:
     layout = {
-        "A1": [("Beta", 1, 0)],
-        "B1": [("Alpha", 1, 0)],
-        "A2": [("Beta", 1, 1)],
-        "B2": [("Alpha", 1, 1)],
+        "a1": [("Beta", 1, 0)],
+        "b1": [("Alpha", 1, 0)],
+        "a2": [("Beta", 1, 1)],
+        "b2": [("Alpha", 1, 1)],
     }
-    stats = [(n, 0, None) for n in ("A1", "B1", "A2", "B2")]
-    assert [g for _, g, _, _ in in_sections(stats, layout)] == [
-        "Alpha",
-        "Alpha",
-        "Beta",
-        "Beta",
+    defs = [
+        _make_def(k, k.upper(), sort_order=i)
+        for i, k in enumerate(("a1", "b1", "a2", "b2"))
+    ]
+    assembled = assemble_stats(defs, layout, {}, {}, team=False, keeper=False)
+    assert [s.group for s in assembled] == ["Alpha", "Alpha", "Beta", "Beta"]
+
+
+def test_assemble_stats_handles_duplicates_missing_values_and_outfield_filtering() -> (
+    None
+):
+    defs = [
+        _make_def("goals", "Goals", sort_order=0),
+        _make_def("passes", "Passes", sort_order=1),
+        _make_def(
+            "passes_completed",
+            "Passes completed",
+            rated_of_key="passes",
+            sort_order=2,
+        ),
+        _make_def("shots", "Shots", sort_order=3),
+        _make_def(
+            "shots_on_target",
+            "Shots on target",
+            rated_of_key="shots",
+            sort_order=4,
+        ),
+        _make_def("saves", "Saves", keeper_only=True, sort_order=5),
+        _make_def(
+            "clean_sheets",
+            "Clean sheets",
+            kind=StatKind.COLUMN,
+            keeper_only=True,
+            sort_order=6,
+        ),
+        _make_def("non_keeper_in_gk_group", "Moved", sort_order=7),
+    ]
+    layout = {
+        "saves": [(GOALKEEPING, 0, 0)],
+        "non_keeper_in_gk_group": [(GOALKEEPING, 0, 1)],
+        "clean_sheets": [(OTHER, 2, 0)],
+        "goals": [("Overview", 1, 0), ("Attacking", 2, 0)],
+        "passes": [("Passing", 3, 0)],
+        "passes_completed": [("Passing", 3, 1)],
+        "shots": [("Attacking", 2, 1)],
+        "shots_on_target": [("Attacking", 2, 2)],
+    }
+    assembled = assemble_stats(
+        defs,
+        layout,
+        {"goals": 3.0, "passes": 4.0},
+        {"clean_sheets": 1.0},
+        team=False,
+        keeper=False,
+    )
+    assert [(s.key, s.group, s.total, s.pct) for s in assembled] == [
+        ("goals", "Overview", 3.0, None),
+        ("goals", "Attacking", 3.0, None),
+        ("shots", "Attacking", 0.0, None),
+        ("shots_on_target", "Attacking", 0.0, None),
+        ("passes", "Passing", 4.0, None),
+        ("passes_completed", "Passing", 0.0, 0.0),
     ]
 
 
-def test_rated_stats_are_the_ones_with_a_base() -> None:
-    assert {"Passes completed", "Shots on target"} <= RATED
-    assert "Passes" not in RATED
+def test_zero_denominators_ratios_and_keeper_stats() -> None:
+    for key, resolver in FORMULA_RESOLVERS.items():
+        assert resolver({}, {}) == 0.0, key
 
-
-def test_stored_totals_missing_a_stat_read_as_zero() -> None:
-    stats = {name: (total, pct) for name, total, pct in key_stats({"Passes": 4})}
-    assert stats["Passes"] == (4, None)
-    # No completed passes stored: 0 of 4.
-    assert stats["Passes completed"] == (0, 0.0)
-
-
-def test_with_values_adds_xg_first_without_a_percentage() -> None:
-    # Unrounded: the API rounds the total, rates use the exact value.
-    stats = with_values([("Goals", 2, None)], {"xG": 1.234})
-    assert stats == [("xG", 1.234, None), ("Goals", 2, None)]
-
-
-def test_metric_stats_and_flags() -> None:
-    player = {
-        name: (total, pct)
-        for name, total, pct in metric_stats(
-            {"Crosses completed": 2.0, "Progressive passes": 4.0},
-            {"Crosses": 5},
-        )
+    defs = [
+        _make_def(
+            "final_third_passes",
+            "Final third passes",
+            kind=StatKind.CALCULATED,
+            scope=StatScope.TEAM,
+            rated_of_key="_final_third_passes_total",
+            sort_order=0,
+        ),
+        _make_def(
+            "_final_third_passes_total",
+            "_final_third_passes_total",
+            kind=StatKind.COMPONENT,
+            scope=StatScope.TEAM,
+            decimal=True,
+            is_hidden=True,
+            sort_order=1,
+        ),
+        _make_def(
+            "npxg_per_shot",
+            "npxG / shot",
+            kind=StatKind.FORMULA,
+            decimal=True,
+            ratio=True,
+            sort_order=2,
+        ),
+        _make_def(
+            "saves",
+            "Saves",
+            keeper_only=True,
+            sort_order=3,
+        ),
+        _make_def(
+            "crosses_stopped_pct",
+            "Crosses stopped %",
+            kind=StatKind.FORMULA,
+            decimal=True,
+            ratio=True,
+            keeper_only=True,
+            sort_order=4,
+        ),
+        _make_def("goals", "Goals", sort_order=5),
+    ]
+    layout = {
+        "saves": [(GOALKEEPING, 0, 0)],
+        "crosses_stopped_pct": [(GOALKEEPING, 0, 1)],
+        "goals": [("Overview", 1, 0)],
+        "npxg_per_shot": [("Finishing", 2, 0)],
+        "final_third_passes": [("Progression", 3, 0)],
     }
-    assert player["Crosses completed"] == (2.0, 40.0)
-    assert player["Progressive passes"] == (4.0, None)
-    assert "Progressive passes received" in player
-    assert "Final third passes" not in player
 
-    team = {
-        name: (total, pct)
-        for name, total, pct in metric_stats(
-            {
-                "Crosses completed": 0.0,
-                "Final third passes": 30.0,
-                "_final_third_passes_total": 50.0,
-            },
-            {"Crosses": 0},
-            team=True,
-        )
-    }
-    assert team["Crosses completed"] == (0.0, None)
-    assert team["Final third passes"] == (30.0, 60.0)
-    assert "Progressive passes received" not in team
-
-    team_zero = {
-        name: (total, pct)
-        for name, total, pct in metric_stats(
-            {"_final_third_passes_total": 50.0},
+    team_with_total = _by_key(
+        assemble_stats(
+            defs,
+            layout,
+            {"final_third_passes": 30.0, "_final_third_passes_total": 50.0},
             {},
             team=True,
+            keeper=True,
         )
-    }
-    assert team_zero["Final third passes"] == (0.0, 0.0)
-
-    team_empty = {
-        name: (total, pct) for name, total, pct in metric_stats({}, {}, team=True)
-    }
-    assert team_empty["Final third passes"] == (0.0, None)
-
-    assert "Crosses completed" in RATED
-    assert "Final third passes" in RATED
-    assert "Penalties scored" in RATED
-    assert "Short passes completed" in RATED
-    assert "Medium passes completed" in RATED
-    assert "Long passes completed" in RATED
-    assert "Passes under pressure completed" in RATED
-    assert "Progressive pass distance" in DECIMAL
-    assert "Progressive carry distance" in DECIMAL
-    assert "xAG" in DECIMAL
-    assert "npxG" in DECIMAL
-    assert "Open-play xG" in DECIMAL
-    assert "Set-piece xG" in DECIMAL
-    assert "GK launches completed" in RATED
-    assert "GK launches" not in DECIMAL
-    assert "GK launches completed" not in DECIMAL
-    assert "Team goals on pitch" not in DECIMAL
-    assert "Opp goals on pitch" not in DECIMAL
-    assert "Team xG on pitch" in DECIMAL
-    assert "Opp xG on pitch" in DECIMAL
-    assert "On-pitch GD" not in DECIMAL
-    assert "On-pitch xG diff" in DECIMAL
-    assert RATIO_STATS == frozenset(
-        {
-            "npxG / shot",
-            "Avg shot distance",
-            "Possession %",
-            "Passes / possession",
-            "Avg possession (s)",
-            "Direct speed (yd/s)",
-            "Challenge win %",
-            "Avg def action height",
-            "PPDA",
-            "Crosses stopped %",
-            "GK launch %",
-            "Avg sweeper distance",
-            "Avg shot congestion",
-        }
     )
-    for stat in (
-        "npG - npxG",
-        "npxG / shot",
-        "Avg shot distance",
-        "Possession %",
-        "Passes / possession",
-        "Avg possession (s)",
-        "Direct speed (yd/s)",
-        "Challenge win %",
-        "Avg def action height",
-        "PPDA",
-        "PAdj tackles",
-        "PAdj interceptions",
-        "PAdj pressures",
-        "Crosses stopped %",
-        "GK launch %",
-        "Avg sweeper distance",
-        "Avg shot congestion",
-        "On-pitch xG diff",
-    ):
-        assert stat in DECIMAL
+    assert team_with_total["final_third_passes"].pct == 60.0
+    assert team_with_total["final_third_passes"].rated is True
+    assert "_final_third_passes_total" not in team_with_total
 
+    team_zero_base = _by_key(
+        assemble_stats(
+            defs,
+            layout,
+            {"final_third_passes": 0.0, "_final_third_passes_total": 0.0},
+            {},
+            team=True,
+            keeper=True,
+        )
+    )
+    assert team_zero_base["final_third_passes"].pct is None
 
-def test_possession_values_and_zero_denominators() -> None:
-    assert possession(
+    outfield = _by_key(
+        assemble_stats(
+            defs,
+            layout,
+            {"goals": 2.0, "saves": 3.0},
+            {},
+            team=False,
+            keeper=False,
+        )
+    )
+    assert "saves" not in outfield
+    assert "crosses_stopped_pct" not in outfield
+    assert "final_third_passes" not in outfield
+
+    career_row = PlayerCareerStats(
+        player_id=uuid.uuid4(),
+        appearances=2,
+        minutes_played=180.0,
+        xg=1.0,
+        minutes_in_goal=45.0,
+        goals_conceded=1,
+        clean_sheets=0,
+        xg_faced=1.2,
+    )
+    totals_view = player_totals(
+        career_row,
+        [],
         {
-            "_possession_seconds": 30.0,
-            "_match_possession_seconds": 50.0,
-            "_possessions": 5.0,
-            "_possession_passes": 20.0,
-            "_direct_forward_yards": 40.0,
-            "_direct_seconds": 25.0,
-        }
-    ) == {
-        "Possession %": 60.0,
-        "Passes / possession": 4.0,
-        "Avg possession (s)": 6.0,
-        "Direct speed (yd/s)": 1.6,
-    }
-    assert possession({}) == {
-        "Possession %": 0.0,
-        "Passes / possession": 0.0,
-        "Avg possession (s)": 0.0,
-        "Direct speed (yd/s)": 0.0,
-    }
+            "goals": 2.0,
+            "saves": 3.0,
+            "claims": 1.0,
+            "_gk_crosses_faced": 4.0,
+            "npxg": 0.6,
+            "_np_shots": 2.0,
+        },
+        defs,
+        layout,
+        keeper=True,
+    )
+    by_name = {s.name: s for s in totals_view.key_stats}
+    assert by_name["npxG / shot"].total == 0.3
+    assert by_name["npxG / shot"].per_90 == 0.3
+    assert by_name["npxG / shot"].per_match == 0.3
+    assert by_name["Saves"].total == 3.0
+    assert by_name["Saves"].per_90 == 6.0
+    assert by_name["Saves"].per_match == 1.5
+    assert by_name["Crosses stopped %"].total == 25.0
+    assert by_name["Crosses stopped %"].per_90 == 25.0
+    assert by_name["Crosses stopped %"].per_match == 25.0
+    assert by_name["Goals"].per_90 == 1.0
 
 
-def test_defending_values_and_zero_denominators() -> None:
-    key = {
-        "Tackles": 3,
-        "Tackles won": 2,
-        "Dribbled past": 1,
-        "Interceptions": 4,
-        "Pressures": 10,
-    }
-    metrics = {
+def test_formula_resolvers_values() -> None:
+    stored = {
+        "shots_on_target_faced": 5.0,
+        "saves": 3.0,
+        "claims": 2.0,
+        "gk_launches": 5.0,
+        "_gk_crosses_faced": 8.0,
+        "_gk_passes_total": 20.0,
+        "_gk_sweeper_x_sum": 52.0,
+        "_gk_sweeper_count": 4.0,
+        "non_penalty_goals": 3.0,
+        "npxg": 2.0,
+        "_np_shots": 10.0,
+        "_shot_distance_sum": 150.0,
+        "_shot_distance_count": 10.0,
+        "_possession_seconds": 30.0,
+        "_match_possession_seconds": 50.0,
+        "_possessions": 5.0,
+        "_possession_passes": 20.0,
+        "_direct_forward_yards": 40.0,
+        "_direct_seconds": 25.0,
+        "tackles": 3.0,
+        "tackles_won": 2.0,
+        "dribbled_past": 1.0,
+        "interceptions": 4.0,
+        "pressures": 10.0,
         "_def_action_x_sum": 250.0,
         "_def_action_count": 5.0,
         "_ppda_opp_passes": 40.0,
         "_ppda_def_actions": 8.0,
         "_padj_opp_poss_seconds": 25.0,
         "_padj_match_poss_seconds": 100.0,
-    }
-    assert defending(key, metrics, team=False) == {
-        "Challenge win %": 50.0,
-        "Avg def action height": 50.0,
-        "PAdj tackles": 6.0,
-        "PAdj interceptions": 8.0,
-        "PAdj pressures": 20.0,
-    }
-    assert defending(key, metrics, team=True) == {
-        "Challenge win %": 50.0,
-        "Avg def action height": 50.0,
-        "PPDA": 5.0,
-        "PAdj tackles": 6.0,
-        "PAdj interceptions": 8.0,
-        "PAdj pressures": 20.0,
-    }
-    assert defending({}, {}, team=False) == {
-        "Challenge win %": 0.0,
-        "Avg def action height": 0.0,
-        "PAdj tackles": 0.0,
-        "PAdj interceptions": 0.0,
-        "PAdj pressures": 0.0,
-    }
-    assert defending({}, {}, team=True) == {
-        "Challenge win %": 0.0,
-        "Avg def action height": 0.0,
-        "PPDA": 0.0,
-        "PAdj tackles": 0.0,
-        "PAdj interceptions": 0.0,
-        "PAdj pressures": 0.0,
-    }
-    for count_metric in (
-        "Pressure regains",
-        "Counterpress regains",
-        "High turnovers",
-        "High turnovers to shot",
-    ):
-        assert count_metric not in DECIMAL, count_metric
-
-
-def test_context_stats_player_vs_team_and_zero_denominators() -> None:
-    metrics = {
         "_shot_congestion_sum": 6.0,
         "_shot_congestion_count": 4.0,
-        "Team goals on pitch": 3.0,
-        "Opp goals on pitch": 1.0,
-        "Team xG on pitch": 2.4,
-        "Opp xG on pitch": 0.9,
+        "team_goals_on_pitch": 3.0,
+        "opp_goals_on_pitch": 1.0,
+        "team_xg_on_pitch": 2.4,
+        "opp_xg_on_pitch": 0.9,
     }
-    assert context_stats(metrics) == {
-        "Avg shot congestion": 1.5,
-        "On-pitch GD": 2.0,
-        "On-pitch xG diff": pytest.approx(1.5),
+    cols = {
+        "xg": 2.5,
+        "xga": 1.8,
+        "clean_sheets": 1.0,
+        "goals_conceded": 3.0,
+        "xg_faced": 2.5,
     }
-    assert context_stats(metrics, team=True) == {"Avg shot congestion": 1.5}
-    assert context_stats({}) == {
-        "Avg shot congestion": 0.0,
-        "On-pitch GD": 0.0,
-        "On-pitch xG diff": 0.0,
+    results = {
+        key: resolver(stored, cols) for key, resolver in FORMULA_RESOLVERS.items()
     }
-    assert context_stats({}, team=True) == {"Avg shot congestion": 0.0}
-
-
-def test_finishing_values_and_zero_denominators() -> None:
-    assert finishing(
-        {
-            "Non-penalty goals": 3.0,
-            "npxG": 2.0,
-            "_np_shots": 10.0,
-            "_shot_distance_sum": 150.0,
-            "_shot_distance_count": 10.0,
-        }
-    ) == {
-        "npG - npxG": 1.0,
-        "npxG / shot": 0.2,
-        "Avg shot distance": 15.0,
+    assert results == {
+        "xg": 2.5,
+        "xga": 1.8,
+        "clean_sheets": 1.0,
+        "goals_conceded": 3.0,
+        "xg_faced": 2.5,
+        "goals_prevented": 0.5,
+        "crosses_stopped_pct": 25.0,
+        "gk_launch_pct": 25.0,
+        "avg_sweeper_distance": 13.0,
+        "npg_minus_npxg": 1.0,
+        "npxg_per_shot": 0.2,
+        "avg_shot_distance": 15.0,
+        "possession_pct": 60.0,
+        "passes_per_possession": 4.0,
+        "avg_possession_seconds": 6.0,
+        "direct_speed": 1.6,
+        "challenge_win_pct": 50.0,
+        "avg_def_action_height": 50.0,
+        "ppda": 5.0,
+        "padj_tackles": 6.0,
+        "padj_interceptions": 8.0,
+        "padj_pressures": 20.0,
+        "avg_shot_congestion": 1.5,
+        "on_pitch_gd": 2.0,
+        "on_pitch_xg_diff": pytest.approx(1.5),
     }
-    assert finishing({}) == {
-        "npG - npxG": 0.0,
-        "npxG / shot": 0.0,
-        "Avg shot distance": 0.0,
-    }
-    for count_metric in (
-        "Crosses completed",
-        "Progressive passes",
-        "Progressive passes received",
-        "Progressive carries",
-        "Passes into final third",
-        "Carries into final third",
-        "Passes into penalty area",
-        "Carries into penalty area",
-        "Deep completions",
-        "Opponents bypassed",
-        "Final third passes",
-        "Touches (Def 3rd)",
-        "Touches (Mid 3rd)",
-        "Touches (Att 3rd)",
-        "Touches (Att Pen)",
-        "Short passes",
-        "Short passes completed",
-        "Medium passes",
-        "Medium passes completed",
-        "Long passes",
-        "Long passes completed",
-        "Passes under pressure",
-        "Passes under pressure completed",
-    ):
-        assert count_metric not in DECIMAL, count_metric

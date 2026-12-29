@@ -5,8 +5,8 @@ module; see "Change propagation" in docs/data-architecture.md.
 Event counts live in child tables, so a rollup is a plain SUM … GROUP BY.
 Each row counts one event type (`qualifier` and `value` empty), or the events
 of that type with one qualifier value, such as Pass / pass_outcome /
-Incomplete or Pass / pass_cross / true (#166). The qualifiers counted are the
-stats module's `QUALIFIERS` and `FLAGS`. Children cascade with their parent
+Incomplete or Pass / pass_cross / true (#166). The qualifiers counted are
+`core.event_fields` (`EVENT_QUALIFIERS` and `EVENT_FLAGS`). Children cascade with their parent
 row. Every other foreign key is RESTRICT: deleting a player, match, team or
 competition season must go through the stats jobs, which roll the change up,
 instead of silently dropping per-match rows that season and career rows still
@@ -15,7 +15,7 @@ count.
 
 import uuid
 
-from sqlalchemy import ForeignKeyConstraint, Index
+from sqlalchemy import Column, ForeignKey, ForeignKeyConstraint, Index, String
 from sqlmodel import Field, SQLModel
 
 from app.core.models.event import EventPublic
@@ -326,10 +326,8 @@ class PlayerMatchPublic(PlayerMatchSummary):
     stats: list[PlayerStatLine]
 
 
-# A key stat's total (core.key_stats), stored by the stats job so the API
-# reads it rather than deriving it. Only non-zero totals have a row.
-class PlayerMatchKeyStatValue(SQLModel, table=True):
-    __tablename__ = "player_match_key_stat"
+class PlayerMatchStatValue(SQLModel, table=True):
+    __tablename__ = "player_match_stat_value"
     __table_args__ = (
         ForeignKeyConstraint(
             ["player_id", "match_id"],
@@ -339,12 +337,22 @@ class PlayerMatchKeyStatValue(SQLModel, table=True):
     )
     player_id: uuid.UUID = Field(primary_key=True)
     match_id: uuid.UUID = Field(primary_key=True)
-    name: str = Field(max_length=100, primary_key=True)
-    total: int
+    stat_key: str = Field(
+        sa_column=Column(
+            String(100),
+            ForeignKey(
+                "stat_definition.key",
+                ondelete="RESTRICT",
+                onupdate="CASCADE",
+            ),
+            primary_key=True,
+        )
+    )
+    total: float
 
 
-class PlayerCompetitionSeasonKeyStatValue(SQLModel, table=True):
-    __tablename__ = "player_competition_season_key_stat"
+class PlayerCompetitionSeasonStatValue(SQLModel, table=True):
+    __tablename__ = "player_competition_season_stat_value"
     __table_args__ = (
         ForeignKeyConstraint(
             ["player_id", "competition_season_id"],
@@ -357,60 +365,36 @@ class PlayerCompetitionSeasonKeyStatValue(SQLModel, table=True):
     )
     player_id: uuid.UUID = Field(primary_key=True)
     competition_season_id: uuid.UUID = Field(primary_key=True)
-    name: str = Field(max_length=100, primary_key=True)
-    total: int
+    stat_key: str = Field(
+        sa_column=Column(
+            String(100),
+            ForeignKey(
+                "stat_definition.key",
+                ondelete="RESTRICT",
+                onupdate="CASCADE",
+            ),
+            primary_key=True,
+        )
+    )
+    total: float
 
 
-class PlayerCareerKeyStatValue(SQLModel, table=True):
-    __tablename__ = "player_career_key_stat"
+class PlayerCareerStatValue(SQLModel, table=True):
+    __tablename__ = "player_career_stat_value"
     player_id: uuid.UUID = Field(
         foreign_key="player_career_stats.player_id",
         primary_key=True,
         ondelete="CASCADE",
     )
-    name: str = Field(max_length=100, primary_key=True)
-    total: int
-
-
-class PlayerMatchMetric(SQLModel, table=True):
-    __tablename__ = "player_match_metric"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["player_id", "match_id"],
-            ["player_match_stats.player_id", "player_match_stats.match_id"],
-            ondelete="CASCADE",
-        ),
+    stat_key: str = Field(
+        sa_column=Column(
+            String(100),
+            ForeignKey(
+                "stat_definition.key",
+                ondelete="RESTRICT",
+                onupdate="CASCADE",
+            ),
+            primary_key=True,
+        )
     )
-    player_id: uuid.UUID = Field(primary_key=True)
-    match_id: uuid.UUID = Field(primary_key=True)
-    name: str = Field(max_length=100, primary_key=True)
-    total: float
-
-
-class PlayerCompetitionSeasonMetric(SQLModel, table=True):
-    __tablename__ = "player_competition_season_metric"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["player_id", "competition_season_id"],
-            [
-                "player_competition_season_stats.player_id",
-                "player_competition_season_stats.competition_season_id",
-            ],
-            ondelete="CASCADE",
-        ),
-    )
-    player_id: uuid.UUID = Field(primary_key=True)
-    competition_season_id: uuid.UUID = Field(primary_key=True)
-    name: str = Field(max_length=100, primary_key=True)
-    total: float
-
-
-class PlayerCareerMetric(SQLModel, table=True):
-    __tablename__ = "player_career_metric"
-    player_id: uuid.UUID = Field(
-        foreign_key="player_career_stats.player_id",
-        primary_key=True,
-        ondelete="CASCADE",
-    )
-    name: str = Field(max_length=100, primary_key=True)
     total: float

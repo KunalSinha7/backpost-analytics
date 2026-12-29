@@ -10,7 +10,7 @@ goals, so a match decided by a shootout is a draw.
 
 import uuid
 
-from sqlalchemy import ForeignKeyConstraint, Index
+from sqlalchemy import Column, ForeignKey, ForeignKeyConstraint, Index, String
 from sqlmodel import Field, SQLModel
 
 
@@ -281,10 +281,8 @@ class TeamMatchPublic(TeamMatchSummary):
     stats: list[TeamStatLine]
 
 
-# A key stat's total (core.key_stats), stored by the stats job so the API
-# reads it rather than deriving it. Only non-zero totals have a row.
-class TeamMatchKeyStatValue(SQLModel, table=True):
-    __tablename__ = "team_match_key_stat"
+class TeamMatchStatValue(SQLModel, table=True):
+    __tablename__ = "team_match_stat_value"
     __table_args__ = (
         ForeignKeyConstraint(
             ["team_id", "match_id"],
@@ -294,12 +292,22 @@ class TeamMatchKeyStatValue(SQLModel, table=True):
     )
     team_id: uuid.UUID = Field(primary_key=True)
     match_id: uuid.UUID = Field(primary_key=True)
-    name: str = Field(max_length=100, primary_key=True)
-    total: int
+    stat_key: str = Field(
+        sa_column=Column(
+            String(100),
+            ForeignKey(
+                "stat_definition.key",
+                ondelete="RESTRICT",
+                onupdate="CASCADE",
+            ),
+            primary_key=True,
+        )
+    )
+    total: float
 
 
-class TeamCompetitionSeasonKeyStatValue(SQLModel, table=True):
-    __tablename__ = "team_competition_season_key_stat"
+class TeamCompetitionSeasonStatValue(SQLModel, table=True):
+    __tablename__ = "team_competition_season_stat_value"
     __table_args__ = (
         ForeignKeyConstraint(
             ["team_id", "competition_season_id"],
@@ -312,60 +320,36 @@ class TeamCompetitionSeasonKeyStatValue(SQLModel, table=True):
     )
     team_id: uuid.UUID = Field(primary_key=True)
     competition_season_id: uuid.UUID = Field(primary_key=True)
-    name: str = Field(max_length=100, primary_key=True)
-    total: int
+    stat_key: str = Field(
+        sa_column=Column(
+            String(100),
+            ForeignKey(
+                "stat_definition.key",
+                ondelete="RESTRICT",
+                onupdate="CASCADE",
+            ),
+            primary_key=True,
+        )
+    )
+    total: float
 
 
-class TeamCareerKeyStatValue(SQLModel, table=True):
-    __tablename__ = "team_career_key_stat"
+class TeamCareerStatValue(SQLModel, table=True):
+    __tablename__ = "team_career_stat_value"
     team_id: uuid.UUID = Field(
         foreign_key="team_career_stats.team_id",
         primary_key=True,
         ondelete="CASCADE",
     )
-    name: str = Field(max_length=100, primary_key=True)
-    total: int
-
-
-class TeamMatchMetric(SQLModel, table=True):
-    __tablename__ = "team_match_metric"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["team_id", "match_id"],
-            ["team_match_stats.team_id", "team_match_stats.match_id"],
-            ondelete="CASCADE",
-        ),
+    stat_key: str = Field(
+        sa_column=Column(
+            String(100),
+            ForeignKey(
+                "stat_definition.key",
+                ondelete="RESTRICT",
+                onupdate="CASCADE",
+            ),
+            primary_key=True,
+        )
     )
-    team_id: uuid.UUID = Field(primary_key=True)
-    match_id: uuid.UUID = Field(primary_key=True)
-    name: str = Field(max_length=100, primary_key=True)
-    total: float
-
-
-class TeamCompetitionSeasonMetric(SQLModel, table=True):
-    __tablename__ = "team_competition_season_metric"
-    __table_args__ = (
-        ForeignKeyConstraint(
-            ["team_id", "competition_season_id"],
-            [
-                "team_competition_season_stats.team_id",
-                "team_competition_season_stats.competition_season_id",
-            ],
-            ondelete="CASCADE",
-        ),
-    )
-    team_id: uuid.UUID = Field(primary_key=True)
-    competition_season_id: uuid.UUID = Field(primary_key=True)
-    name: str = Field(max_length=100, primary_key=True)
-    total: float
-
-
-class TeamCareerMetric(SQLModel, table=True):
-    __tablename__ = "team_career_metric"
-    team_id: uuid.UUID = Field(
-        foreign_key="team_career_stats.team_id",
-        primary_key=True,
-        ondelete="CASCADE",
-    )
-    name: str = Field(max_length=100, primary_key=True)
     total: float
