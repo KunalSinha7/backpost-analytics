@@ -1406,6 +1406,18 @@ export type StatsBombCompetition = {
      * Has 360
      */
     has_360: boolean;
+    /**
+     * Last Ingested At
+     */
+    last_ingested_at?: string | null;
+    /**
+     * Ingested Match Count
+     */
+    ingested_match_count?: number;
+    /**
+     * Match Count
+     */
+    match_count?: number;
 };
 
 /**
