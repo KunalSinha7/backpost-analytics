@@ -4,6 +4,7 @@ import {
   buildBallTimeline,
   clampSegmentDurationMs,
   formatEventOutcome,
+  formatShortPlayerName,
   getCutWindowStart,
   isGoalEvent,
   resolveAnimationScope,
@@ -404,5 +405,17 @@ describe("pitchAnimation", () => {
       ),
     ).toBe("Complete")
     expect(formatEventOutcome(makeEvent({ type_name: "Carry" }))).toBeNull()
+  })
+
+  test("formatShortPlayerName formats concise broadcast labels", () => {
+    expect(formatShortPlayerName("Serhou Guirassy")).toBe("Guirassy")
+    expect(
+      formatShortPlayerName("Alejandro Grimaldo García", "p-1", {
+        "p-1": "Álex Grimaldo",
+      }),
+    ).toBe("Grimaldo")
+    expect(formatShortPlayerName("Virgil van Dijk")).toBe("van Dijk")
+    expect(formatShortPlayerName("Pedri")).toBe("Pedri")
+    expect(formatShortPlayerName(null)).toBeNull()
   })
 })

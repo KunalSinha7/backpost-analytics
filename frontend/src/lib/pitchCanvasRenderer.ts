@@ -2,6 +2,7 @@ import {
   type BallTimeline,
   formatEventClock,
   formatEventOutcome,
+  formatShortPlayerName,
   getCutWindowStart,
   isGoalEvent,
   PITCH_LENGTH,
@@ -383,6 +384,8 @@ export function renderTimelineFrameToCanvas(
     ctx.closePath()
   }
 
+  let actorPosition: { x: number; y: number } | null = null
+
   if (options.playerModel && options.playerOptions?.showPlayers) {
     const playerSample = samplePlayersAt(
       options.playerModel,
@@ -442,6 +445,7 @@ export function renderTimelineFrameToCanvas(
     }
 
     for (const dot of playerSample.players) {
+      if (dot.isActor) actorPosition = { x: dot.x, y: dot.y }
       const cx = px(dot.x)
       const cy = py(dot.y)
       const fill = dot.isHome ? palette.home : palette.awayCenter
@@ -614,6 +618,41 @@ export function renderTimelineFrameToCanvas(
   )
   ctx.fill()
   ctx.stroke()
+
+  const actorTag = formatShortPlayerName(
+    event.player,
+    event.player_id,
+    options.displayNameByPlayerId,
+    options.displayNameByPlayerName,
+  )
+  if (actorTag) {
+    const anchorX = actorPosition?.x ?? sample.ballX
+    const anchorY = actorPosition?.y ?? sample.ballY
+    const tagY =
+      anchorY < 7.5
+        ? anchorY + (actorPosition ? 4.3 : 3.4)
+        : anchorY - (actorPosition ? 3.5 : 2.6)
+    const align: CanvasTextAlign =
+      anchorX < 10 ? "start" : anchorX > PITCH_LENGTH - 10 ? "end" : "center"
+    const tagX =
+      align === "start"
+        ? Math.max(1.2, anchorX - 1.5)
+        : align === "end"
+          ? Math.min(PITCH_LENGTH - 1.2, anchorX + 1.5)
+          : anchorX
+
+    ctx.save()
+    ctx.font = `700 ${Math.max(9, Math.round(scale * 2.25))}px "Archivo", "Helvetica Neue", sans-serif`
+    ctx.textAlign = align
+    ctx.textBaseline = "middle"
+    ctx.lineJoin = "round"
+    ctx.strokeStyle = "#111C18"
+    ctx.lineWidth = Math.max(2.6, scale * 0.95)
+    ctx.strokeText(actorTag, px(tagX), py(tagY))
+    ctx.fillStyle = "#FAF8F4"
+    ctx.fillText(actorTag, px(tagX), py(tagY))
+    ctx.restore()
+  }
 
   if (options.showCaptionBar) {
     ctx.save()

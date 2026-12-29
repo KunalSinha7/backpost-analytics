@@ -1090,6 +1090,15 @@ function MatchVisualizeContent({
                       sample={timelineSample}
                       colorByTeam={colorByTeam}
                       trailStyle={trailStyle}
+                      actorPosition={
+                        player360Options.showPlayers
+                          ? (playerFrameSample?.players.find(
+                              (dot) => dot.isActor,
+                            ) ?? null)
+                          : null
+                      }
+                      displayNameByPlayerId={displayNameByPlayerId}
+                      displayNameByPlayerName={displayNameByPlayerName}
                     />
                   </>
                 ) : (

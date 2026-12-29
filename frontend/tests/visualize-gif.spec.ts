@@ -342,6 +342,11 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
     "data-state",
     "active",
   )
+  const actorTag = page.locator(
+    'svg[aria-label="Soccer pitch"] [data-actor-tag="true"]',
+  )
+  await expect(actorTag).toBeVisible()
+  expect((await actorTag.textContent())?.trim().length ?? 0).toBeGreaterThan(0)
   await expect(
     page.getByRole("button", { name: "Replay animation" }),
   ).toBeVisible({ timeout: 5_000 })

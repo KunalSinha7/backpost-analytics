@@ -393,3 +393,45 @@ export function formatEventOutcome(
       return null
   }
 }
+
+const SURNAME_PARTICLES = new Set([
+  "da",
+  "de",
+  "del",
+  "della",
+  "di",
+  "do",
+  "dos",
+  "du",
+  "el",
+  "al",
+  "la",
+  "le",
+  "san",
+  "st",
+  "van",
+  "von",
+])
+
+export function formatShortPlayerName(
+  name: string | null | undefined,
+  playerId?: string | null,
+  displayNameByPlayerId?: Record<string, string>,
+  displayNameByPlayerName?: Record<string, string>,
+): string | null {
+  if (!name) return null
+  const display =
+    (playerId ? displayNameByPlayerId?.[playerId] : undefined) ??
+    displayNameByPlayerName?.[name] ??
+    name
+  const parts = display.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return null
+  let short = parts[parts.length - 1]
+  if (
+    parts.length >= 2 &&
+    SURNAME_PARTICLES.has(parts[parts.length - 2].toLowerCase())
+  ) {
+    short = `${parts[parts.length - 2]} ${short}`
+  }
+  return short.length > 16 ? `${short.slice(0, 15).trimEnd()}…` : short
+}

@@ -3,8 +3,10 @@ import {
   type BallTimeline,
   formatEventClock,
   formatEventOutcome,
+  formatShortPlayerName,
   getCutWindowStart,
   isGoalEvent,
+  PITCH_LENGTH,
   type TimelineSample,
   type TrailStyle,
 } from "@/lib/pitchAnimation"
@@ -22,6 +24,9 @@ interface PitchAnimationLayerProps {
   sample: TimelineSample
   colorByTeam: Record<string, string>
   trailStyle: TrailStyle
+  actorPosition?: { x: number; y: number } | null
+  displayNameByPlayerId?: Record<string, string>
+  displayNameByPlayerName?: Record<string, string>
 }
 
 export function PitchAnimationLayer({
@@ -29,6 +34,9 @@ export function PitchAnimationLayer({
   sample,
   colorByTeam,
   trailStyle,
+  actorPosition = null,
+  displayNameByPlayerId,
+  displayNameByPlayerName,
 }: PitchAnimationLayerProps) {
   const currentIndex = sample.segmentIndex
   const currentSegment = sample.segment
@@ -41,6 +49,26 @@ export function PitchAnimationLayer({
         : Number.POSITIVE_INFINITY
 
   const visibleSegments = timeline.segments.slice(windowStart, currentIndex + 1)
+  const actorTag = formatShortPlayerName(
+    currentSegment.event.player,
+    currentSegment.event.player_id,
+    displayNameByPlayerId,
+    displayNameByPlayerName,
+  )
+  const anchorX = actorPosition?.x ?? sample.ballX
+  const anchorY = actorPosition?.y ?? sample.ballY
+  const tagY =
+    anchorY < 7.5
+      ? anchorY + (actorPosition ? 4.3 : 3.4)
+      : anchorY - (actorPosition ? 3.5 : 2.6)
+  const tagAnchor =
+    anchorX < 10 ? "start" : anchorX > PITCH_LENGTH - 10 ? "end" : "middle"
+  const tagX =
+    tagAnchor === "start"
+      ? Math.max(1.2, anchorX - 1.5)
+      : tagAnchor === "end"
+        ? Math.min(PITCH_LENGTH - 1.2, anchorX + 1.5)
+        : anchorX
 
   return (
     <g>
@@ -127,6 +155,27 @@ export function PitchAnimationLayer({
         strokeWidth={0.9}
         vectorEffect="non-scaling-stroke"
       />
+
+      {actorTag && (
+        <text
+          data-actor-tag="true"
+          pointerEvents="none"
+          x={tagX}
+          y={tagY}
+          textAnchor={tagAnchor}
+          dominantBaseline="central"
+          fill="#FAF8F4"
+          stroke="#111C18"
+          strokeWidth={0.95}
+          strokeLinejoin="round"
+          paintOrder="stroke"
+          fontSize={2.25}
+          fontWeight={700}
+          letterSpacing="0.01em"
+        >
+          {actorTag}
+        </text>
+      )}
     </g>
   )
 }
