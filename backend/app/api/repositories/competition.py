@@ -1,13 +1,21 @@
-from typing import Any
+from datetime import datetime
+from typing import Any, NamedTuple
 
-from sqlalchemy import distinct, func
+from sqlalchemy import and_, distinct, func
 from sqlalchemy import select as sa_select
+from sqlalchemy.orm import aliased
 from sqlmodel import Session, col, select
 
 from app.core.db import STATSBOMB_SOURCE_KEY
 from app.core.models.competition import Competition, CompetitionSeason, Season
 from app.core.models.data_source import DataSource
 from app.core.models.raw_payload import RawKind, RawPayload
+
+
+class CatalogIngestSummary(NamedTuple):
+    match_count: int
+    ingested_match_count: int
+    last_ingested_at: datetime | None
 
 
 class CompetitionRepository:
@@ -27,6 +35,57 @@ class CompetitionRepository:
                 )
             ).all()
         )
+
+    def catalog_ingest_summary(self) -> dict[tuple[int, int], CatalogIngestSummary]:
+        """Per-(competition_id, season_id) match coverage and latest raw fetch
+        timestamp across events, lineups, and frames payloads."""
+        matches = aliased(RawPayload)
+        details = aliased(RawPayload)
+        competition_id_text = matches.payload["competition"]["competition_id"].astext
+        season_id_text = matches.payload["season"]["season_id"].astext
+
+        stmt = (
+            sa_select(
+                competition_id_text.label("competition_id"),
+                season_id_text.label("season_id"),
+                func.count(distinct(col(matches.external_id))).label("match_count"),
+                func.count(distinct(col(details.external_id)))
+                .filter(col(details.kind) == RawKind.EVENTS)
+                .label("ingested_match_count"),
+                func.max(col(details.fetched_at)).label("last_ingested_at"),
+            )
+            .join(DataSource, col(matches.source_id) == col(DataSource.id))
+            .outerjoin(
+                details,
+                and_(
+                    col(details.source_id) == col(matches.source_id),
+                    col(details.external_id) == col(matches.external_id),
+                    col(details.kind).in_(
+                        (RawKind.EVENTS, RawKind.LINEUPS, RawKind.FRAMES)
+                    ),
+                ),
+            )
+            .where(
+                col(DataSource.key) == STATSBOMB_SOURCE_KEY,
+                col(matches.kind) == RawKind.MATCHES,
+                competition_id_text.is_not(None),
+                season_id_text.is_not(None),
+            )
+            .group_by(competition_id_text, season_id_text)
+        )
+
+        summaries: dict[tuple[int, int], CatalogIngestSummary] = {}
+        for row in self.session.execute(stmt).all():
+            try:
+                key = (int(row.competition_id), int(row.season_id))
+            except (TypeError, ValueError):
+                continue
+            summaries[key] = CatalogIngestSummary(
+                match_count=int(row.match_count or 0),
+                ingested_match_count=int(row.ingested_match_count or 0),
+                last_ingested_at=row.last_ingested_at,
+            )
+        return summaries
 
     def list_all(
         self,

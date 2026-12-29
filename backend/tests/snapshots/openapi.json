@@ -2444,6 +2444,28 @@
             "title": "Has 360",
             "type": "boolean"
           },
+          "ingested_match_count": {
+            "default": 0,
+            "title": "Ingested Match Count",
+            "type": "integer"
+          },
+          "last_ingested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Ingested At"
+          },
+          "match_count": {
+            "default": 0,
+            "title": "Match Count",
+            "type": "integer"
+          },
           "season_id": {
             "title": "Season Id",
             "type": "integer"

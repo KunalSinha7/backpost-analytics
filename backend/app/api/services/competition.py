@@ -2,7 +2,10 @@ from typing import Any
 
 from sqlmodel import Session
 
-from app.api.repositories.competition import CompetitionRepository
+from app.api.repositories.competition import (
+    CatalogIngestSummary,
+    CompetitionRepository,
+)
 from app.core.models.competition import Competition, CompetitionSeason, Season
 
 
@@ -23,3 +26,6 @@ class CompetitionService:
 
     def list_catalog(self) -> list[Any]:
         return self.repo.list_catalog()
+
+    def catalog_ingest_summary(self) -> dict[tuple[int, int], CatalogIngestSummary]:
+        return self.repo.catalog_ingest_summary()
