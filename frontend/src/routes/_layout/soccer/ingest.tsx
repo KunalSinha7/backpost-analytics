@@ -5,15 +5,9 @@ import { useEffect, useState } from "react"
 import { SoccerService } from "@/client"
 import { PageHeader } from "@/components/Common/PageHeader"
 import { SectionBlock } from "@/components/Common/SectionBlock"
+import { IngestCatalogTable } from "@/components/Ingest/IngestCatalogTable"
 import { Badge } from "@/components/ui/badge"
 import { LoadingButton } from "@/components/ui/loading-button"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import useCustomToast from "@/hooks/useCustomToast"
 import { handleError } from "@/utils"
 
@@ -24,21 +18,11 @@ export const Route = createFileRoute("/_layout/soccer/ingest")({
 
 const ACTIVE_STATUSES = ["todo", "doing"]
 
-// Query keys whose data each job kind changes. Ingesting events also changes
-// competitions' event_match_count and the player stats built from events.
 const AFFECTED_QUERIES: Record<string, string[][]> = {
   ingest_competitions: [["competitions"], ["matches"]],
-  ingest_events: [
-    ["competitions"],
-    ["matches"],
-    ["events"],
-    ["lineups"],
-    ["players"],
-  ],
   sync_catalog: [["competitions", "available"]],
 }
 
-// Ingest runs in the worker; poll the job until it settles (#127).
 function JobStatus({ jobId }: { jobId: number }) {
   const queryClient = useQueryClient()
   const { data: job } = useQuery({
@@ -89,9 +73,7 @@ function JobStatus({ jobId }: { jobId: number }) {
 
 function IngestPage() {
   const { showErrorToast } = useCustomToast()
-  const [selectedKey, setSelectedKey] = useState<string>("")
   const [allJobId, setAllJobId] = useState<number | null>(null)
-  const [eventsJobId, setEventsJobId] = useState<number | null>(null)
   const [refreshJobId, setRefreshJobId] = useState<number | null>(null)
 
   const { data: available = [], isLoading: loadingAvailable } = useQuery({
@@ -114,10 +96,6 @@ function IngestPage() {
     ? `${loadedSeasons.length} loaded seasons · ${eventReadySeasonCount} event-ready · ${totalLoadedMatches} matches`
     : undefined
 
-  const selected = available.find(
-    (c) => `${c.competition_id}:${c.season_id}` === selectedKey,
-  )
-
   const ingestAll = useMutation({
     mutationFn: () => SoccerService.ingestSoccerData(),
     onSuccess: (job) => setAllJobId(job.id),
@@ -130,27 +108,8 @@ function IngestPage() {
     onError: handleError.bind(showErrorToast),
   })
 
-  const ingestEvents = useMutation({
-    mutationFn: () =>
-      SoccerService.ingestEvents({
-        competitionStatsbombId: selected!.competition_id,
-        seasonId: selected!.season_id,
-      }),
-    onSuccess: (job) => setEventsJobId(job.id),
-    onError: handleError.bind(showErrorToast),
-  })
-
-  const groupedByCompetition = available.reduce<
-    Record<string, typeof available>
-  >((acc, c) => {
-    const key = c.competition_name
-    acc[key] = acc[key] ?? []
-    acc[key].push(c)
-    return acc
-  }, {})
-
   return (
-    <div className="flex flex-col gap-8 max-w-3xl min-w-0">
+    <div className="flex flex-col gap-8 w-full min-w-0">
       <PageHeader
         title="Ingest"
         subtitle={
@@ -179,67 +138,20 @@ function IngestPage() {
       <SectionBlock
         title="Events, Lineups & 360 Frames"
         subtitle="Imports detailed match data for a single competition and season. Competitions & Matches must be ingested first. The list is StatsBomb's catalog, synced daily; Refresh catalog syncs it now."
+        right={
+          <LoadingButton
+            size="sm"
+            variant="outline"
+            loading={refreshCatalog.isPending}
+            onClick={() => refreshCatalog.mutate()}
+          >
+            {refreshCatalog.isPending ? "Queueing…" : "Refresh catalog"}
+          </LoadingButton>
+        }
       >
         <div className="flex flex-col gap-4">
-          <Select
-            value={selectedKey}
-            onValueChange={setSelectedKey}
-            disabled={loadingAvailable}
-          >
-            <SelectTrigger className="w-full max-w-md">
-              <SelectValue
-                placeholder={
-                  loadingAvailable
-                    ? "Loading…"
-                    : "Select a competition / season"
-                }
-              />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(groupedByCompetition)
-                .sort(([a], [b]) => a.localeCompare(b))
-                .map(([competitionName, seasons]) =>
-                  seasons
-                    .sort((a, b) => b.season_name.localeCompare(a.season_name))
-                    .map((c) => (
-                      <SelectItem
-                        key={`${c.competition_id}:${c.season_id}`}
-                        value={`${c.competition_id}:${c.season_id}`}
-                      >
-                        <span className="flex items-center gap-2">
-                          {competitionName} — {c.season_name}
-                          {c.has_360 && (
-                            <Badge variant="secondary" className="text-xs">
-                              360°
-                            </Badge>
-                          )}
-                        </span>
-                      </SelectItem>
-                    )),
-                )}
-            </SelectContent>
-          </Select>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <LoadingButton
-              className="w-fit"
-              loading={ingestEvents.isPending}
-              disabled={!selected || ingestEvents.isPending}
-              onClick={() => ingestEvents.mutate()}
-            >
-              {ingestEvents.isPending ? "Queueing…" : "Ingest"}
-            </LoadingButton>
-            <LoadingButton
-              className="w-fit"
-              variant="outline"
-              loading={refreshCatalog.isPending}
-              onClick={() => refreshCatalog.mutate()}
-            >
-              {refreshCatalog.isPending ? "Queueing…" : "Refresh catalog"}
-            </LoadingButton>
-          </div>
-          {eventsJobId && <JobStatus jobId={eventsJobId} />}
           {refreshJobId && <JobStatus jobId={refreshJobId} />}
+          <IngestCatalogTable items={available} isLoading={loadingAvailable} />
         </div>
       </SectionBlock>
     </div>

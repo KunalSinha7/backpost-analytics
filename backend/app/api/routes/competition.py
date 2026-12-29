@@ -1,4 +1,5 @@
 import logging
+from datetime import datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
@@ -66,6 +67,9 @@ class StatsBombCompetition(SQLModel):
     season_id: int
     season_name: str
     has_360: bool
+    last_ingested_at: datetime | None = None
+    ingested_match_count: int = 0
+    match_count: int = 0
 
 
 @router.get(
@@ -76,17 +80,26 @@ class StatsBombCompetition(SQLModel):
 def get_available_competitions(session: SessionDep) -> list[StatsBombCompetition]:
     """Returns the StatsBomb open data competition catalog, as last synced by
     the worker (`POST /competitions/available/refresh` syncs it again)."""
-    result = [
-        StatsBombCompetition(
-            competition_id=row["competition_id"],
-            competition_name=row["competition_name"],
-            country_name=row["country_name"],
-            season_id=row["season_id"],
-            season_name=row["season_name"],
-            has_360=bool(row.get("match_available_360")),
+    service = CompetitionService(session)
+    summaries = service.catalog_ingest_summary()
+    result = []
+    for row in service.list_catalog():
+        competition_id = row["competition_id"]
+        season_id = row["season_id"]
+        summary = summaries.get((competition_id, season_id))
+        result.append(
+            StatsBombCompetition(
+                competition_id=competition_id,
+                competition_name=row["competition_name"],
+                country_name=row["country_name"],
+                season_id=season_id,
+                season_name=row["season_name"],
+                has_360=bool(row.get("match_available_360")),
+                last_ingested_at=summary.last_ingested_at if summary else None,
+                ingested_match_count=summary.ingested_match_count if summary else 0,
+                match_count=summary.match_count if summary else 0,
+            )
         )
-        for row in CompetitionService(session).list_catalog()
-    ]
     return sorted(result, key=lambda x: (x.competition_name, x.season_name))
 
 
