@@ -9,6 +9,7 @@ import {
 } from "@/components/Common/DataTable"
 import { FilterBar } from "@/components/Common/FilterBar"
 import { Badge } from "@/components/ui/badge"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { LoadingButton } from "@/components/ui/loading-button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -143,6 +144,7 @@ export function IngestCatalogTable({
   const { showErrorToast } = useCustomToast()
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<IngestStatusFilter>("all")
+  const [only360, setOnly360] = useState(false)
   const [rowJobs, setRowJobs] = useState<Record<string, number>>({})
   const [pendingKey, setPendingKey] = useState<string | null>(null)
   const [pageSize, setPageSize] = useTablePageSize()
@@ -166,10 +168,19 @@ export function IngestCatalogTable({
     },
   })
 
+  const count360 = useMemo(
+    () => items.filter((item) => item.has_360).length,
+    [items],
+  )
+
   const filtered = useMemo(
     () =>
-      filterAndSortCatalog(items, { query: searchQuery, status: statusFilter }),
-    [items, searchQuery, statusFilter],
+      filterAndSortCatalog(items, {
+        query: searchQuery,
+        status: statusFilter,
+        only360,
+      }),
+    [items, searchQuery, statusFilter, only360],
   )
 
   const columns: ColumnDef<DataTableFeatures, StatsBombCompetition>[] = useMemo(
@@ -189,15 +200,28 @@ export function IngestCatalogTable({
         accessorKey: "season_name",
         header: "Season",
         cell: ({ row }) => (
-          <span className="flex items-center gap-2 tabular-nums">
-            {row.original.season_name}
-            {row.original.has_360 && (
-              <Badge variant="secondary" className="px-1.5 py-0 text-[11px]">
-                360°
-              </Badge>
-            )}
-          </span>
+          <span className="tabular-nums">{row.original.season_name}</span>
         ),
+      },
+      {
+        accessorKey: "has_360",
+        header: "360°",
+        sortDescFirst: true,
+        cell: ({ row }) =>
+          row.original.has_360 ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex items-center gap-1 rounded-sm border border-primary/35 bg-primary/12 px-1.5 py-0.5 text-xs font-semibold leading-none text-primary">
+                  360° Frames
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                Includes StatsBomb 360 player-position frames
+              </TooltipContent>
+            </Tooltip>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
       },
       {
         id: "coverage",
@@ -227,6 +251,7 @@ export function IngestCatalogTable({
       {
         accessorKey: "last_ingested_at",
         header: "Last updated",
+        sortDescFirst: true,
         sortFn: (rowA, rowB) =>
           compareLastIngestedAt(
             rowA.original.last_ingested_at,
@@ -311,6 +336,22 @@ export function IngestCatalogTable({
             <TabsTrigger value="ingested">Ingested</TabsTrigger>
           </TabsList>
         </Tabs>
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="ingest-360-only"
+            checked={only360}
+            onCheckedChange={(checked) => setOnly360(checked === true)}
+          />
+          <label
+            htmlFor="ingest-360-only"
+            className="text-sm text-muted-foreground cursor-pointer select-none"
+          >
+            360° frames only
+            {count360 > 0 && (
+              <span className="ml-1 tabular-nums">({count360})</span>
+            )}
+          </label>
+        </div>
       </FilterBar>
 
       {filtered.length === 0 ? (

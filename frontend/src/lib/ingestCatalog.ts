@@ -45,11 +45,12 @@ export function compareLastIngestedAt(
 
 export function filterAndSortCatalog(
   items: StatsBombCompetition[],
-  options: { query: string; status: IngestStatusFilter },
+  options: { query: string; status: IngestStatusFilter; only360?: boolean },
 ): StatsBombCompetition[] {
   const needle = options.query.trim().toLowerCase()
   return items
     .filter((item) => {
+      if (options.only360 && !item.has_360) return false
       const ingested = isSeasonIngested(item)
       if (options.status === "ingested" && !ingested) return false
       if (options.status === "not_ingested" && ingested) return false

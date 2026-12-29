@@ -157,6 +157,72 @@ describe("ingestCatalog", () => {
     ).toEqual([])
   })
 
+  test("filterAndSortCatalog filters by 360 frame availability", () => {
+    const items = [
+      makeItem({
+        competition_id: 43,
+        competition_name: "FIFA World Cup",
+        season_id: 106,
+        season_name: "2022",
+        has_360: true,
+        last_ingested_at: null,
+      }),
+      makeItem({
+        competition_id: 43,
+        competition_name: "FIFA World Cup",
+        season_id: 3,
+        season_name: "2018",
+        has_360: false,
+        last_ingested_at: null,
+      }),
+      makeItem({
+        competition_id: 9,
+        competition_name: "1. Bundesliga",
+        country_name: "Germany",
+        season_id: 281,
+        season_name: "2023/2024",
+        has_360: true,
+        last_ingested_at: "2026-12-27T14:45:00Z",
+      }),
+    ]
+
+    expect(
+      filterAndSortCatalog(items, {
+        query: "",
+        status: "all",
+        only360: true,
+      }).map((c) => `${c.competition_name}:${c.season_name}`),
+    ).toEqual(["1. Bundesliga:2023/2024", "FIFA World Cup:2022"])
+
+    expect(
+      filterAndSortCatalog(items, {
+        query: "world cup",
+        status: "not_ingested",
+        only360: true,
+      }).map((c) => c.season_name),
+    ).toEqual(["2022"])
+
+    expect(
+      filterAndSortCatalog(items, {
+        query: "",
+        status: "ingested",
+        only360: true,
+      }).map((c) => c.competition_name),
+    ).toEqual(["1. Bundesliga"])
+
+    expect(
+      filterAndSortCatalog(items, {
+        query: "",
+        status: "all",
+        only360: false,
+      }),
+    ).toHaveLength(3)
+
+    expect(
+      filterAndSortCatalog(items, { query: "", status: "all" }),
+    ).toHaveLength(3)
+  })
+
   test("compareLastIngestedAt sorts nulls first ascending and deterministically", () => {
     expect(compareLastIngestedAt(null, "2026-12-27T00:00:00Z")).toBeLessThan(0)
     expect(

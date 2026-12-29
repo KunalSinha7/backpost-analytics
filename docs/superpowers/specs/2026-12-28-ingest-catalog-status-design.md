@@ -38,14 +38,16 @@ On `/soccer/ingest`, the **Events, Lineups & 360 Frames** panel lists ~70+ Stats
   - `FilterBar` with:
     - Live client-side search `<Input>` (matches competition name, country, or season).
     - Segmented `Tabs` filter: `All` | `Not ingested` (`last_ingested_at === null`) | `Ingested` (`last_ingested_at !== null`).
+    - `360° frames only` checkbox toggle (with total 360° season count).
     - Right-aligned season count (`N seasons`).
   - `DataTable` (client-side sorting & pagination) with columns:
     1. **Competition** (`competition_name`)
     2. **Country** (`country_name`)
-    3. **Season** (`season_name` in `tabular-nums`, plus quiet `360°` badge if `has_360`)
-    4. **Coverage** (`tabular-nums`: `{ingested_match_count} / {match_count}` when matches exist, or `—` when `match_count === 0` and `ingested_match_count === 0`)
-    5. **Last updated** (sortable by timestamp; formatted date like `Dec 27, 2026` with exact timestamp in a `<Tooltip>`, or muted `Never`)
-    6. **Action** (not sortable; `Ingest` for un-ingested rows, outline `Re-ingest` for ingested rows, with per-row job status polling keyed by `${competition_id}:${season_id}` so multiple seasons can be queued independently and errors surface cleanly).
+    3. **Season** (`season_name` in `tabular-nums`)
+    4. **360°** (`has_360`, sortable with `sortDescFirst`; high-contrast heritage-green `360° Frames` badge with tooltip, or muted `—`)
+    5. **Coverage** (`tabular-nums`: `{ingested_match_count} / {match_count}` when matches exist, or `—` when `match_count === 0` and `ingested_match_count === 0`)
+    6. **Last updated** (sortable by timestamp with `sortDescFirst`; formatted date like `Dec 27, 2026` with exact timestamp in a `<Tooltip>`, or muted `Never`)
+    7. **Action** (not sortable; `Ingest` for un-ingested rows, outline `Re-ingest` for ingested rows, with per-row job status polling keyed by `${competition_id}:${season_id}` so multiple seasons can be queued independently and errors surface cleanly).
   - Default order: Competition ascending, then Season descending.
   - When an `ingest_events` or `ingest_competitions` job succeeds, existing `["competitions"]` query invalidation automatically refreshes `["competitions", "available"]` (updating coverage and `Last updated` live).
 
