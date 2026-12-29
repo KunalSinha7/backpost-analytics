@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
-import { Download, Loader2 } from "lucide-react"
+import { Copy, Download, Loader2 } from "lucide-react"
 import {
   type KeyboardEvent,
   memo,
@@ -21,31 +21,25 @@ import {
 } from "@/components/Events/EventFilterPanel"
 import { NoMatchEvents } from "@/components/Events/NoMatchEvents"
 import PendingTable from "@/components/Pending/PendingTable"
-import { ExportGifDialog } from "@/components/Pitch/ExportGifDialog"
+import { ExportDialog } from "@/components/Pitch/ExportDialog"
 import {
-  PitchAnimationLayer,
-  PitchBottomCaption,
-  PitchTopRails,
-} from "@/components/Pitch/PitchAnimationLayer"
-import { PitchEventLayer } from "@/components/Pitch/PitchEventLayer"
+  PitchPlate,
+  type PitchPlateHandle,
+} from "@/components/Pitch/PitchPlate"
 import {
   type ClipReplayScope,
   PitchPlaybackBar,
   type PlaybackSpeed,
 } from "@/components/Pitch/PitchPlaybackBar"
-import { PitchPlayers360Layer } from "@/components/Pitch/PitchPlayers360Layer"
-import {
-  PitchStaticCanvas,
-  STATIC_FRAME_PAD_TOP,
-  STATIC_FRAME_PAD_X,
-  STATIC_SVG_THRESHOLD,
-  STATIC_VIEWBOX_HEIGHT,
-  STATIC_VIEWBOX_WIDTH,
-} from "@/components/Pitch/PitchStaticCanvas"
-import { PitchSvg } from "@/components/Pitch/PitchSvg"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import useCustomToast from "@/hooks/useCustomToast"
 import { useMatch } from "@/hooks/useMatch"
+import {
+  canCopyImageToClipboard,
+  copyPngBlobToClipboard,
+  exportStaticPng,
+} from "@/lib/mediaExport"
 import {
   buildBallTimeline,
   type Frame360Snapshot,
@@ -53,16 +47,15 @@ import {
   formatEventOutcome,
   isGoalEvent,
   resolveAnimationScope,
-  resolvePitchPoint,
   type ShotFreezePlayer,
   sampleTimelineAt,
   type TrailStyle,
 } from "@/lib/pitchAnimation"
+import { resolveExportPalette } from "@/lib/pitchPalette"
 import {
   buildPlayerTimelineModel,
   DEFAULT_PLAYER_360_OPTIONS,
   type Player360Options,
-  samplePlayersAt,
 } from "@/lib/pitchPlayers360"
 import { asPositiveInt, asString } from "@/lib/search"
 import { cn } from "@/lib/utils"
@@ -295,6 +288,7 @@ function MatchVisualizeContent({
 }) {
   const filters = Route.useSearch()
   const navigate = Route.useNavigate()
+  const { showSuccessToast, showErrorToast } = useCustomToast()
   const [allMatchEvents, setAllMatchEvents] = useState<EventPublic[]>([])
   const [filteredEvents, setFilteredEvents] = useState<EventPublic[]>([])
   const [isLoadingEvents, setIsLoadingEvents] = useState(false)
@@ -309,23 +303,42 @@ function MatchVisualizeContent({
   const [pendingAutoPlay, setPendingAutoPlay] = useState(false)
   const [speed, setSpeed] = useState<PlaybackSpeed>(1)
   const [trailStyle, setTrailStyle] = useState<TrailStyle>("fading")
-  const [currentTimeMs, setCurrentTimeMs] = useState(0)
+  const [activeSegmentIndex, setActiveSegmentIndex] = useState(0)
+  const [scrubberTimeMs, setScrubberTimeMs] = useState(0)
+  const [plateSyncTimeMs, setPlateSyncTimeMs] = useState(0)
   const [showLoadingOverlay, setShowLoadingOverlay] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
+  const [isCopyingImage, setIsCopyingImage] = useState(false)
   const [player360Options, setPlayer360Options] = useState<Player360Options>(
     DEFAULT_PLAYER_360_OPTIONS,
   )
+  const pitchPlateRef = useRef<PitchPlateHandle | null>(null)
   const currentTimeRef = useRef(0)
+  const activeSegmentIndexRef = useRef(0)
   const lastFrameRef = useRef<number | null>(null)
+  const lastScrubberSyncAtRef = useRef(0)
+  const timelineRef = useRef<ReturnType<typeof buildBallTimeline>>({
+    segments: [],
+    totalDurationMs: 0,
+    plottableCount: 0,
+    skippedCount: 0,
+  })
   const logScrollRef = useRef<HTMLDivElement | null>(null)
   const rowRefs = useRef<Map<string, HTMLTableRowElement>>(new Map())
 
-  const setPlaybackTimeMs = useCallback((nextMs: number) => {
+  const syncTimeImmediate = useCallback((nextMs: number) => {
     currentTimeRef.current = nextMs
-    setCurrentTimeMs(nextMs)
+    const nextSegmentIndex =
+      sampleTimelineAt(timelineRef.current, nextMs)?.segmentIndex ?? 0
+    activeSegmentIndexRef.current = nextSegmentIndex
+    setActiveSegmentIndex(nextSegmentIndex)
+    setScrubberTimeMs(nextMs)
+    setPlateSyncTimeMs(nextMs)
+    lastScrubberSyncAtRef.current = performance.now()
+    pitchPlateRef.current?.renderAnimatedAt(nextMs)
   }, [])
 
-  const framesEnabled = viewMode === "animate" || exportOpen
+  const framesEnabled = viewMode === "animate"
 
   const { data: lineupsData } = useQuery({
     queryKey: ["lineups", match.id],
@@ -418,56 +431,64 @@ function MatchVisualizeContent({
     )
   }, [selectedForScope, filteredEvents])
 
+  const fallbackScope = useMemo(
+    () =>
+      resolveAnimationScope(
+        allMatchEvents,
+        filteredEvents,
+        filters,
+        selectedForScope,
+        { includeFullPossession: clipReplayMode === "possession" },
+      ),
+    [allMatchEvents, filteredEvents, filters, selectedForScope, clipReplayMode],
+  )
+
+  const targetPossession = hasExplicitSequence
+    ? (filters.possession ?? fallbackScope.possession)
+    : null
+
   const useServerClip =
-    framesEnabled && !hasExplicitSequence && clipTargetEvent != null
+    framesEnabled &&
+    (hasExplicitSequence ? targetPossession != null : clipTargetEvent != null)
 
   const {
     data: matchClipData,
     isLoading: isLoadingMatchClip,
     isPlaceholderData: isPlaceholderMatchClip,
   } = useQuery({
-    queryKey: [
-      "matchClip",
-      match.id,
-      clipReplayMode,
-      clipTargetEvent?.id ?? null,
-    ],
+    queryKey: hasExplicitSequence
+      ? ["matchClip", match.id, "possession", targetPossession]
+      : ["matchClip", match.id, clipReplayMode, clipTargetEvent?.id ?? null],
     queryFn: () =>
-      SoccerService.readMatchClip({
-        matchId: match.id,
-        eventId: clipTargetEvent!.id,
-        mode: clipReplayMode,
-      }),
+      hasExplicitSequence
+        ? SoccerService.readMatchClip({
+            matchId: match.id,
+            mode: "possession",
+            possession: targetPossession!,
+          })
+        : SoccerService.readMatchClip({
+            matchId: match.id,
+            eventId: clipTargetEvent!.id,
+            mode: clipReplayMode,
+          }),
     enabled: useServerClip,
     placeholderData: keepPreviousData,
   })
 
+  const activeClipData = useServerClip ? matchClipData : undefined
+
   const animationScope = useMemo(() => {
-    if (!hasExplicitSequence && matchClipData) {
+    if (activeClipData) {
       return {
-        events: matchClipData.events,
-        possession: matchClipData.possession ?? null,
-        label: matchClipData.label,
-        triggerEventId: matchClipData.trigger_event_id ?? null,
-        mode: matchClipData.mode,
+        events: activeClipData.events,
+        possession: activeClipData.possession ?? null,
+        label: activeClipData.label,
+        triggerEventId: activeClipData.trigger_event_id ?? null,
+        mode: activeClipData.mode,
       }
     }
-    return resolveAnimationScope(
-      allMatchEvents,
-      filteredEvents,
-      filters,
-      selectedForScope,
-      { includeFullPossession: clipReplayMode === "possession" },
-    )
-  }, [
-    hasExplicitSequence,
-    matchClipData,
-    allMatchEvents,
-    filteredEvents,
-    filters,
-    selectedForScope,
-    clipReplayMode,
-  ])
+    return fallbackScope
+  }, [activeClipData, fallbackScope])
 
   const targetEvent = useMemo(() => {
     if (!hasExplicitSequence && clipTargetEvent) return clipTargetEvent
@@ -490,8 +511,8 @@ function MatchVisualizeContent({
   ])
 
   const targetPossessionCount = useMemo(() => {
-    if (!hasExplicitSequence && matchClipData) {
-      return matchClipData.possession_event_count ?? 0
+    if (!hasExplicitSequence && activeClipData) {
+      return activeClipData.possession_event_count ?? 0
     }
     if (targetEvent?.possession == null) return 0
     let count = 0
@@ -501,42 +522,13 @@ function MatchVisualizeContent({
     return count
   }, [
     hasExplicitSequence,
-    matchClipData,
+    activeClipData,
     allMatchEvents,
     targetEvent?.possession,
   ])
 
-  const framesQueryEnabled =
-    framesEnabled && hasExplicitSequence && animationScope.possession != null
-
-  const framesScopeKey = ["possession", animationScope.possession]
-
-  const { data: frames360Data, isLoading: isLoadingFrames360 } = useQuery({
-    queryKey: ["frames360", match.id, ...framesScopeKey],
-    queryFn: () =>
-      SoccerService.readFrames({
-        matchId: match.id,
-        limit: 500,
-        possession: animationScope.possession!,
-      }),
-    enabled: framesQueryEnabled,
-  })
-
-  const { data: shotFreezeData, isLoading: isLoadingShotFreeze } = useQuery({
-    queryKey: ["shotFreezeFrames", match.id, ...framesScopeKey],
-    queryFn: () =>
-      SoccerService.readShotFreezeFrames({
-        matchId: match.id,
-        possession: animationScope.possession!,
-      }),
-    enabled: framesQueryEnabled,
-  })
-
-  const isWaitingForClip =
+  const isLoadingFrames =
     useServerClip && (isLoadingMatchClip || isPlaceholderMatchClip)
-  const isLoadingFrames = useServerClip
-    ? isWaitingForClip
-    : framesQueryEnabled && (isLoadingFrames360 || isLoadingShotFreeze)
   const isBusyLoading =
     isLoadingEvents || (viewMode === "animate" && isLoadingFrames)
 
@@ -552,10 +544,7 @@ function MatchVisualizeContent({
   }, [isBusyLoading])
 
   const framesByEventId = useMemo(() => {
-    const sourceFrames =
-      !hasExplicitSequence && matchClipData
-        ? matchClipData.frames
-        : (frames360Data?.data ?? [])
+    const sourceFrames = activeClipData?.frames ?? []
     const map: Record<string, Frame360Snapshot> = {}
     for (const frame of sourceFrames) {
       const freezeFrame = Array.isArray(frame.freeze_frame)
@@ -570,13 +559,10 @@ function MatchVisualizeContent({
       }
     }
     return map
-  }, [hasExplicitSequence, matchClipData, frames360Data])
+  }, [activeClipData])
 
   const shotFramesByEventId = useMemo(() => {
-    const sourceShots =
-      !hasExplicitSequence && matchClipData
-        ? matchClipData.shot_freeze_frames
-        : (shotFreezeData?.data ?? [])
+    const sourceShots = activeClipData?.shot_freeze_frames ?? []
     const map: Record<string, ShotFreezePlayer[]> = {}
     for (const entry of sourceShots) {
       const players: ShotFreezePlayer[] = entry.players.map((p) => ({
@@ -592,7 +578,7 @@ function MatchVisualizeContent({
       map[entry.event_statsbomb_id] = players
     }
     return map
-  }, [hasExplicitSequence, matchClipData, shotFreezeData])
+  }, [activeClipData])
 
   const timeline = useMemo(
     () =>
@@ -602,11 +588,17 @@ function MatchVisualizeContent({
       }),
     [animationScope.events, mirroredTeam, framesByEventId, shotFramesByEventId],
   )
+  timelineRef.current = timeline
 
-  const timelineSample = useMemo(
-    () => sampleTimelineAt(timeline, currentTimeMs),
-    [timeline, currentTimeMs],
-  )
+  const clampedSegmentIndex =
+    timeline.segments.length > 0
+      ? Math.min(activeSegmentIndex, timeline.segments.length - 1)
+      : 0
+  const activeSegment =
+    viewMode === "animate"
+      ? (timeline.segments[clampedSegmentIndex] ?? null)
+      : null
+  const activeAnimateEvent = activeSegment?.event ?? null
 
   const has360Frames = useMemo(
     () => timeline.segments.some((segment) => segment.frame360 != null),
@@ -637,15 +629,6 @@ function MatchVisualizeContent({
     jerseyByPlayerName,
   ])
 
-  const playerFrameSample = useMemo(() => {
-    if (!framesEnabled || !playerTimelineModel || !timelineSample) return null
-    return samplePlayersAt(
-      playerTimelineModel,
-      timelineSample,
-      player360Options,
-    )
-  }, [framesEnabled, playerTimelineModel, timelineSample, player360Options])
-
   const segmentIndexByEventId = useMemo(() => {
     const map = new Map<string, number>()
     for (const segment of timeline.segments) {
@@ -668,19 +651,19 @@ function MatchVisualizeContent({
         setPendingAutoPlay(false)
         setClipReplayMode("event")
         setHoveredEvent(null)
-        setPlaybackTimeMs(0)
+        syncTimeImmediate(0)
         setSelectedEventId(null)
         lastFrameRef.current = null
       }
       setFilteredEvents(events)
     },
-    [setPlaybackTimeMs],
+    [syncTimeImmediate],
   )
 
   useEffect(() => {
     if (!pendingAutoPlay || viewMode !== "animate" || isLoadingFrames) return
     setPendingAutoPlay(false)
-    setPlaybackTimeMs(0)
+    syncTimeImmediate(0)
     lastFrameRef.current = null
     if (timeline.segments.length > 0) {
       setIsPlaying(true)
@@ -690,7 +673,7 @@ function MatchVisualizeContent({
     viewMode,
     isLoadingFrames,
     timeline.segments.length,
-    setPlaybackTimeMs,
+    syncTimeImmediate,
   ])
 
   useEffect(() => {
@@ -703,22 +686,50 @@ function MatchVisualizeContent({
     const step = (timestamp: number) => {
       if (lastFrameRef.current == null) {
         lastFrameRef.current = timestamp
+        lastScrubberSyncAtRef.current = timestamp
       }
       const deltaMs = Math.min(80, timestamp - lastFrameRef.current)
       lastFrameRef.current = timestamp
-      const nextTimeMs = currentTimeRef.current + deltaMs * speed
-      if (nextTimeMs >= timeline.totalDurationMs) {
+      const rawNextMs = currentTimeRef.current + deltaMs * speed
+
+      if (rawNextMs >= timeline.totalDurationMs) {
         if (isSingleEventTimeline) {
-          currentTimeRef.current = timeline.totalDurationMs
-          setCurrentTimeMs(timeline.totalDurationMs)
+          const endMs = timeline.totalDurationMs
+          currentTimeRef.current = endMs
+          pitchPlateRef.current?.renderAnimatedAt(endMs)
+          const endSegmentIndex =
+            sampleTimelineAt(timeline, endMs)?.segmentIndex ?? 0
+          if (activeSegmentIndexRef.current !== endSegmentIndex) {
+            activeSegmentIndexRef.current = endSegmentIndex
+            setActiveSegmentIndex(endSegmentIndex)
+          }
+          setScrubberTimeMs(endMs)
+          setPlateSyncTimeMs(endMs)
+          lastScrubberSyncAtRef.current = timestamp
           setIsPlaying(false)
           return
         }
         currentTimeRef.current = 0
-        setCurrentTimeMs(0)
+        pitchPlateRef.current?.renderAnimatedAt(0)
+        if (activeSegmentIndexRef.current !== 0) {
+          activeSegmentIndexRef.current = 0
+          setActiveSegmentIndex(0)
+        }
+        setScrubberTimeMs(0)
+        lastScrubberSyncAtRef.current = timestamp
       } else {
-        currentTimeRef.current = nextTimeMs
-        setCurrentTimeMs(nextTimeMs)
+        currentTimeRef.current = rawNextMs
+        pitchPlateRef.current?.renderAnimatedAt(rawNextMs)
+        const nextSegmentIndex =
+          sampleTimelineAt(timeline, rawNextMs)?.segmentIndex ?? 0
+        if (activeSegmentIndexRef.current !== nextSegmentIndex) {
+          activeSegmentIndexRef.current = nextSegmentIndex
+          setActiveSegmentIndex(nextSegmentIndex)
+        }
+        if (timestamp - lastScrubberSyncAtRef.current >= 100) {
+          lastScrubberSyncAtRef.current = timestamp
+          setScrubberTimeMs(rawNextMs)
+        }
       }
       frameId = requestAnimationFrame(step)
     }
@@ -727,18 +738,10 @@ function MatchVisualizeContent({
       cancelAnimationFrame(frameId)
       lastFrameRef.current = null
     }
-  }, [
-    isPlaying,
-    viewMode,
-    speed,
-    timeline.totalDurationMs,
-    timeline.segments.length,
-  ])
+  }, [isPlaying, viewMode, speed, timeline])
 
   const activeEventId =
-    viewMode === "animate"
-      ? (timelineSample?.segment.event.id ?? null)
-      : selectedEventId
+    viewMode === "animate" ? (activeAnimateEvent?.id ?? null) : selectedEventId
 
   useEffect(() => {
     if (viewMode !== "animate" || !activeEventId) return
@@ -750,9 +753,7 @@ function MatchVisualizeContent({
   }, [viewMode, activeEventId])
 
   const selectedEvent =
-    viewMode === "animate"
-      ? (timelineSample?.segment.event ?? null)
-      : selectedForScope
+    viewMode === "animate" ? activeAnimateEvent : selectedForScope
 
   const logSelectedEventId = hasExplicitSequence
     ? activeEventId
@@ -767,18 +768,25 @@ function MatchVisualizeContent({
     setUseDefaultShotFilter(false)
   }, [])
 
+  const handleFiltersChange = useCallback(
+    (search: EventFilters) => {
+      navigate({ search, replace: true })
+    },
+    [navigate],
+  )
+
   const startEventReplay = useCallback(
     (event: EventPublic) => {
       setSelectedEventId(event.id)
       setHoveredEvent(null)
       setClipReplayMode("event")
       setViewMode("animate")
-      setPlaybackTimeMs(0)
+      syncTimeImmediate(0)
       setIsPlaying(false)
       setPendingAutoPlay(true)
       lastFrameRef.current = null
     },
-    [setPlaybackTimeMs],
+    [syncTimeImmediate],
   )
 
   const handleSelectFromPitch = useCallback(
@@ -807,7 +815,9 @@ function MatchVisualizeContent({
         const segmentIndex = segmentIndexByEventId.get(eventId)
         if (segmentIndex != null) {
           setIsPlaying(false)
-          setPlaybackTimeMs(timeline.segments[segmentIndex].startTimeMs + 40)
+          syncTimeImmediate(
+            timelineRef.current.segments[segmentIndex].startTimeMs + 40,
+          )
         }
       }
     },
@@ -817,54 +827,58 @@ function MatchVisualizeContent({
       startEventReplay,
       viewMode,
       segmentIndexByEventId,
-      timeline.segments,
-      setPlaybackTimeMs,
+      syncTimeImmediate,
     ],
   )
 
   const handleTogglePlay = useCallback(() => {
-    if (timeline.segments.length === 0) return
+    const currentTimeline = timelineRef.current
+    if (currentTimeline.segments.length === 0) return
     setPendingAutoPlay(false)
-    if (
-      !isPlaying &&
-      timeline.segments.length === 1 &&
-      currentTimeRef.current >= timeline.totalDurationMs
-    ) {
-      setPlaybackTimeMs(0)
+    if (isPlaying) {
+      syncTimeImmediate(currentTimeRef.current)
+      setIsPlaying(false)
+      return
     }
-    setIsPlaying((prev) => !prev)
-  }, [
-    isPlaying,
-    timeline.segments.length,
-    timeline.totalDurationMs,
-    setPlaybackTimeMs,
-  ])
+    if (
+      currentTimeline.segments.length === 1 &&
+      currentTimeRef.current >= currentTimeline.totalDurationMs
+    ) {
+      syncTimeImmediate(0)
+    } else {
+      syncTimeImmediate(currentTimeRef.current)
+    }
+    setIsPlaying(true)
+  }, [isPlaying, syncTimeImmediate])
 
   const handlePrevEvent = useCallback(() => {
-    if (timeline.segments.length === 0) return
+    const currentTimeline = timelineRef.current
+    if (currentTimeline.segments.length === 0) return
     setPendingAutoPlay(false)
     setIsPlaying(false)
-    const currentIndex = timelineSample?.segmentIndex ?? 0
-    const targetIndex = Math.max(0, currentIndex - 1)
-    setPlaybackTimeMs(timeline.segments[targetIndex].startTimeMs + 40)
-  }, [timeline.segments, timelineSample, setPlaybackTimeMs])
+    const targetIndex = Math.max(0, activeSegmentIndexRef.current - 1)
+    syncTimeImmediate(currentTimeline.segments[targetIndex].startTimeMs + 40)
+  }, [syncTimeImmediate])
 
   const handleNextEvent = useCallback(() => {
-    if (timeline.segments.length === 0) return
+    const currentTimeline = timelineRef.current
+    if (currentTimeline.segments.length === 0) return
     setPendingAutoPlay(false)
     setIsPlaying(false)
-    const currentIndex = timelineSample?.segmentIndex ?? 0
-    const targetIndex = Math.min(timeline.segments.length - 1, currentIndex + 1)
-    setPlaybackTimeMs(timeline.segments[targetIndex].startTimeMs + 40)
-  }, [timeline.segments, timelineSample, setPlaybackTimeMs])
+    const targetIndex = Math.min(
+      currentTimeline.segments.length - 1,
+      activeSegmentIndexRef.current + 1,
+    )
+    syncTimeImmediate(currentTimeline.segments[targetIndex].startTimeMs + 40)
+  }, [syncTimeImmediate])
 
   const handleSeek = useCallback(
     (timeMs: number) => {
       setPendingAutoPlay(false)
       setIsPlaying(false)
-      setPlaybackTimeMs(timeMs)
+      syncTimeImmediate(timeMs)
     },
-    [setPlaybackTimeMs],
+    [syncTimeImmediate],
   )
 
   const handleReturnToStatic = useCallback(() => {
@@ -872,8 +886,9 @@ function MatchVisualizeContent({
     setIsPlaying(false)
     setClipReplayMode("event")
     setHoveredEvent(null)
+    syncTimeImmediate(currentTimeRef.current)
     setViewMode("static")
-  }, [])
+  }, [syncTimeImmediate])
 
   useEffect(() => {
     if (viewMode !== "animate" || exportOpen) return
@@ -905,12 +920,12 @@ function MatchVisualizeContent({
         setSelectedEventId(targetEvent.id)
       }
       setClipReplayMode(nextMode)
-      setPlaybackTimeMs(0)
+      syncTimeImmediate(0)
       setIsPlaying(false)
       setPendingAutoPlay(true)
       lastFrameRef.current = null
     },
-    [targetEvent, setPlaybackTimeMs],
+    [targetEvent, syncTimeImmediate],
   )
 
   const hasPlottableEvents =
@@ -918,37 +933,117 @@ function MatchVisualizeContent({
       ? timeline.plottableCount > 0
       : filteredEvents.some((e) => e.location_x != null && e.location_y != null)
 
-  const useCanvasStatic =
-    viewMode === "static" && filteredEvents.length > STATIC_SVG_THRESHOLD
-
-  const hoveredTooltipPosition = useMemo(() => {
-    if (
-      viewMode !== "static" ||
-      !hoveredEvent ||
-      hoveredEvent.location_x == null ||
-      hoveredEvent.location_y == null
-    ) {
-      return null
-    }
-    const [x, y] = resolvePitchPoint(
-      hoveredEvent.location_x,
-      hoveredEvent.location_y,
-      mirroredTeam != null && hoveredEvent.team === mirroredTeam,
-    )
-    return {
-      leftPct: ((x + STATIC_FRAME_PAD_X) / STATIC_VIEWBOX_WIDTH) * 100,
-      topPct: ((y + STATIC_FRAME_PAD_TOP) / STATIC_VIEWBOX_HEIGHT) * 100,
-    }
-  }, [viewMode, hoveredEvent, mirroredTeam])
-
   const matchTitle =
     match.home_score != null && match.away_score != null
       ? `${match.home_team} ${match.home_score} – ${match.away_score} ${match.away_team}`
       : `${match.home_team} vs ${match.away_team}`
 
+  const staticSequenceLabel = useMemo(() => {
+    if (filters.sequence === "possession" && filters.possession != null) {
+      return `Possession #${filters.possession}`
+    }
+    if (isDefaultShot) return "Shots"
+    if (filters.types?.length) return filters.types.join(", ")
+    if (filters.player) return filters.player
+    if (filters.team) return filters.team
+    return "All events"
+  }, [filters, isDefaultShot])
+
+  const handleCopyStaticImage = useCallback(async () => {
+    if (isCopyingImage) return
+    setIsCopyingImage(true)
+    try {
+      const isDocumentDark = document.documentElement.classList.contains("dark")
+      const palette = resolveExportPalette("match", isDocumentDark)
+      const exported = await exportStaticPng({
+        width: 800,
+        height: 580,
+        framing: "plate",
+        palette,
+        title: matchTitle,
+        sequenceLabel: staticSequenceLabel,
+        homeTeam: orderedTeams[0] ?? match.home_team,
+        awayTeam: orderedTeams[1] ?? match.away_team,
+        mirroredTeam,
+        showRails: true,
+        showCaptionBar: true,
+        events: filteredEvents,
+        selectedEventId: selectedForScope?.id ?? null,
+        jerseyByPlayerId,
+        jerseyByPlayerName,
+        displayNameByPlayerId,
+        displayNameByPlayerName,
+      })
+      URL.revokeObjectURL(exported.url)
+      const ok = await copyPngBlobToClipboard(exported.blob)
+      if (ok) {
+        showSuccessToast("Pitch image copied to clipboard")
+      } else {
+        showErrorToast("Failed to copy image to clipboard")
+      }
+    } catch (error) {
+      showErrorToast(
+        error instanceof Error ? error.message : "Failed to copy image.",
+      )
+    } finally {
+      setIsCopyingImage(false)
+    }
+  }, [
+    isCopyingImage,
+    matchTitle,
+    staticSequenceLabel,
+    orderedTeams,
+    match.home_team,
+    match.away_team,
+    mirroredTeam,
+    filteredEvents,
+    selectedForScope?.id,
+    jerseyByPlayerId,
+    jerseyByPlayerName,
+    displayNameByPlayerId,
+    displayNameByPlayerName,
+    showSuccessToast,
+    showErrorToast,
+  ])
+
   const hasShotInView = useMemo(
     () => filteredEvents.some((event) => event.type_name === "Shot"),
     [filteredEvents],
+  )
+
+  const homeTeamLabel = orderedTeams[0] ?? match.home_team
+  const awayTeamLabel = orderedTeams[1] ?? match.away_team
+  const showCopyButton = viewMode === "static" && canCopyImageToClipboard()
+
+  const pitchOverlay = (
+    <>
+      {showLoadingOverlay && (
+        <output
+          aria-label={
+            viewMode === "animate" && isLoadingFrames
+              ? `Loading ${animationScope.label.toLowerCase()}`
+              : "Loading events"
+          }
+          className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/45 backdrop-blur-[1px]"
+        >
+          <Loader2 className="size-8 animate-spin text-foreground" />
+          {viewMode === "animate" && isLoadingFrames && (
+            <span className="text-xs font-medium text-foreground">
+              Loading {animationScope.label.toLowerCase()}…
+            </span>
+          )}
+        </output>
+      )}
+      {!isLoadingEvents && !isLoadingFrames && !hasPlottableEvents && (
+        <div className="absolute inset-0 flex items-center justify-center bg-background/40 px-4">
+          <p className="max-w-xs text-center text-sm text-foreground">
+            {filteredEvents.length === 0
+              ? "No events match the current filters."
+              : "These events have no pitch location to plot (e.g. lineup or kickoff events)."}
+          </p>
+        </div>
+      )}
+    </>
   )
 
   return (
@@ -961,7 +1056,7 @@ function MatchVisualizeContent({
           isUsingDefaultShot={isDefaultShot}
           onOverrideDefault={handleOverrideDefault}
           onTypesListChange={setAvailableTypes}
-          onFiltersChange={(search) => navigate({ search, replace: true })}
+          onFiltersChange={handleFiltersChange}
           onAllEventsChange={setAllMatchEvents}
           onFilteredEventsChange={handleFilteredEventsChange}
           onLoadingChange={setIsLoadingEvents}
@@ -1016,7 +1111,7 @@ function MatchVisualizeContent({
                 setPendingAutoPlay(false)
                 setHoveredEvent(null)
                 if (viewMode !== "animate") {
-                  setPlaybackTimeMs(0)
+                  syncTimeImmediate(0)
                 }
                 setViewMode(nextMode)
               }}
@@ -1030,160 +1125,93 @@ function MatchVisualizeContent({
                 </TabsTrigger>
               </TabsList>
             </Tabs>
+            {showCopyButton && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8 gap-1.5 px-3 text-xs"
+                disabled={!hasPlottableEvents || isCopyingImage}
+                onClick={handleCopyStaticImage}
+              >
+                {isCopyingImage ? (
+                  <Loader2 className="size-3.5 animate-spin" />
+                ) : (
+                  <Copy className="size-3.5" />
+                )}
+                Copy Image
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
               className="h-8 gap-1.5 px-3 text-xs"
-              disabled={timeline.plottableCount === 0}
+              disabled={
+                !hasPlottableEvents ||
+                (viewMode === "animate" && isLoadingFrames)
+              }
               onClick={() => {
                 setPendingAutoPlay(false)
                 setIsPlaying(false)
+                if (viewMode === "animate") {
+                  syncTimeImmediate(currentTimeRef.current)
+                }
                 setExportOpen(true)
               }}
             >
               <Download className="size-3.5" />
-              Export GIF
+              Export
             </Button>
           </div>
         </div>
 
         <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-7">
-            <div className="relative overflow-hidden rounded-sm border border-input bg-pitch-frame">
-              <PitchSvg
-                topRail={
-                  <PitchTopRails
-                    homeTeam={orderedTeams[0] ?? match.home_team}
-                    awayTeam={orderedTeams[1] ?? match.away_team}
-                  />
-                }
-                bottomCaption={
-                  <PitchBottomCaption
-                    event={
-                      viewMode === "animate"
-                        ? (timelineSample?.segment.event ?? null)
-                        : (hoveredEvent ?? selectedEvent)
-                    }
-                    emptyText={
-                      viewMode === "static"
-                        ? "Click a marker or row to animate that event"
-                        : undefined
-                    }
-                    colorByTeam={colorByTeam}
-                    jerseyByPlayerId={jerseyByPlayerId}
-                    jerseyByPlayerName={jerseyByPlayerName}
-                    displayNameByPlayerId={displayNameByPlayerId}
-                    displayNameByPlayerName={displayNameByPlayerName}
-                  />
-                }
-              >
-                {viewMode === "animate" && timelineSample ? (
-                  <>
-                    {playerFrameSample && (
-                      <PitchPlayers360Layer
-                        sample={playerFrameSample}
-                        options={player360Options}
-                      />
-                    )}
-                    <PitchAnimationLayer
-                      timeline={timeline}
-                      sample={timelineSample}
-                      colorByTeam={colorByTeam}
-                      trailStyle={trailStyle}
-                      actorPosition={
-                        player360Options.showPlayers
-                          ? (playerFrameSample?.players.find(
-                              (dot) => dot.isActor,
-                            ) ?? null)
-                          : null
-                      }
-                      displayNameByPlayerId={displayNameByPlayerId}
-                      displayNameByPlayerName={displayNameByPlayerName}
-                    />
-                  </>
-                ) : (
-                  <PitchEventLayer
-                    events={filteredEvents}
-                    colorByTeam={colorByTeam}
-                    selectedEventId={selectedEvent?.id ?? null}
-                    hoveredEventId={hoveredEvent?.id ?? null}
-                    canvasMode={useCanvasStatic}
-                    onSelectEvent={handleSelectFromPitch}
-                    onHoverEvent={setHoveredEvent}
-                  />
-                )}
-              </PitchSvg>
-              {useCanvasStatic && (
-                <PitchStaticCanvas
-                  events={filteredEvents}
-                  colorByTeam={colorByTeam}
-                  onHoverEvent={setHoveredEvent}
-                  onSelectEvent={handleSelectFromPitch}
-                />
-              )}
-              {viewMode === "static" &&
-                hoveredEvent &&
-                hoveredTooltipPosition && (
-                  <div
-                    role="tooltip"
-                    className="pointer-events-none absolute z-20 w-max max-w-56 -translate-x-1/2 -translate-y-[calc(100%+10px)] rounded-md bg-foreground px-2.5 py-1.5 text-xs text-background shadow-md"
-                    style={{
-                      left: `${hoveredTooltipPosition.leftPct}%`,
-                      top: `${hoveredTooltipPosition.topPct}%`,
-                    }}
-                  >
-                    <div className="font-medium">
-                      {hoveredEvent.player ?? "Unknown player"}
-                    </div>
-                    <div className="text-[11px] opacity-80">
-                      {hoveredEvent.type_name}
-                      {formatEventOutcome(hoveredEvent)
-                        ? ` · ${formatEventOutcome(hoveredEvent)}`
-                        : ""}
-                      {` · ${formatTime(hoveredEvent)}`}
-                    </div>
-                    <div className="mt-0.5 text-[10px] opacity-70">
-                      Click to animate event
-                    </div>
-                  </div>
-                )}
-              {showLoadingOverlay && (
-                <output
-                  aria-label={
-                    viewMode === "animate" && isLoadingFrames
-                      ? `Loading ${animationScope.label.toLowerCase()}`
-                      : "Loading events"
-                  }
-                  className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-background/45 backdrop-blur-[1px]"
-                >
-                  <Loader2 className="size-8 animate-spin text-foreground" />
-                  {viewMode === "animate" && isLoadingFrames && (
-                    <span className="text-xs font-medium text-foreground">
-                      Loading {animationScope.label.toLowerCase()}…
-                    </span>
-                  )}
-                </output>
-              )}
-              {!isLoadingEvents && !isLoadingFrames && !hasPlottableEvents && (
-                <div className="absolute inset-0 flex items-center justify-center bg-background/40 px-4">
-                  <p className="max-w-xs text-center text-sm text-foreground">
-                    {filteredEvents.length === 0
-                      ? "No events match the current filters."
-                      : "These events have no pitch location to plot (e.g. lineup or kickoff events)."}
-                  </p>
-                </div>
-              )}
-            </div>
+            <PitchPlate
+              ref={pitchPlateRef}
+              mode={viewMode}
+              homeTeam={homeTeamLabel}
+              awayTeam={awayTeamLabel}
+              mirroredTeam={mirroredTeam}
+              teamColors={colorByTeam}
+              events={filteredEvents}
+              selectedEventId={selectedEvent?.id ?? null}
+              hoveredEvent={hoveredEvent}
+              onHoverEvent={setHoveredEvent}
+              onSelectEvent={handleSelectFromPitch}
+              timeline={timeline}
+              trailStyle={trailStyle}
+              playerModel={playerTimelineModel}
+              playerOptions={player360Options}
+              initialTimeMs={plateSyncTimeMs}
+              captionEvent={
+                viewMode === "animate"
+                  ? activeAnimateEvent
+                  : (hoveredEvent ?? selectedEvent)
+              }
+              captionEmptyText={
+                viewMode === "static"
+                  ? "Click a marker or row to animate that event"
+                  : undefined
+              }
+              jerseyByPlayerId={jerseyByPlayerId}
+              jerseyByPlayerName={jerseyByPlayerName}
+              displayNameByPlayerId={displayNameByPlayerId}
+              displayNameByPlayerName={displayNameByPlayerName}
+              has360Frames={has360Frames}
+              hasShotFreezeFrames={hasShotFreezeFrames}
+              overlay={pitchOverlay}
+            />
 
             {viewMode === "animate" && (
               <PitchPlaybackBar
                 timeline={timeline}
                 colorByTeam={colorByTeam}
-                currentTimeMs={currentTimeMs}
-                currentEventIndex={timelineSample?.segmentIndex ?? 0}
+                currentTimeMs={scrubberTimeMs}
+                currentEventIndex={clampedSegmentIndex}
                 currentClock={
-                  timelineSample
-                    ? formatEventClock(timelineSample.segment.event)
+                  activeAnimateEvent
+                    ? formatEventClock(activeAnimateEvent)
                     : "0:00"
                 }
                 isPlaying={isPlaying}
@@ -1234,15 +1262,23 @@ function MatchVisualizeContent({
           />
         </div>
 
-        <ExportGifDialog
+        <ExportDialog
           open={exportOpen}
           onOpenChange={setExportOpen}
+          mode={viewMode}
+          events={filteredEvents}
+          selectedEventId={selectedForScope?.id ?? null}
+          mirroredTeam={mirroredTeam}
           timeline={timeline}
+          currentTimeMs={plateSyncTimeMs}
+          defaultSpeed={speed}
           defaultTrailStyle={trailStyle}
           matchTitle={matchTitle}
-          homeTeam={orderedTeams[0] ?? match.home_team}
-          awayTeam={orderedTeams[1] ?? match.away_team}
-          sequenceLabel={animationScope.label}
+          homeTeam={homeTeamLabel}
+          awayTeam={awayTeamLabel}
+          sequenceLabel={
+            viewMode === "animate" ? animationScope.label : staticSequenceLabel
+          }
           jerseyByPlayerId={jerseyByPlayerId}
           jerseyByPlayerName={jerseyByPlayerName}
           displayNameByPlayerId={displayNameByPlayerId}

@@ -2,6 +2,8 @@ import { expect, type Page, test } from "@playwright/test"
 
 type Match = { id: string; home_team: string; has_events: boolean }
 
+const PITCH_PLATE_SELECTOR = '[role="region"][aria-label="Soccer pitch"]'
+
 async function findMatchWithEvents(page: Page) {
   await page.goto("/soccer/matches")
   const token = await page.evaluate(() => localStorage.getItem("access_token"))
@@ -16,7 +18,7 @@ async function findMatchWithEvents(page: Page) {
   return data.find((match) => match.has_events)
 }
 
-test("visualizer defaults to Static, supports Animate playback, and exports a GIF preview", async ({
+test("defaults to Static shot view, preserves plate height across Static and Animate, shows Copy Image, and exports Static PNG", async ({
   page,
 }) => {
   const pageErrors: string[] = []
@@ -36,14 +38,54 @@ test("visualizer defaults to Static, supports Animate playback, and exports a GI
     "data-state",
     "active",
   )
+  await expect(page.getByRole("heading", { name: "Shot log" })).toBeVisible()
 
-  const pitchSvg = page.locator('svg[aria-label="Soccer pitch"]')
-  await expect(pitchSvg).toBeVisible()
-  const staticPitchBox = await pitchSvg.boundingBox()
+  const pitchPlate = page.locator(PITCH_PLATE_SELECTOR)
+  await expect(pitchPlate).toBeVisible()
+  await expect(pitchPlate).toHaveAttribute("data-pitch-mode", "static")
+  await expect(pitchPlate).toContainText(match!.home_team.toUpperCase())
+  await expect(
+    pitchPlate.locator('canvas[data-layer="pitch-canvas"]'),
+  ).toBeVisible()
+
+  const staticPitchBox = await pitchPlate.boundingBox()
   expect(staticPitchBox).not.toBeNull()
+
+  const canCopyImage = await page.evaluate(
+    () =>
+      window.isSecureContext &&
+      Boolean(navigator.clipboard?.write) &&
+      typeof ClipboardItem !== "undefined",
+  )
+  const copyImageButton = page.getByRole("button", { name: "Copy Image" })
+  if (canCopyImage) {
+    await expect(copyImageButton).toBeVisible()
+  } else {
+    await expect(copyImageButton).toHaveCount(0)
+  }
+
+  await page.getByRole("button", { name: "Export" }).click()
+  const dialog = page.getByRole("dialog", { name: "Export media" })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Export PNG" })).toBeVisible()
+
+  await dialog.getByRole("button", { name: "Export PNG" }).click()
+  await expect(dialog.locator('img[src^="blob:"]')).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(
+    dialog.getByRole("button", { name: "Download PNG" }),
+  ).toBeEnabled()
+
+  await dialog.getByRole("button", { name: "Close" }).first().click()
+  await expect(dialog).toBeHidden()
 
   await page.getByRole("tab", { name: "Possession chain" }).click()
   await page.getByRole("tab", { name: "Animate" }).click()
+
+  await expect(pitchPlate).toHaveAttribute("data-pitch-mode", "animate")
+  await expect(pitchPlate).toContainText(match!.home_team.toUpperCase())
+  await expect(copyImageButton).toHaveCount(0)
 
   await expect(
     page.getByRole("button", { name: "Play animation" }),
@@ -54,9 +96,7 @@ test("visualizer defaults to Static, supports Animate playback, and exports a GI
   await expect(page.getByRole("button", { name: "Next event" })).toBeVisible()
   await expect(page.getByLabel("Animation timeline scrubber")).toBeVisible()
 
-  await expect(pitchSvg).toBeVisible()
-  await expect(pitchSvg).toContainText(match!.home_team.toUpperCase())
-  const animatePitchBox = await pitchSvg.boundingBox()
+  const animatePitchBox = await pitchPlate.boundingBox()
   expect(animatePitchBox).not.toBeNull()
   expect(animatePitchBox!.height).toBeCloseTo(staticPitchBox!.height, 1)
 
@@ -64,25 +104,248 @@ test("visualizer defaults to Static, supports Animate playback, and exports a GI
   await page.getByRole("button", { name: "Next event" }).click()
   await expect(page.getByText(/Event 2 \/ \d+ ·/)).toBeVisible()
 
-  await page.getByRole("button", { name: "Export GIF" }).click()
-  const dialog = page.getByRole("dialog", { name: "Export GIF" })
-  await expect(dialog).toBeVisible()
-  await expect(
-    dialog.getByRole("button", { name: "Generate GIF" }),
-  ).toBeVisible()
+  await page.getByRole("tab", { name: "Static" }).click()
+  await expect(pitchPlate).toHaveAttribute("data-pitch-mode", "static")
+  if (canCopyImage) {
+    await expect(copyImageButton).toBeVisible()
+  } else {
+    await expect(copyImageButton).toHaveCount(0)
+  }
+  const returnedStaticBox = await pitchPlate.boundingBox()
+  expect(returnedStaticBox).not.toBeNull()
+  expect(returnedStaticBox!.height).toBeCloseTo(staticPitchBox!.height, 1)
 
-  const canGenerate = await dialog
-    .getByRole("button", { name: "Generate GIF" })
-    .isEnabled()
-  if (canGenerate) {
-    await dialog.getByRole("button", { name: "Generate GIF" }).click()
-    await expect(dialog.locator('img[src^="blob:"]')).toBeVisible({
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
+
+test("explicit sequence=possession fetches /clip?mode=possession with mocked 360 frames, toggles camera cone, and exports Optimized GIF", async ({
+  page,
+}) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  const clipRequests: string[] = []
+  const frameRequests: string[] = []
+  page.on("pageerror", (error) => pageErrors.push(error.message))
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text())
+  })
+  page.on("request", (request) => {
+    if (request.url().includes("/clip")) {
+      clipRequests.push(request.url())
+    }
+    if (request.url().includes("/api/v1/soccer/frames/")) {
+      frameRequests.push(request.url())
+    }
+  })
+
+  const match = await findMatchWithEvents(page)
+  test.skip(!match && !process.env.CI, "no match with events has been ingested")
+  expect(match).toBeDefined()
+
+  const token = await page.evaluate(() => localStorage.getItem("access_token"))
+  const eventsResponse = await page.request.get(
+    `/api/v1/soccer/events/?match_id=${match!.id}&limit=100`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  expect(eventsResponse.ok()).toBe(true)
+  const { data: events } = (await eventsResponse.json()) as {
+    data: Array<{
+      statsbomb_id: string
+      possession: number | null
+      location_x: number | null
+      location_y: number | null
+    }>
+  }
+  const spatialByPossession = new Map<number, string[]>()
+  for (const event of events) {
+    if (
+      event.possession == null ||
+      event.location_x == null ||
+      event.location_y == null
+    ) {
+      continue
+    }
+    const list = spatialByPossession.get(event.possession) ?? []
+    list.push(event.statsbomb_id)
+    spatialByPossession.set(event.possession, list)
+  }
+  const targetEntry =
+    [...spatialByPossession.entries()].find(
+      ([, ids]) => ids.length >= 2 && ids.length <= 15,
+    ) ?? [...spatialByPossession.entries()].find(([, ids]) => ids.length >= 2)
+  expect(targetEntry).toBeDefined()
+  const [targetPossession] = targetEntry!
+
+  await page.route(
+    `**/api/v1/soccer/matches/${match!.id}/clip*`,
+    async (route) => {
+      const response = await route.fetch()
+      const payload = (await response.json()) as {
+        events: Array<{ statsbomb_id: string }>
+        [key: string]: unknown
+      }
+      const mockedFrames = payload.events.map((ev, idx) => ({
+        id: `00000000-0000-4000-8000-000000009${String(idx).padStart(3, "0")}`,
+        match_id: match!.id,
+        event_statsbomb_id: ev.statsbomb_id,
+        visible_area: [30, 80, 45, 8, 95, 8, 112, 80, 30, 80],
+        freeze_frame: [
+          {
+            location: [60 + idx * 2, 40],
+            teammate: true,
+            actor: true,
+            keeper: false,
+          },
+          {
+            location: [72 + idx * 2, 30],
+            teammate: true,
+            actor: false,
+            keeper: false,
+          },
+          {
+            location: [75 + idx, 42],
+            teammate: false,
+            actor: false,
+            keeper: false,
+          },
+          {
+            location: [115, 40],
+            teammate: false,
+            actor: false,
+            keeper: true,
+          },
+        ],
+      }))
+      await route.fulfill({
+        response,
+        json: {
+          ...payload,
+          frames: mockedFrames,
+        },
+      })
+    },
+  )
+
+  await page.goto(
+    `/match/${match!.id}/visualize?sequence=possession&possession=${targetPossession}`,
+  )
+  await page.getByRole("tab", { name: "Animate" }).click()
+
+  await expect
+    .poll(() =>
+      clipRequests.some(
+        (url) =>
+          url.includes(`/api/v1/soccer/matches/${match!.id}/clip`) &&
+          url.includes("mode=possession"),
+      ),
+    )
+    .toBe(true)
+  expect(frameRequests).toEqual([])
+
+  const pitchPlate = page.locator(PITCH_PLATE_SELECTOR)
+  await expect(pitchPlate).toHaveAttribute("data-pitch-mode", "animate")
+  await expect(pitchPlate).toHaveAttribute("data-player-source", "360")
+  await expect(pitchPlate).toHaveAttribute("data-has-camera-cone", "true")
+
+  await page.getByLabel("Camera cone").click()
+  await expect(pitchPlate).not.toHaveAttribute("data-has-camera-cone", "true")
+  await expect(pitchPlate).toHaveAttribute("data-player-source", "360")
+
+  await page.getByRole("button", { name: "Export" }).click()
+  const dialog = page.getByRole("dialog", { name: "Export media" })
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByLabel("360 players")).toBeChecked()
+  await expect(dialog.getByLabel("Camera cone")).not.toBeChecked()
+
+  await dialog.getByRole("tab", { name: "GIF" }).click()
+  const generateGif = dialog.getByRole("button", { name: "Generate GIF" })
+  await expect(generateGif).toBeEnabled()
+  await generateGif.click()
+
+  await expect(dialog.locator('img[src^="blob:"]')).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(
+    dialog.getByRole("button", { name: "Download GIF" }),
+  ).toBeEnabled()
+
+  await dialog.getByRole("button", { name: "Close" }).first().click()
+  await expect(dialog).toBeHidden()
+  expect(frameRequests).toEqual([])
+  expect(pageErrors).toEqual([])
+  expect(consoleErrors).toEqual([])
+})
+
+test("Animate Export dialog inherits 2x playback speed, previews MP4 or shows fallback note, and switches to Still PNG", async ({
+  page,
+}) => {
+  const pageErrors: string[] = []
+  const consoleErrors: string[] = []
+  page.on("pageerror", (error) => pageErrors.push(error.message))
+  page.on("console", (message) => {
+    if (message.type() === "error") consoleErrors.push(message.text())
+  })
+
+  const match = await findMatchWithEvents(page)
+  test.skip(!match && !process.env.CI, "no match with events has been ingested")
+  expect(match).toBeDefined()
+
+  await page.goto(`/match/${match!.id}/visualize`)
+  await expect(page.getByRole("heading", { name: "Shot log" })).toBeVisible()
+
+  await page.locator("tbody tr").first().click()
+  await expect(page.locator(PITCH_PLATE_SELECTOR)).toHaveAttribute(
+    "data-pitch-mode",
+    "animate",
+  )
+
+  const speedTablist = page.getByRole("tablist", { name: "Playback speed" })
+  const twoXTab = speedTablist.getByRole("tab", { name: "2×" })
+  await twoXTab.click()
+  await expect(twoXTab).toHaveAttribute("data-state", "active")
+
+  await page.getByRole("button", { name: "Export" }).click()
+  const dialog = page.getByRole("dialog", { name: "Export media" })
+  await expect(dialog).toBeVisible()
+
+  const mp4Tab = dialog.getByRole("tab", { name: "MP4 Video" })
+  const fallbackNote = dialog.getByText(/MP4 Video unavailable/i)
+  await expect(async () => {
+    const mp4Enabled = await mp4Tab.isEnabled()
+    const fallbackVisible = await fallbackNote.isVisible()
+    expect(mp4Enabled || fallbackVisible).toBe(true)
+  }).toPass({ timeout: 5_000 })
+
+  await expect(dialog.getByLabel("Speed")).toContainText("2×")
+
+  if (await mp4Tab.isEnabled()) {
+    await expect(mp4Tab).toHaveAttribute("data-state", "active")
+    await dialog.getByRole("button", { name: "Generate MP4" }).click()
+    await expect(dialog.locator('video[src^="blob:"]')).toBeVisible({
       timeout: 30_000,
     })
     await expect(
-      dialog.getByRole("button", { name: "Download GIF" }),
+      dialog.getByRole("button", { name: "Download MP4" }),
     ).toBeEnabled()
+  } else {
+    await expect(fallbackNote).toBeVisible()
+    await expect(dialog.getByRole("tab", { name: "GIF" })).toHaveAttribute(
+      "data-state",
+      "active",
+    )
   }
+
+  const stillPngTab = dialog.getByRole("tab", { name: "Still PNG" })
+  await stillPngTab.click()
+  await expect(stillPngTab).toHaveAttribute("data-state", "active")
+  await dialog.getByRole("button", { name: "Export PNG" }).click()
+  await expect(dialog.locator('img[src^="blob:"]')).toBeVisible({
+    timeout: 30_000,
+  })
+  await expect(
+    dialog.getByRole("button", { name: "Download PNG" }),
+  ).toBeEnabled()
 
   await dialog.getByRole("button", { name: "Close" }).first().click()
   await expect(dialog).toBeHidden()
@@ -131,132 +394,7 @@ test("narrow viewport playback does not scroll the page down to the event log", 
   expect(scrollYAfterPlay).toBe(scrollYBefore)
 })
 
-test("renders Solid vs Ringed 360 players, camera cone, and toggles in Animate mode and GIF export", async ({
-  page,
-}) => {
-  const pageErrors: string[] = []
-  const consoleErrors: string[] = []
-  page.on("pageerror", (error) => pageErrors.push(error.message))
-  page.on("console", (message) => {
-    if (message.type() === "error") consoleErrors.push(message.text())
-  })
-
-  const match = await findMatchWithEvents(page)
-  test.skip(!match && !process.env.CI, "no match with events has been ingested")
-  expect(match).toBeDefined()
-
-  const token = await page.evaluate(() => localStorage.getItem("access_token"))
-  const eventsResponse = await page.request.get(
-    `/api/v1/soccer/events/?match_id=${match!.id}&limit=50`,
-    { headers: { Authorization: `Bearer ${token}` } },
-  )
-  expect(eventsResponse.ok()).toBe(true)
-  const { data: events } = (await eventsResponse.json()) as {
-    data: Array<{
-      statsbomb_id: string
-      possession: number | null
-      location_x: number | null
-      location_y: number | null
-    }>
-  }
-  const spatialByPossession = new Map<number, string[]>()
-  for (const event of events) {
-    if (
-      event.possession == null ||
-      event.location_x == null ||
-      event.location_y == null
-    ) {
-      continue
-    }
-    const list = spatialByPossession.get(event.possession) ?? []
-    list.push(event.statsbomb_id)
-    spatialByPossession.set(event.possession, list)
-  }
-  const targetEntry = [...spatialByPossession.entries()].find(
-    ([, ids]) => ids.length >= 2,
-  )
-  expect(targetEntry).toBeDefined()
-  const [targetPossession, eventIds] = targetEntry!
-
-  await page.route("**/api/v1/soccer/frames/?*", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        count: eventIds.length,
-        data: eventIds.map((eventStatsbombId, idx) => ({
-          id: `00000000-0000-4000-8000-00000000900${idx}`,
-          match_id: match!.id,
-          event_statsbomb_id: eventStatsbombId,
-          visible_area: [30, 80, 45, 8, 95, 8, 112, 80, 30, 80],
-          freeze_frame: [
-            {
-              location: [60 + idx * 3, 40],
-              teammate: true,
-              actor: true,
-              keeper: false,
-            },
-            {
-              location: [72 + idx * 2, 30],
-              teammate: true,
-              actor: false,
-              keeper: false,
-            },
-            {
-              location: [75 + idx, 42],
-              teammate: false,
-              actor: false,
-              keeper: false,
-            },
-            {
-              location: [115, 40],
-              teammate: false,
-              actor: false,
-              keeper: true,
-            },
-          ],
-        })),
-      }),
-    })
-  })
-
-  await page.goto(
-    `/match/${match!.id}/visualize?sequence=possession&possession=${targetPossession}`,
-  )
-  await page.getByRole("tab", { name: "Animate" }).click()
-
-  const pitchSvg = page.locator('svg[aria-label="Soccer pitch"]')
-  const playersLayer = pitchSvg.locator('[data-layer="players-360"]')
-  await expect(playersLayer).toBeVisible()
-  await expect(pitchSvg.locator('[data-camera-cone="true"]')).toBeVisible()
-  await expect(
-    playersLayer.locator('[data-player-team="home"]').first(),
-  ).toBeVisible()
-  await expect(
-    playersLayer.locator('[data-player-team="away"]').first(),
-  ).toBeVisible()
-  await expect(playersLayer).toContainText("GK")
-
-  await page.getByLabel("Camera cone").click()
-  await expect(pitchSvg.locator('[data-camera-cone="true"]')).toHaveCount(0)
-
-  await page.getByRole("button", { name: "Export GIF" }).click()
-  const dialog = page.getByRole("dialog", { name: "Export GIF" })
-  await expect(dialog).toBeVisible()
-  await expect(dialog.getByLabel("360 players")).toBeChecked()
-  await expect(dialog.getByLabel("Camera cone")).not.toBeChecked()
-
-  await dialog.getByRole("button", { name: "Generate GIF" }).click()
-  await expect(dialog.locator('img[src^="blob:"]')).toBeVisible({
-    timeout: 30_000,
-  })
-  await dialog.getByRole("button", { name: "Close" }).first().click()
-  await expect(dialog).toBeHidden()
-  expect(pageErrors).toEqual([])
-  expect(consoleErrors).toEqual([])
-})
-
-test("switching from default Shot view to Pass renders smoothly and clicking a shot plays single event with smart server clip", async ({
+test("dense Pass filter renders on unified PitchPlate in Static mode and clicking a shot plays smart server clip", async ({
   page,
 }) => {
   const pageErrors: string[] = []
@@ -297,10 +435,14 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
   await page.keyboard.press("Escape")
   await expect(page).toHaveURL(/types=.*Pass/)
 
+  const pitchPlate = page.locator(PITCH_PLATE_SELECTOR)
+  await expect(pitchPlate).toHaveAttribute("data-pitch-mode", "static")
+  await expect(
+    pitchPlate.locator('canvas[data-layer="pitch-canvas"]'),
+  ).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Event log" })).toBeVisible()
   if (passCount > 250) {
-    await expect(
-      page.locator('canvas[data-layer="pitch-static-canvas"]'),
-    ).toBeVisible()
+    await expect(page.getByText(`${passCount} events shown`)).toBeVisible()
   }
 
   expect(clipRequests).toEqual([])
@@ -320,18 +462,18 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
   const expectedGoals = matchShots.filter(
     (shot) => shot.shot_outcome === "Goal",
   ).length
+  await expect(pitchPlate).toHaveAttribute(
+    "data-goal-count",
+    String(expectedGoals),
+  )
   if (expectedGoals > 0) {
-    await expect(
-      page.locator('svg[aria-label="Soccer pitch"] [data-goal="true"]'),
-    ).toHaveCount(expectedGoals)
     await expect(
       page.locator("tbody").getByText("Goal", { exact: true }),
     ).toHaveCount(expectedGoals)
   }
 
-  const staticPitchHeight = await page
-    .locator('svg[aria-label="Soccer pitch"]')
-    .evaluate((el) => el.getBoundingClientRect().height)
+  const staticPitchBox = await pitchPlate.boundingBox()
+  expect(staticPitchBox).not.toBeNull()
 
   const firstShotRow = page.locator("tbody tr").first()
   await firstShotRow.click()
@@ -342,11 +484,8 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
     "data-state",
     "active",
   )
-  const actorTag = page.locator(
-    'svg[aria-label="Soccer pitch"] [data-actor-tag="true"]',
-  )
-  await expect(actorTag).toBeVisible()
-  expect((await actorTag.textContent())?.trim().length ?? 0).toBeGreaterThan(0)
+  await expect(pitchPlate).toHaveAttribute("data-pitch-mode", "animate")
+  await expect(pitchPlate).toHaveAttribute("data-actor-tag", /.+/)
   await expect(
     page.getByRole("button", { name: "Replay animation" }),
   ).toBeVisible({ timeout: 5_000 })
@@ -360,10 +499,10 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
   await expect(page.getByRole("button", { name: "Back to Shots" })).toHaveCount(
     0,
   )
-  const animatePitchHeight = await page
-    .locator('svg[aria-label="Soccer pitch"]')
-    .evaluate((el) => el.getBoundingClientRect().height)
-  expect(animatePitchHeight).toBeCloseTo(staticPitchHeight, 1)
+
+  const animatePitchBox = await pitchPlate.boundingBox()
+  expect(animatePitchBox).not.toBeNull()
+  expect(animatePitchBox!.height).toBeCloseTo(staticPitchBox!.height, 1)
   expect(clipRequests.some((url) => url.includes("mode=event"))).toBe(true)
   expect(frameRequests).toEqual([])
 
@@ -399,8 +538,8 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
     await expect(clipTab).toHaveAttribute("data-state", "active")
   }
 
-  await page.getByRole("button", { name: "Export GIF" }).click()
-  const dialog = page.getByRole("dialog", { name: "Export GIF" })
+  await page.getByRole("button", { name: "Export" }).click()
+  const dialog = page.getByRole("dialog", { name: "Export media" })
   await expect(dialog).toBeVisible()
   await expect(dialog).toContainText(/clip/i)
   await dialog.getByRole("button", { name: "Close" }).first().click()
@@ -411,6 +550,7 @@ test("switching from default Shot view to Pass renders smoothly and clicking a s
     "data-state",
     "active",
   )
+  await expect(pitchPlate).toHaveAttribute("data-pitch-mode", "static")
 
   expect(pageErrors).toEqual([])
   expect(consoleErrors).toEqual([])

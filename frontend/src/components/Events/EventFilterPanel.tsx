@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query"
 import { ChevronDown, X } from "lucide-react"
-import { useEffect, useMemo } from "react"
+import { memo, useEffect, useMemo } from "react"
 import type { EventPublic } from "@/client"
 import { SoccerService } from "@/client"
 import { FilterBar } from "@/components/Common/FilterBar"
@@ -67,7 +67,7 @@ interface EventFilterPanelProps {
   onTeamsChange?: (teams: string[]) => void
 }
 
-export function EventFilterPanel({
+export const EventFilterPanel = memo(function EventFilterPanel({
   matchId,
   filters,
   effectiveTypes,
@@ -363,4 +363,4 @@ export function EventFilterPanel({
       )}
     </div>
   )
-}
+})
