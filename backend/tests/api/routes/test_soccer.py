@@ -6,7 +6,7 @@ import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from sqlmodel import Session, select
+from sqlmodel import Session, col, delete, select
 
 from app.core.config import settings
 from app.core.models.data_source import DataSource
@@ -180,121 +180,130 @@ def test_get_available_competitions_reports_ingest_status_and_last_ingested_at(
     other_source = db.exec(
         select(DataSource).where(DataSource.key == "other_source_test")
     ).first()
+    created_other_source = other_source is None
     if other_source is None:
         other_source = DataSource(key="other_source_test", name="Other")
         db.add(other_source)
         db.flush()
+    other_source_id = other_source.id
 
-    raw = RawPayloadRepository(db, statsbomb.id)
-    for season_id, season_name in [(1, "2020"), (2, "2021"), (3, "2022")]:
-        raw.upsert(
-            RawKind.COMPETITIONS,
-            f"901:{season_id}",
-            {
-                "competition_id": 901,
-                "season_id": season_id,
-                "country_name": "Testland",
-                "competition_name": "Ingest Status League",
-                "season_name": season_name,
-                "match_available_360": None,
-            },
-        )
+    try:
+        raw = RawPayloadRepository(db, statsbomb.id)
+        for season_id, season_name in [(1, "2020"), (2, "2021"), (3, "2022")]:
+            raw.upsert(
+                RawKind.COMPETITIONS,
+                f"901:{season_id}",
+                {
+                    "competition_id": 901,
+                    "season_id": season_id,
+                    "country_name": "Testland",
+                    "competition_name": "Ingest Status League",
+                    "season_name": season_name,
+                    "match_available_360": None,
+                },
+            )
 
-    for match_id, season_id in [
-        (901201, 2),
-        (901202, 2),
-        (901301, 3),
-        (901302, 3),
-    ]:
+        for match_id, season_id in [
+            (901201, 2),
+            (901202, 2),
+            (901301, 3),
+            (901302, 3),
+        ]:
+            raw.upsert(
+                RawKind.MATCHES,
+                str(match_id),
+                {
+                    "match_id": match_id,
+                    "competition": {"competition_id": 901},
+                    "season": {"season_id": season_id},
+                },
+            )
+
+        raw.upsert(RawKind.MATCHES, "901999", {"match_id": 901999})
         raw.upsert(
             RawKind.MATCHES,
-            str(match_id),
+            "901998",
             {
-                "match_id": match_id,
-                "competition": {"competition_id": 901},
-                "season": {"season_id": season_id},
+                "match_id": 901998,
+                "competition": {"competition_id": "not-an-int"},
+                "season": {"season_id": 1},
             },
         )
 
-    raw.upsert(RawKind.MATCHES, "901999", {"match_id": 901999})
-    raw.upsert(
-        RawKind.MATCHES,
-        "901998",
-        {
-            "match_id": 901998,
-            "competition": {"competition_id": "not-an-int"},
-            "season": {"season_id": 1},
-        },
-    )
+        t1 = datetime(2026, 12, 20, 10, 0, 0, tzinfo=timezone.utc)
+        t2 = datetime(2026, 12, 21, 11, 30, 0, tzinfo=timezone.utc)
+        t3 = datetime(2026, 12, 27, 14, 45, 0, tzinfo=timezone.utc)
+        for kind, fetched_at in [
+            (RawKind.EVENTS, t1),
+            (RawKind.LINEUPS, t2),
+            (RawKind.FRAMES, t3),
+        ]:
+            db.add(
+                RawPayload(
+                    source_id=statsbomb.id,
+                    kind=kind,
+                    external_id="901301",
+                    payload={"ok": True},
+                    content_hash=f"hash-{kind.value}-901301",
+                    fetched_at=fetched_at,
+                    status=RawStatus.FINAL,
+                )
+            )
 
-    t1 = datetime(2026, 12, 20, 10, 0, 0, tzinfo=timezone.utc)
-    t2 = datetime(2026, 12, 21, 11, 30, 0, tzinfo=timezone.utc)
-    t3 = datetime(2026, 12, 27, 14, 45, 0, tzinfo=timezone.utc)
-    for kind, fetched_at in [
-        (RawKind.EVENTS, t1),
-        (RawKind.LINEUPS, t2),
-        (RawKind.FRAMES, t3),
-    ]:
         db.add(
             RawPayload(
-                source_id=statsbomb.id,
-                kind=kind,
-                external_id="901301",
-                payload={"ok": True},
-                content_hash=f"hash-{kind.value}-901301",
-                fetched_at=fetched_at,
+                source_id=other_source.id,
+                kind=RawKind.MATCHES,
+                external_id="901101",
+                payload={
+                    "match_id": 901101,
+                    "competition": {"competition_id": 901},
+                    "season": {"season_id": 1},
+                },
+                content_hash="hash-other-match-901101",
+                fetched_at=t3,
                 status=RawStatus.FINAL,
             )
         )
-
-    db.add(
-        RawPayload(
-            source_id=other_source.id,
-            kind=RawKind.MATCHES,
-            external_id="901101",
-            payload={
-                "match_id": 901101,
-                "competition": {"competition_id": 901},
-                "season": {"season_id": 1},
-            },
-            content_hash="hash-other-match-901101",
-            fetched_at=t3,
-            status=RawStatus.FINAL,
+        db.add(
+            RawPayload(
+                source_id=other_source.id,
+                kind=RawKind.EVENTS,
+                external_id="901101",
+                payload={"ok": True},
+                content_hash="hash-other-events-901101",
+                fetched_at=t3,
+                status=RawStatus.FINAL,
+            )
         )
-    )
-    db.add(
-        RawPayload(
-            source_id=other_source.id,
-            kind=RawKind.EVENTS,
-            external_id="901101",
-            payload={"ok": True},
-            content_hash="hash-other-events-901101",
-            fetched_at=t3,
-            status=RawStatus.FINAL,
+        db.commit()
+
+        response = client.get(
+            f"{BASE}/competitions/available", headers=superuser_token_headers
         )
-    )
-    db.commit()
+        assert response.status_code == 200
+        by_season = {
+            c["season_id"]: c for c in response.json() if c["competition_id"] == 901
+        }
+        assert set(by_season.keys()) == {1, 2, 3}
 
-    response = client.get(
-        f"{BASE}/competitions/available", headers=superuser_token_headers
-    )
-    assert response.status_code == 200
-    by_season = {
-        c["season_id"]: c for c in response.json() if c["competition_id"] == 901
-    }
-    assert set(by_season.keys()) == {1, 2, 3}
+        assert by_season[1]["match_count"] == 0
+        assert by_season[1]["ingested_match_count"] == 0
+        assert by_season[1]["last_ingested_at"] is None
 
-    assert by_season[1]["match_count"] == 0
-    assert by_season[1]["ingested_match_count"] == 0
-    assert by_season[1]["last_ingested_at"] is None
+        assert by_season[2]["match_count"] == 2
+        assert by_season[2]["ingested_match_count"] == 0
+        assert by_season[2]["last_ingested_at"] is None
 
-    assert by_season[2]["match_count"] == 2
-    assert by_season[2]["ingested_match_count"] == 0
-    assert by_season[2]["last_ingested_at"] is None
-
-    assert by_season[3]["match_count"] == 2
-    assert by_season[3]["ingested_match_count"] == 1
-    assert datetime.fromisoformat(by_season[3]["last_ingested_at"]) == t3
+        assert by_season[3]["match_count"] == 2
+        assert by_season[3]["ingested_match_count"] == 1
+        assert datetime.fromisoformat(by_season[3]["last_ingested_at"]) == t3
+    finally:
+        db.rollback()
+        db.exec(delete(RawPayload).where(col(RawPayload.source_id) == other_source_id))
+        if created_other_source:
+            db.exec(delete(DataSource).where(col(DataSource.id) == other_source_id))
+        db.commit()
 
 
 def test_refresh_available_competitions(
