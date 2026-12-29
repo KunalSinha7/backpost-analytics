@@ -2,10 +2,12 @@ import {
   type BallTimeline,
   formatEventClock,
   formatEventOutcome,
+  formatShortPlayerName,
   getCutWindowStart,
   isGoalEvent,
   PITCH_LENGTH,
   PITCH_WIDTH,
+  resolveActorTagAnchor,
   type TimelineSample,
   type TrailStyle,
 } from "@/lib/pitchAnimation"
@@ -383,6 +385,8 @@ export function renderTimelineFrameToCanvas(
     ctx.closePath()
   }
 
+  let actorDot: { x: number; y: number; opacity: number } | null = null
+
   if (options.playerModel && options.playerOptions?.showPlayers) {
     const playerSample = samplePlayersAt(
       options.playerModel,
@@ -442,6 +446,7 @@ export function renderTimelineFrameToCanvas(
     }
 
     for (const dot of playerSample.players) {
+      if (dot.isActor) actorDot = { x: dot.x, y: dot.y, opacity: dot.opacity }
       const cx = px(dot.x)
       const cy = py(dot.y)
       const fill = dot.isHome ? palette.home : palette.awayCenter
@@ -614,6 +619,47 @@ export function renderTimelineFrameToCanvas(
   )
   ctx.fill()
   ctx.stroke()
+
+  const actorTag = formatShortPlayerName(
+    event.player,
+    event.player_id,
+    options.displayNameByPlayerId,
+    options.displayNameByPlayerName,
+  )
+  if (actorTag) {
+    const anchor = resolveActorTagAnchor(sample, actorDot)
+    if (anchor.opacity > 0.05) {
+      const tagY =
+        anchor.y < 7.5
+          ? anchor.y + (anchor.hasPlayerDot ? 4.3 : 3.4)
+          : anchor.y - (anchor.hasPlayerDot ? 3.5 : 2.6)
+      const align: CanvasTextAlign =
+        anchor.x < 10
+          ? "start"
+          : anchor.x > PITCH_LENGTH - 10
+            ? "end"
+            : "center"
+      const tagX =
+        align === "start"
+          ? Math.max(1.2, anchor.x - 1.5)
+          : align === "end"
+            ? Math.min(PITCH_LENGTH - 1.2, anchor.x + 1.5)
+            : anchor.x
+
+      ctx.save()
+      ctx.globalAlpha = anchor.opacity
+      ctx.font = `700 ${Math.max(9, Math.round(scale * 2.25))}px "Archivo", "Helvetica Neue", sans-serif`
+      ctx.textAlign = align
+      ctx.textBaseline = "middle"
+      ctx.lineJoin = "round"
+      ctx.strokeStyle = "#111C18"
+      ctx.lineWidth = Math.max(2.6, scale * 0.95)
+      ctx.strokeText(actorTag, px(tagX), py(tagY))
+      ctx.fillStyle = "#FAF8F4"
+      ctx.fillText(actorTag, px(tagX), py(tagY))
+      ctx.restore()
+    }
+  }
 
   if (options.showCaptionBar) {
     ctx.save()

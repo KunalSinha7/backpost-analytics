@@ -161,10 +161,8 @@ export function buildBallTimeline(
 }
 
 export interface AnimationScopeFilters {
-  sequence?: "off" | "index" | "possession"
+  sequence?: "off" | "possession"
   possession?: number
-  from?: number
-  to?: number
 }
 
 export interface AnimationScope {
@@ -172,7 +170,7 @@ export interface AnimationScope {
   possession: number | null
   label: string
   triggerEventId: string | null
-  mode: "event" | "possession" | "index"
+  mode: "event" | "possession"
 }
 
 export interface ResolveAnimationScopeOptions {
@@ -190,25 +188,6 @@ export function resolveAnimationScope(
   selectedEvent: EventPublic | null,
   options?: ResolveAnimationScopeOptions,
 ): AnimationScope {
-  if (
-    filters.sequence === "index" &&
-    filters.from != null &&
-    filters.to != null
-  ) {
-    const possessions = new Set<number>()
-    for (const event of filteredEvents) {
-      if (event.possession != null) possessions.add(event.possession)
-    }
-    const possession = possessions.size === 1 ? [...possessions][0] : null
-    return {
-      events: filteredEvents,
-      possession,
-      label: `Index ${filters.from}–${filters.to}`,
-      triggerEventId: selectedEvent?.id ?? null,
-      mode: "index",
-    }
-  }
-
   if (filters.sequence === "possession" && filters.possession != null) {
     return {
       events: filteredEvents,
@@ -412,5 +391,88 @@ export function formatEventOutcome(
       return event.dribble_outcome ?? null
     default:
       return null
+  }
+}
+
+const SURNAME_PARTICLES = new Set([
+  "da",
+  "de",
+  "del",
+  "della",
+  "di",
+  "do",
+  "dos",
+  "du",
+  "el",
+  "al",
+  "la",
+  "le",
+  "san",
+  "st",
+  "van",
+  "von",
+])
+
+export function formatShortPlayerName(
+  name: string | null | undefined,
+  playerId?: string | null,
+  displayNameByPlayerId?: Record<string, string>,
+  displayNameByPlayerName?: Record<string, string>,
+): string | null {
+  if (!name) return null
+  const display =
+    (playerId ? displayNameByPlayerId?.[playerId] : undefined) ??
+    displayNameByPlayerName?.[name] ??
+    name
+  const parts = display.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return null
+  let short = parts[parts.length - 1]
+  if (
+    parts.length >= 2 &&
+    SURNAME_PARTICLES.has(parts[parts.length - 2].toLowerCase())
+  ) {
+    short = `${parts[parts.length - 2]} ${short}`
+  }
+  return short.length > 16 ? `${short.slice(0, 15).trimEnd()}…` : short
+}
+
+const PLAYER_MOVES_WITH_BALL_TYPES = new Set(["Carry", "Dribble"])
+
+export interface ActorTagAnchor {
+  x: number
+  y: number
+  hasPlayerDot: boolean
+  opacity: number
+}
+
+export function resolveActorTagAnchor(
+  sample: TimelineSample,
+  actorDot: { x: number; y: number; opacity?: number } | null,
+): ActorTagAnchor {
+  if (actorDot) {
+    return {
+      x: actorDot.x,
+      y: actorDot.y,
+      hasPlayerDot: true,
+      opacity: actorDot.opacity ?? 1,
+    }
+  }
+  const { segment } = sample
+  if (
+    segment.hasTravel &&
+    !PLAYER_MOVES_WITH_BALL_TYPES.has(segment.event.type_name)
+  ) {
+    return {
+      x: segment.startX,
+      y: segment.startY,
+      hasPlayerDot: false,
+      opacity: 1,
+    }
+  }
+  return {
+    x: sample.ballX,
+    y: sample.ballY,
+    hasPlayerDot: false,
+    opacity: 1,
   }
 }

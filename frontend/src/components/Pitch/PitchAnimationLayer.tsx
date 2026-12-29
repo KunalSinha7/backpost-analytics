@@ -3,8 +3,11 @@ import {
   type BallTimeline,
   formatEventClock,
   formatEventOutcome,
+  formatShortPlayerName,
   getCutWindowStart,
   isGoalEvent,
+  PITCH_LENGTH,
+  resolveActorTagAnchor,
   type TimelineSample,
   type TrailStyle,
 } from "@/lib/pitchAnimation"
@@ -22,6 +25,9 @@ interface PitchAnimationLayerProps {
   sample: TimelineSample
   colorByTeam: Record<string, string>
   trailStyle: TrailStyle
+  actorPosition?: { x: number; y: number; opacity?: number } | null
+  displayNameByPlayerId?: Record<string, string>
+  displayNameByPlayerName?: Record<string, string>
 }
 
 export function PitchAnimationLayer({
@@ -29,6 +35,9 @@ export function PitchAnimationLayer({
   sample,
   colorByTeam,
   trailStyle,
+  actorPosition = null,
+  displayNameByPlayerId,
+  displayNameByPlayerName,
 }: PitchAnimationLayerProps) {
   const currentIndex = sample.segmentIndex
   const currentSegment = sample.segment
@@ -41,6 +50,25 @@ export function PitchAnimationLayer({
         : Number.POSITIVE_INFINITY
 
   const visibleSegments = timeline.segments.slice(windowStart, currentIndex + 1)
+  const actorTag = formatShortPlayerName(
+    currentSegment.event.player,
+    currentSegment.event.player_id,
+    displayNameByPlayerId,
+    displayNameByPlayerName,
+  )
+  const anchor = resolveActorTagAnchor(sample, actorPosition)
+  const tagY =
+    anchor.y < 7.5
+      ? anchor.y + (anchor.hasPlayerDot ? 4.3 : 3.4)
+      : anchor.y - (anchor.hasPlayerDot ? 3.5 : 2.6)
+  const tagAnchor =
+    anchor.x < 10 ? "start" : anchor.x > PITCH_LENGTH - 10 ? "end" : "middle"
+  const tagX =
+    tagAnchor === "start"
+      ? Math.max(1.2, anchor.x - 1.5)
+      : tagAnchor === "end"
+        ? Math.min(PITCH_LENGTH - 1.2, anchor.x + 1.5)
+        : anchor.x
 
   return (
     <g>
@@ -127,6 +155,28 @@ export function PitchAnimationLayer({
         strokeWidth={0.9}
         vectorEffect="non-scaling-stroke"
       />
+
+      {actorTag && anchor.opacity > 0.05 && (
+        <text
+          data-actor-tag="true"
+          pointerEvents="none"
+          opacity={anchor.opacity}
+          x={tagX}
+          y={tagY}
+          textAnchor={tagAnchor}
+          dominantBaseline="central"
+          fill="#FAF8F4"
+          stroke="#111C18"
+          strokeWidth={0.95}
+          strokeLinejoin="round"
+          paintOrder="stroke"
+          fontSize={2.25}
+          fontWeight={700}
+          letterSpacing="0.01em"
+        >
+          {actorTag}
+        </text>
+      )}
     </g>
   )
 }
@@ -208,6 +258,7 @@ function truncateText(value: string, maxChars: number): string {
 interface PitchBottomCaptionProps {
   event: EventPublic | null
   colorByTeam: Record<string, string>
+  emptyText?: string
   jerseyByPlayerId?: Record<string, number>
   jerseyByPlayerName?: Record<string, number>
   displayNameByPlayerId?: Record<string, string>
@@ -217,6 +268,7 @@ interface PitchBottomCaptionProps {
 export function PitchBottomCaption({
   event,
   colorByTeam,
+  emptyText = "No plottable events in selection",
   jerseyByPlayerId,
   jerseyByPlayerName,
   displayNameByPlayerId,
@@ -310,7 +362,7 @@ export function PitchBottomCaption({
         </>
       ) : (
         <text x={1.2} y={86.05} fill="var(--pitch-line)" fontSize={2.25}>
-          No plottable events in selection
+          {emptyText}
         </text>
       )}
     </g>

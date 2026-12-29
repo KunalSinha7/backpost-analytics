@@ -9,6 +9,11 @@ import {
 } from "react"
 import type { EventPublic } from "@/client"
 import {
+  PITCH_FRAME_PAD_BOT_EXPANDED,
+  PITCH_FRAME_PAD_TOP_EXPANDED,
+  PITCH_FRAME_PAD_X,
+} from "@/components/Pitch/PitchSvg"
+import {
   isGoalEvent,
   PITCH_LENGTH,
   PITCH_WIDTH,
@@ -16,10 +21,12 @@ import {
   shotMarkerRadius,
 } from "@/lib/pitchAnimation"
 
-export const STATIC_FRAME_PAD_X = 3.5
-export const STATIC_FRAME_PAD_Y = 2.5
+export const STATIC_FRAME_PAD_X = PITCH_FRAME_PAD_X
+export const STATIC_FRAME_PAD_TOP = PITCH_FRAME_PAD_TOP_EXPANDED
+export const STATIC_FRAME_PAD_BOT = PITCH_FRAME_PAD_BOT_EXPANDED
 export const STATIC_VIEWBOX_WIDTH = PITCH_LENGTH + STATIC_FRAME_PAD_X * 2
-export const STATIC_VIEWBOX_HEIGHT = PITCH_WIDTH + STATIC_FRAME_PAD_Y * 2
+export const STATIC_VIEWBOX_HEIGHT =
+  PITCH_WIDTH + STATIC_FRAME_PAD_TOP + STATIC_FRAME_PAD_BOT
 export const STATIC_SVG_THRESHOLD = 250
 
 const FALLBACK_COLOR = "var(--muted-foreground)"
@@ -193,7 +200,7 @@ export function PitchStaticCanvas({
 
     const { scale, offsetX, offsetY } = computeViewport(size.width, size.height)
     const toPxX = (x: number) => offsetX + (x + STATIC_FRAME_PAD_X) * scale
-    const toPxY = (y: number) => offsetY + (y + STATIC_FRAME_PAD_Y) * scale
+    const toPxY = (y: number) => offsetY + (y + STATIC_FRAME_PAD_TOP) * scale
     const lineAlpha = events.length > STATIC_SVG_THRESHOLD ? 0.55 : 0.7
     const arrowSizePx = Math.max(4, scale * 1.15)
     const dashPattern = [2.4 * scale * 0.45, 1.4 * scale * 0.45]
@@ -306,7 +313,8 @@ export function PitchStaticCanvas({
       if (scale <= 0) return null
       const pitchX =
         (clientX - rect.left - offsetX) / scale - STATIC_FRAME_PAD_X
-      const pitchY = (clientY - rect.top - offsetY) / scale - STATIC_FRAME_PAD_Y
+      const pitchY =
+        (clientY - rect.top - offsetY) / scale - STATIC_FRAME_PAD_TOP
       return [pitchX, pitchY]
     },
     [],

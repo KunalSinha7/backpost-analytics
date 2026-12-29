@@ -4,8 +4,10 @@ import {
   buildBallTimeline,
   clampSegmentDurationMs,
   formatEventOutcome,
+  formatShortPlayerName,
   getCutWindowStart,
   isGoalEvent,
+  resolveActorTagAnchor,
   resolveAnimationScope,
   resolvePitchPoint,
   sampleTimelineAt,
@@ -314,27 +316,6 @@ describe("pitchAnimation", () => {
     expect(explicitPoss.possession).toBe(2)
     expect(explicitPoss.label).toBe("Possession #2")
     expect(explicitPoss.events).toHaveLength(3)
-
-    const mixedIndex = resolveAnimationScope(
-      allEvents,
-      allEvents.slice(0, 3),
-      { sequence: "index", from: 1, to: 3 },
-      null,
-    )
-    expect(mixedIndex.mode).toBe("index")
-    expect(mixedIndex.possession).toBeNull()
-    expect(mixedIndex.label).toBe("Index 1–3")
-    expect(mixedIndex.events).toHaveLength(3)
-
-    const singlePossIndex = resolveAnimationScope(
-      allEvents,
-      allEvents.slice(1, 4),
-      { sequence: "index", from: 2, to: 4 },
-      null,
-    )
-    expect(singlePossIndex.mode).toBe("index")
-    expect(singlePossIndex.possession).toBe(2)
-    expect(singlePossIndex.label).toBe("Index 2–4")
   })
 
   test("uses ball_location_x/y when provided and falls back to location_x/y", () => {
@@ -425,5 +406,94 @@ describe("pitchAnimation", () => {
       ),
     ).toBe("Complete")
     expect(formatEventOutcome(makeEvent({ type_name: "Carry" }))).toBeNull()
+  })
+
+  test("formatShortPlayerName formats concise broadcast labels", () => {
+    expect(formatShortPlayerName("Serhou Guirassy")).toBe("Guirassy")
+    expect(
+      formatShortPlayerName("Alejandro Grimaldo García", "p-1", {
+        "p-1": "Álex Grimaldo",
+      }),
+    ).toBe("Grimaldo")
+    expect(formatShortPlayerName("Virgil van Dijk")).toBe("van Dijk")
+    expect(formatShortPlayerName("Pedri")).toBe("Pedri")
+    expect(formatShortPlayerName(null)).toBeNull()
+  })
+
+  test("resolveActorTagAnchor keeps tag on passer origin during passes and shots", () => {
+    const passTimeline = buildBallTimeline(
+      [
+        makeEvent({
+          id: "pass-1",
+          type_name: "Pass",
+          location_x: 41.4,
+          location_y: 55.3,
+          end_location_x: 69.2,
+          end_location_y: 1.1,
+        }),
+      ],
+      null,
+    )
+    const midPass = sampleTimelineAt(
+      passTimeline,
+      passTimeline.totalDurationMs / 2,
+    )!
+    expect(
+      resolveActorTagAnchor(midPass, { x: 42.0, y: 54.0, opacity: 0.4 }),
+    ).toEqual({ x: 42.0, y: 54.0, hasPlayerDot: true, opacity: 0.4 })
+    expect(resolveActorTagAnchor(midPass, null)).toEqual({
+      x: 41.4,
+      y: 55.3,
+      hasPlayerDot: false,
+      opacity: 1,
+    })
+
+    const shotTimeline = buildBallTimeline(
+      [
+        makeEvent({
+          id: "shot-1",
+          type_name: "Shot",
+          location_x: 93.0,
+          location_y: 47.4,
+          end_location_x: 120.0,
+          end_location_y: 40.0,
+        }),
+      ],
+      null,
+    )
+    const midShot = sampleTimelineAt(
+      shotTimeline,
+      shotTimeline.totalDurationMs / 2,
+    )!
+    expect(resolveActorTagAnchor(midShot, null)).toEqual({
+      x: 93.0,
+      y: 47.4,
+      hasPlayerDot: false,
+      opacity: 1,
+    })
+
+    const carryTimeline = buildBallTimeline(
+      [
+        makeEvent({
+          id: "carry-1",
+          type_name: "Carry",
+          location_x: 40.0,
+          location_y: 30.0,
+          end_location_x: 55.0,
+          end_location_y: 35.0,
+        }),
+      ],
+      null,
+    )
+    const midCarry = sampleTimelineAt(
+      carryTimeline,
+      carryTimeline.totalDurationMs / 2,
+    )!
+    expect(resolveActorTagAnchor(midCarry, null)).toEqual({
+      x: midCarry.ballX,
+      y: midCarry.ballY,
+      hasPlayerDot: false,
+      opacity: 1,
+    })
   })
 })

@@ -252,8 +252,8 @@ export function ExportGifDialog({
               <span>
                 Selection exceeds the {GIF_MAX_EVENT_COUNT}-event GIF export cap
                 ({timeline.plottableCount} events). Narrow your filter with{" "}
-                <strong>Possession chain</strong> or{" "}
-                <strong>Index range</strong> before exporting.
+                <strong>Possession chain</strong> or select a single event or
+                clip before exporting.
               </span>
             </div>
           )}
