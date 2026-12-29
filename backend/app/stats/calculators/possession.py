@@ -1,5 +1,3 @@
-"""Passing profile and team possession/build-up metric calculators (#200)."""
-
 import uuid
 from typing import Literal
 
@@ -71,21 +69,21 @@ def _passing_profile(session: Session, entity: Entity, match_id: uuid.UUID) -> N
                 FROM passes
                 GROUP BY entity_id, match_id
             )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT a.entity_id, a.match_id, v.name, v.total
+            SELECT a.entity_id, a.match_id, v.stat_key, v.total
             FROM agg a
             CROSS JOIN LATERAL (VALUES
-                ('Short passes', a.short_passes),
-                ('Short passes completed', a.short_passes_completed),
-                ('Medium passes', a.medium_passes),
-                ('Medium passes completed', a.medium_passes_completed),
-                ('Long passes', a.long_passes),
-                ('Long passes completed', a.long_passes_completed),
-                ('Passes under pressure', a.passes_under_pressure),
-                ('Passes under pressure completed', a.passes_under_pressure_completed)
-            ) AS v(name, total)
+                ('short_passes', a.short_passes),
+                ('short_passes_completed', a.short_passes_completed),
+                ('medium_passes', a.medium_passes),
+                ('medium_passes_completed', a.medium_passes_completed),
+                ('long_passes', a.long_passes),
+                ('long_passes_completed', a.long_passes_completed),
+                ('passes_under_pressure', a.passes_under_pressure),
+                ('passes_under_pressure_completed', a.passes_under_pressure_completed)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
@@ -192,10 +190,10 @@ def _possession_buildup(session: Session, entity: Entity, match_id: uuid.UUID) -
                        direct_seconds
                 FROM team_agg
             )
-            INSERT INTO team_match_metric (
-                team_id, match_id, name, total
+            INSERT INTO team_match_stat_value (
+                team_id, match_id, stat_key, total
             )
-            SELECT t.team_id, t.match_id, v.name, v.total
+            SELECT t.team_id, t.match_id, v.stat_key, v.total
             FROM with_match_total t
             CROSS JOIN LATERAL (VALUES
                 ('_possession_seconds', t.poss_seconds),
@@ -204,7 +202,7 @@ def _possession_buildup(session: Session, entity: Entity, match_id: uuid.UUID) -
                 ('_possession_passes', t.poss_passes),
                 ('_direct_forward_yards', t.direct_yards),
                 ('_direct_seconds', t.direct_seconds)
-            ) AS v(name, total)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),

@@ -1,22 +1,10 @@
-"""Stores additive float and compound metrics (core.metrics) beside event
-counts and key stats. Season and career totals are plain sums of match totals.
-"""
-
 import uuid
-from collections.abc import Callable
 from typing import Literal
 
 from sqlalchemy import text
 from sqlmodel import Session
 
-from app.stats.repositories import (
-    metrics_defending,
-    metrics_goalkeeping,
-    metrics_possession,
-)
-
 Entity = Literal["player", "team"]
-Calculator = Callable[[Session, Entity, uuid.UUID], None]
 
 _SET_PIECE_PASS_TYPES = "('Corner', 'Free Kick', 'Goal Kick', 'Kick Off', 'Throw-in')"
 _DIST_START = "sqrt(power(120.0 - e.location_x, 2) + power(40.0 - e.location_y, 2))"
@@ -37,20 +25,14 @@ _IS_PROGRESSIVE = (
 )
 
 
-def _checked(entity: Entity) -> Entity:
-    if entity not in ("player", "team"):
-        raise ValueError(entity)
-    return entity
-
-
 def _crosses_completed(session: Session, entity: Entity, match_id: uuid.UUID) -> None:
     session.execute(
         text(
             f"""
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT e.{entity}_id, e.match_id, 'Crosses completed',
+            SELECT e.{entity}_id, e.match_id, 'crosses_completed',
                    count(*)::double precision
             FROM event e
             JOIN {entity}_match_stats s
@@ -123,18 +105,18 @@ def _pass_progression(session: Session, entity: Entity, match_id: uuid.UUID) -> 
                 FROM passes
                 GROUP BY entity_id, match_id
             )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT a.entity_id, a.match_id, v.name, v.total
+            SELECT a.entity_id, a.match_id, v.stat_key, v.total
             FROM agg a
             CROSS JOIN LATERAL (VALUES
-                ('Progressive passes', a.progressive_passes),
-                ('Progressive pass distance', a.progressive_pass_distance),
-                ('Passes into final third', a.passes_into_final_third),
-                ('Passes into penalty area', a.passes_into_penalty_area),
-                ('Deep completions', a.deep_completions)
-            ) AS v(name, total)
+                ('progressive_passes', a.progressive_passes),
+                ('progressive_pass_distance', a.progressive_pass_distance),
+                ('passes_into_final_third', a.passes_into_final_third),
+                ('passes_into_penalty_area', a.passes_into_penalty_area),
+                ('deep_completions', a.deep_completions)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
@@ -150,11 +132,11 @@ def _progressive_passes_received(
     session.execute(
         text(
             f"""
-            INSERT INTO player_match_metric (
-                player_id, match_id, name, total
+            INSERT INTO player_match_stat_value (
+                player_id, match_id, stat_key, total
             )
             SELECT e.pass_recipient_id, e.match_id,
-                   'Progressive passes received',
+                   'progressive_passes_received',
                    count(*)::double precision
             FROM event e
             JOIN player_match_stats s
@@ -222,17 +204,17 @@ def _carry_progression(session: Session, entity: Entity, match_id: uuid.UUID) ->
                 FROM carries
                 GROUP BY entity_id, match_id
             )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT a.entity_id, a.match_id, v.name, v.total
+            SELECT a.entity_id, a.match_id, v.stat_key, v.total
             FROM agg a
             CROSS JOIN LATERAL (VALUES
-                ('Progressive carries', a.progressive_carries),
-                ('Progressive carry distance', a.progressive_carry_distance),
-                ('Carries into final third', a.carries_into_final_third),
-                ('Carries into penalty area', a.carries_into_penalty_area)
-            ) AS v(name, total)
+                ('progressive_carries', a.progressive_carries),
+                ('progressive_carry_distance', a.progressive_carry_distance),
+                ('carries_into_final_third', a.carries_into_final_third),
+                ('carries_into_penalty_area', a.carries_into_penalty_area)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
@@ -332,17 +314,17 @@ def _touches(session: Session, entity: Entity, match_id: uuid.UUID) -> None:
                   ON s.{entity}_id = t.{entity}_id AND s.match_id = t.match_id
                 GROUP BY t.{entity}_id, t.match_id
             )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT a.entity_id, a.match_id, v.name, v.total
+            SELECT a.entity_id, a.match_id, v.stat_key, v.total
             FROM agg a
             CROSS JOIN LATERAL (VALUES
-                ('Touches (Def 3rd)', a.touches_def_3rd),
-                ('Touches (Mid 3rd)', a.touches_mid_3rd),
-                ('Touches (Att 3rd)', a.touches_att_3rd),
-                ('Touches (Att Pen)', a.touches_att_pen)
-            ) AS v(name, total)
+                ('touches_def_3rd', a.touches_def_3rd),
+                ('touches_mid_3rd', a.touches_mid_3rd),
+                ('touches_att_3rd', a.touches_att_3rd),
+                ('touches_att_pen', a.touches_att_pen)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
@@ -377,15 +359,15 @@ def _field_tilt(session: Session, entity: Entity, match_id: uuid.UUID) -> None:
                        sum(passes) OVER () AS match_total
                 FROM team_passes
             )
-            INSERT INTO team_match_metric (
-                team_id, match_id, name, total
+            INSERT INTO team_match_stat_value (
+                team_id, match_id, stat_key, total
             )
-            SELECT t.team_id, t.match_id, v.name, v.total
+            SELECT t.team_id, t.match_id, v.stat_key, v.total
             FROM totals t
             CROSS JOIN LATERAL (VALUES
-                ('Final third passes', t.passes),
+                ('final_third_passes', t.passes),
                 ('_final_third_passes_total', t.match_total)
-            ) AS v(name, total)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
@@ -397,10 +379,10 @@ def _opponents_bypassed(session: Session, entity: Entity, match_id: uuid.UUID) -
     session.execute(
         text(
             f"""
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT e.{entity}_id, e.match_id, 'Opponents bypassed',
+            SELECT e.{entity}_id, e.match_id, 'opponents_bypassed',
                    count(*)::double precision
             FROM event e
             JOIN {entity}_match_stats s
@@ -450,247 +432,7 @@ def _opponents_bypassed(session: Session, entity: Entity, match_id: uuid.UUID) -
     )
 
 
-def _chance_creation(session: Session, entity: Entity, match_id: uuid.UUID) -> None:
-    session.execute(
-        text(
-            f"""
-            WITH created AS (
-                SELECT p.{entity}_id AS entity_id,
-                       p.match_id,
-                       coalesce(sum(sh.shot_statsbomb_xg), 0.0) AS xag,
-                       count(*) FILTER (
-                           WHERE coalesce(sh.shot_statsbomb_xg, 0.0) >= 0.30
-                              OR sh.shot_one_on_one IS TRUE
-                              OR sh.shot_open_goal IS TRUE
-                       )::double precision AS big_chances_created
-                FROM event p
-                JOIN event sh
-                  ON sh.id = p.assisted_shot_event_id AND sh.period <> 5
-                JOIN {entity}_match_stats s
-                  ON s.{entity}_id = p.{entity}_id AND s.match_id = p.match_id
-                WHERE p.match_id = :match_id
-                  AND p.period <> 5
-                  AND p.type_name = 'Pass'
-                  AND p.assisted_shot_event_id IS NOT NULL
-                GROUP BY p.{entity}_id, p.match_id
-            )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
-            )
-            SELECT c.entity_id, c.match_id, v.name, v.total
-            FROM created c
-            CROSS JOIN LATERAL (VALUES
-                ('xAG', c.xag),
-                ('Big chances created', c.big_chances_created)
-            ) AS v(name, total)
-            WHERE v.total > 0
-            """
-        ),
-        {"match_id": match_id},
-    )
-
-
-def _shot_finishing(session: Session, entity: Entity, match_id: uuid.UUID) -> None:
-    session.execute(
-        text(
-            f"""
-            WITH shots AS (
-                SELECT e.{entity}_id AS entity_id,
-                       e.match_id,
-                       e.shot_outcome,
-                       e.shot_statsbomb_xg,
-                       coalesce(e.shot_type, '') = 'Penalty' AS is_penalty,
-                       (
-                           coalesce(e.shot_type, '') <> 'Penalty'
-                           AND (
-                               coalesce(e.shot_type, '') IN ('Free Kick', 'Corner')
-                               OR coalesce(e.play_pattern_name, '') IN (
-                                   'From Corner', 'From Free Kick', 'From Throw In',
-                                   'From Goal Kick', 'From Kick Off'
-                               )
-                           )
-                       ) AS is_set_piece,
-                       (
-                           coalesce(e.shot_type, '') <> 'Penalty'
-                           AND (
-                               coalesce(e.shot_statsbomb_xg, 0.0) >= 0.30
-                               OR e.shot_one_on_one IS TRUE
-                               OR e.shot_open_goal IS TRUE
-                           )
-                       ) AS is_big_chance,
-                       CASE
-                           WHEN e.location_x IS NOT NULL AND e.location_y IS NOT NULL
-                           THEN {_DIST_START}
-                       END AS shot_dist
-                FROM event e
-                JOIN {entity}_match_stats s
-                  ON s.{entity}_id = e.{entity}_id AND s.match_id = e.match_id
-                WHERE e.match_id = :match_id
-                  AND e.period <> 5
-                  AND e.type_name = 'Shot'
-            ),
-            agg AS (
-                SELECT entity_id,
-                       match_id,
-                       count(*) FILTER (
-                           WHERE NOT is_penalty AND shot_outcome = 'Goal'
-                       )::double precision AS npg,
-                       coalesce(
-                           sum(shot_statsbomb_xg) FILTER (WHERE NOT is_penalty), 0.0
-                       ) AS npxg,
-                       count(*) FILTER (
-                           WHERE NOT is_penalty
-                       )::double precision AS np_shots,
-                       count(*) FILTER (
-                           WHERE is_big_chance
-                       )::double precision AS big_chances,
-                       count(*) FILTER (
-                           WHERE is_penalty
-                       )::double precision AS penalties,
-                       count(*) FILTER (
-                           WHERE is_penalty AND shot_outcome = 'Goal'
-                       )::double precision AS penalties_scored,
-                       count(*) FILTER (
-                           WHERE NOT is_penalty AND NOT is_set_piece
-                       )::double precision AS open_play_shots,
-                       coalesce(
-                           sum(shot_statsbomb_xg) FILTER (
-                               WHERE NOT is_penalty AND NOT is_set_piece
-                           ),
-                           0.0
-                       ) AS open_play_xg,
-                       count(*) FILTER (
-                           WHERE is_set_piece
-                       )::double precision AS set_piece_shots,
-                       coalesce(
-                           sum(shot_statsbomb_xg) FILTER (WHERE is_set_piece), 0.0
-                       ) AS set_piece_xg,
-                       coalesce(
-                           sum(shot_dist) FILTER (
-                               WHERE NOT is_penalty AND shot_dist IS NOT NULL
-                           ),
-                           0.0
-                       ) AS shot_distance_sum,
-                       count(*) FILTER (
-                           WHERE NOT is_penalty AND shot_dist IS NOT NULL
-                       )::double precision AS shot_distance_count
-                FROM shots
-                GROUP BY entity_id, match_id
-            )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
-            )
-            SELECT a.entity_id, a.match_id, v.name, v.total
-            FROM agg a
-            CROSS JOIN LATERAL (VALUES
-                ('Non-penalty goals', a.npg),
-                ('npxG', a.npxg),
-                ('_np_shots', a.np_shots),
-                ('Big chances', a.big_chances),
-                ('Penalties', a.penalties),
-                ('Penalties scored', a.penalties_scored),
-                ('Open-play shots', a.open_play_shots),
-                ('Open-play xG', a.open_play_xg),
-                ('Set-piece shots', a.set_piece_shots),
-                ('Set-piece xG', a.set_piece_xg),
-                ('_shot_distance_sum', a.shot_distance_sum),
-                ('_shot_distance_count', a.shot_distance_count)
-            ) AS v(name, total)
-            WHERE v.total > 0
-            """
-        ),
-        {"match_id": match_id},
-    )
-
-
-def _shot_creating_actions(
-    session: Session, entity: Entity, match_id: uuid.UUID
-) -> None:
-    session.execute(
-        text(
-            f"""
-            WITH shots AS (
-                SELECT e.id,
-                       e.team_id,
-                       e.possession,
-                       e.index,
-                       coalesce(e.shot_outcome, '') = 'Goal' AS is_goal
-                FROM event e
-                WHERE e.match_id = :match_id
-                  AND e.period <> 5
-                  AND e.type_name = 'Shot'
-            ),
-            actions AS (
-                SELECT e.{entity}_id AS entity_id,
-                       e.match_id,
-                       e.team_id,
-                       e.possession,
-                       e.index
-                FROM event e
-                WHERE e.match_id = :match_id
-                  AND e.period <> 5
-                  AND (
-                      (e.type_name = 'Pass' AND e.pass_outcome IS NULL)
-                      OR (
-                          e.type_name = 'Dribble'
-                          AND e.dribble_outcome = 'Complete'
-                      )
-                      OR (
-                          e.type_name = 'Carry'
-                          AND e.location_x IS NOT NULL
-                          AND e.location_y IS NOT NULL
-                          AND e.end_location_x IS NOT NULL
-                          AND e.end_location_y IS NOT NULL
-                          AND sqrt(
-                              power(e.end_location_x - e.location_x, 2)
-                              + power(e.end_location_y - e.location_y, 2)
-                          ) >= 5.0
-                      )
-                      OR e.type_name = 'Foul Won'
-                      OR e.type_name = 'Shot'
-                  )
-            ),
-            ranked AS (
-                SELECT a.entity_id,
-                       a.match_id,
-                       sh.is_goal,
-                       row_number() OVER (
-                           PARTITION BY sh.id ORDER BY a.index DESC
-                       ) AS rn
-                FROM shots sh
-                JOIN actions a
-                  ON a.team_id = sh.team_id
-                 AND a.possession = sh.possession
-                 AND a.index < sh.index
-            ),
-            agg AS (
-                SELECT r.entity_id,
-                       r.match_id,
-                       count(*)::double precision AS sca,
-                       count(*) FILTER (WHERE r.is_goal)::double precision AS gca
-                FROM ranked r
-                JOIN {entity}_match_stats s
-                  ON s.{entity}_id = r.entity_id AND s.match_id = r.match_id
-                WHERE r.rn <= 2
-                GROUP BY r.entity_id, r.match_id
-            )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
-            )
-            SELECT a.entity_id, a.match_id, v.name, v.total
-            FROM agg a
-            CROSS JOIN LATERAL (VALUES
-                ('SCA', a.sca),
-                ('GCA', a.gca)
-            ) AS v(name, total)
-            WHERE v.total > 0
-            """
-        ),
-        {"match_id": match_id},
-    )
-
-
-_CALCULATORS: tuple[Calculator, ...] = (
+CALCULATORS = (
     _crosses_completed,
     _pass_progression,
     _progressive_passes_received,
@@ -698,43 +440,4 @@ _CALCULATORS: tuple[Calculator, ...] = (
     _touches,
     _field_tilt,
     _opponents_bypassed,
-    _chance_creation,
-    _shot_finishing,
-    _shot_creating_actions,
-    *metrics_possession.CALCULATORS,
-    *metrics_defending.CALCULATORS,
-    *metrics_goalkeeping.CALCULATORS,
 )
-
-
-def write_match(session: Session, entity: Entity, match_id: uuid.UUID) -> None:
-    entity = _checked(entity)
-    for calculate in _CALCULATORS:
-        calculate(session, entity, match_id)
-
-
-def season_sql(entity: Entity) -> str:
-    entity = _checked(entity)
-    return f"""
-INSERT INTO {entity}_competition_season_metric (
-    {entity}_id, competition_season_id, name, total
-)
-SELECT s.{entity}_id, s.competition_season_id, m.name, sum(m.total)
-FROM {entity}_match_stats s
-JOIN {entity}_match_metric m
-  ON m.{entity}_id = s.{entity}_id AND m.match_id = s.match_id
-WHERE s.{entity}_id = :entity_id
-  AND s.competition_season_id = :competition_season_id
-GROUP BY s.{entity}_id, s.competition_season_id, m.name
-"""
-
-
-def career_sql(entity: Entity) -> str:
-    entity = _checked(entity)
-    return f"""
-INSERT INTO {entity}_career_metric ({entity}_id, name, total)
-SELECT {entity}_id, name, sum(total)
-FROM {entity}_competition_season_metric
-WHERE {entity}_id = :entity_id
-GROUP BY {entity}_id, name
-"""

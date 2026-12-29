@@ -21,7 +21,6 @@ from app.core.event_fields import (
     EVENT_QUALIFIERS,
     PROMOTED_EVENT_FIELDS,
 )
-from app.core.key_stats import totals as key_stat_totals
 from app.core.models.competition import Competition, CompetitionSeason
 from app.core.models.player import Player
 from app.core.models.player_stats import (
@@ -37,6 +36,8 @@ from app.core.models.team_stats import (
 )
 from app.core.queue import procrastinate_app
 from app.core.services.job import JobService
+from app.stats.calculators.event_counts import COUNT_RULES
+from app.stats.calculators.event_counts import totals as event_count_totals
 from app.stats.services.stats import StatsService
 from app.stats.tasks import rollup, rollup_career, stats, stats_all
 from app.transform.tasks import transform, transform_all
@@ -67,12 +68,9 @@ PLAYER_TABLES = [
     "player_competition_season_event_count",
     "player_career_stats",
     "player_career_event_count",
-    "player_match_key_stat",
-    "player_competition_season_key_stat",
-    "player_career_key_stat",
-    "player_match_metric",
-    "player_competition_season_metric",
-    "player_career_metric",
+    "player_match_stat_value",
+    "player_competition_season_stat_value",
+    "player_career_stat_value",
 ]
 TEAM_TABLES = [table.replace("player", "team") for table in PLAYER_TABLES]
 STATS_TABLES = PLAYER_TABLES + TEAM_TABLES
@@ -276,63 +274,40 @@ def _assert_sums(db: Session) -> None:
             "SELECT team_id, type_name, qualifier, value, sum(count)"
             " FROM team_competition_season_event_count GROUP BY 1, 2, 3, 4",
         ),
-        "season key stats": (
-            "SELECT player_id, competition_season_id, name, total"
-            " FROM player_competition_season_key_stat",
-            "SELECT s.player_id, s.competition_season_id, k.name, sum(k.total)"
-            " FROM player_match_stats s JOIN player_match_key_stat k"
+        "season stat values": (
+            "SELECT player_id, competition_season_id, stat_key,"
+            " round(total::numeric, 6) FROM player_competition_season_stat_value",
+            "SELECT s.player_id, s.competition_season_id, sv.stat_key,"
+            " round(sum(sv.total)::numeric, 6)"
+            " FROM player_match_stats s JOIN player_match_stat_value sv"
             " USING (player_id, match_id) GROUP BY 1, 2, 3",
         ),
-        "career key stats": (
-            "SELECT player_id, name, total FROM player_career_key_stat",
-            "SELECT player_id, name, sum(total)"
-            " FROM player_competition_season_key_stat GROUP BY 1, 2",
+        "career stat values": (
+            "SELECT player_id, stat_key, round(total::numeric, 6)"
+            " FROM player_career_stat_value",
+            "SELECT player_id, stat_key, round(sum(total)::numeric, 6)"
+            " FROM player_competition_season_stat_value GROUP BY 1, 2",
         ),
-        "team season key stats": (
-            "SELECT team_id, competition_season_id, name, total"
-            " FROM team_competition_season_key_stat",
-            "SELECT s.team_id, s.competition_season_id, k.name, sum(k.total)"
-            " FROM team_match_stats s JOIN team_match_key_stat k"
+        "team season stat values": (
+            "SELECT team_id, competition_season_id, stat_key,"
+            " round(total::numeric, 6) FROM team_competition_season_stat_value",
+            "SELECT s.team_id, s.competition_season_id, sv.stat_key,"
+            " round(sum(sv.total)::numeric, 6)"
+            " FROM team_match_stats s JOIN team_match_stat_value sv"
             " USING (team_id, match_id) GROUP BY 1, 2, 3",
         ),
-        "team career key stats": (
-            "SELECT team_id, name, total FROM team_career_key_stat",
-            "SELECT team_id, name, sum(total)"
-            " FROM team_competition_season_key_stat GROUP BY 1, 2",
-        ),
-        "season metrics": (
-            "SELECT player_id, competition_season_id, name, round(total::numeric, 6)"
-            " FROM player_competition_season_metric",
-            "SELECT s.player_id, s.competition_season_id, m.name,"
-            " round(sum(m.total)::numeric, 6)"
-            " FROM player_match_stats s JOIN player_match_metric m"
-            " USING (player_id, match_id) GROUP BY 1, 2, 3",
-        ),
-        "career metrics": (
-            "SELECT player_id, name, round(total::numeric, 6)"
-            " FROM player_career_metric",
-            "SELECT player_id, name, round(sum(total)::numeric, 6)"
-            " FROM player_competition_season_metric GROUP BY 1, 2",
-        ),
-        "team season metrics": (
-            "SELECT team_id, competition_season_id, name, round(total::numeric, 6)"
-            " FROM team_competition_season_metric",
-            "SELECT s.team_id, s.competition_season_id, m.name,"
-            " round(sum(m.total)::numeric, 6)"
-            " FROM team_match_stats s JOIN team_match_metric m"
-            " USING (team_id, match_id) GROUP BY 1, 2, 3",
-        ),
-        "team career metrics": (
-            "SELECT team_id, name, round(total::numeric, 6) FROM team_career_metric",
-            "SELECT team_id, name, round(sum(total)::numeric, 6)"
-            " FROM team_competition_season_metric GROUP BY 1, 2",
+        "team career stat values": (
+            "SELECT team_id, stat_key, round(total::numeric, 6)"
+            " FROM team_career_stat_value",
+            "SELECT team_id, stat_key, round(sum(total)::numeric, 6)"
+            " FROM team_competition_season_stat_value GROUP BY 1, 2",
         ),
     }
     for name, (stored, expected) in checks.items():
         assert set(db.execute(text(stored)).tuples()) == set(
             db.execute(text(expected)).tuples()
         ), name
-    # Match key stats are the non-zero totals of that match's counts.
+    event_count_keys = [rule.stat_key for rule in COUNT_RULES]
     for entity in ("player", "team"):
         counts: dict[tuple, list] = {}
         for entity_id, match_id, *row in db.execute(
@@ -343,19 +318,24 @@ def _assert_sums(db: Session) -> None:
         ).tuples():
             counts.setdefault((entity_id, match_id), []).append(tuple(row))
         expected_totals = {
-            (*key, name, total)
+            (*key, stat_key, float(total))
             for key, rows in counts.items()
-            for name, total in key_stat_totals(rows, team=entity == "team").items()
+            for stat_key, total in event_count_totals(
+                rows, team=entity == "team"
+            ).items()
             if total
         }
         stored_totals = set(
             db.execute(
                 text(
-                    f"SELECT {entity}_id, match_id, name, total FROM {entity}_match_key_stat"
-                )
+                    f"SELECT {entity}_id, match_id, stat_key, total"
+                    f" FROM {entity}_match_stat_value"
+                    " WHERE stat_key = ANY(:keys)"
+                ),
+                {"keys": event_count_keys},
             ).tuples()
         )
-        assert stored_totals == expected_totals, f"{entity} match key stats"
+        assert stored_totals == expected_totals, f"{entity} match event count stats"
 
 
 def _snapshot(db: Session) -> dict[str, set[tuple[Any, ...]]]:
@@ -1896,24 +1876,29 @@ def test_counts_by_qualifier_value_for_players_and_teams(db: Session) -> None:
     team_id = _team_id(db, home)
     assert _breakdown(db, "team_career_event_count", "team_id", team_id) == expected
 
-    # Key stats are stored from the counts; zeros (tackles) get no row.
-    key_stats = {
-        "Passes": 3,
-        "Passes completed": 1,
-        "Crosses": 1,
-        "Shots": 1,
-        "Shots on target": 1,
-        "Goals": 1,
+    expected_stats = {
+        "passes": 3,
+        "passes_completed": 1,
+        "crosses": 1,
+        "shots": 1,
+        "shots_on_target": 1,
+        "goals": 1,
     }
+    event_count_keys = [rule.stat_key for rule in COUNT_RULES]
     for table, key, entity_id in (
-        ("player_match_key_stat", "player_id", player_id),
-        ("team_career_key_stat", "team_id", team_id),
+        ("player_match_stat_value", "player_id", player_id),
+        ("team_career_stat_value", "team_id", team_id),
     ):
-        stored = db.execute(
-            text(f"SELECT name, total FROM {table} WHERE {key} = :e"),
-            {"e": entity_id},
-        ).all()
-        assert dict(stored) == key_stats, table
+        stored = dict(
+            db.execute(
+                text(
+                    f"SELECT stat_key, total FROM {table}"
+                    f" WHERE {key} = :e AND stat_key = ANY(:keys)"
+                ),
+                {"e": entity_id, "keys": event_count_keys},
+            ).all()
+        )
+        assert stored == expected_stats, table
     _assert_sums(db)
 
 
@@ -1956,48 +1941,27 @@ def test_aerial_duels_ball_recoveries_and_crosses_completed(db: Session) -> None
     player_id = _player_id(db, player)
     team_id = _team_id(db, home)
     for table, key, entity_id in (
-        ("player_match_key_stat", "player_id", player_id),
-        ("player_competition_season_key_stat", "player_id", player_id),
-        ("player_career_key_stat", "player_id", player_id),
-        ("team_match_key_stat", "team_id", team_id),
-        ("team_competition_season_key_stat", "team_id", team_id),
-        ("team_career_key_stat", "team_id", team_id),
+        ("player_match_stat_value", "player_id", player_id),
+        ("player_competition_season_stat_value", "player_id", player_id),
+        ("player_career_stat_value", "player_id", player_id),
+        ("team_match_stat_value", "team_id", team_id),
+        ("team_competition_season_stat_value", "team_id", team_id),
+        ("team_career_stat_value", "team_id", team_id),
     ):
-        stored = dict(
-            db.execute(
-                text(f"SELECT name, total FROM {table} WHERE {key} = :e"),
-                {"e": entity_id},
-            ).all()
-        )
-        assert stored["Crosses"] == 2, table
-        assert stored["Aerial duels"] == 2, table
-        assert stored["Aerial duels won"] == 1, table
-        assert stored["Ball recoveries"] == 1, table
-
-    for table, key, entity_id in (
-        ("player_match_metric", "player_id", player_id),
-        ("player_competition_season_metric", "player_id", player_id),
-        ("player_career_metric", "player_id", player_id),
-        ("team_match_metric", "team_id", team_id),
-        ("team_competition_season_metric", "team_id", team_id),
-        ("team_career_metric", "team_id", team_id),
-    ):
-        stored = dict(
-            db.execute(
-                text(f"SELECT name, total FROM {table} WHERE {key} = :e"),
-                {"e": entity_id},
-            ).all()
-        )
-        assert stored["Crosses completed"] == 1.0, table
+        stored = _stat_map(db, table, key, entity_id)
+        assert stored["crosses"] == 2, table
+        assert stored["aerial_duels"] == 2, table
+        assert stored["aerial_duels_won"] == 1, table
+        assert stored["ball_recoveries"] == 1, table
+        assert stored["crosses_completed"] == 1.0, table
     _assert_sums(db)
 
-    # Removing the player clears their metric rows through the rollup cascade.
     _store_match(db, 94165, [], [], competition_id=94165, home=home)
     run_stats_jobs(db)
     for table in (
-        "player_match_metric",
-        "player_competition_season_metric",
-        "player_career_metric",
+        "player_match_stat_value",
+        "player_competition_season_stat_value",
+        "player_career_stat_value",
     ):
         assert not db.execute(
             text(f"SELECT 1 FROM {table} WHERE player_id = :p"), {"p": player_id}
@@ -2005,12 +1969,12 @@ def test_aerial_duels_ball_recoveries_and_crosses_completed(db: Session) -> None
     _assert_sums(db)
 
 
-def _metric_map(
+def _stat_map(
     db: Session, table: str, key: str, entity_id: uuid.UUID
 ) -> dict[str, float]:
     return dict(
         db.execute(
-            text(f"SELECT name, total FROM {table} WHERE {key} = :e"),
+            text(f"SELECT stat_key, total FROM {table} WHERE {key} = :e"),
             {"e": entity_id},
         ).all()
     )
@@ -2108,23 +2072,23 @@ def test_pass_progression_entries_deep_completions_and_received(db: Session) -> 
     receiver_id = _player_id(db, receiver)
     team_id = _team_id(db, home)
 
-    pm = _metric_map(db, "player_match_metric", "player_id", passer_id)
-    assert pm["Progressive passes"] == 3.0
-    assert pm["Passes into final third"] == 1.0
-    assert pm["Passes into penalty area"] == 2.0
-    assert pm["Deep completions"] == 1.0
+    pm = _stat_map(db, "player_match_stat_value", "player_id", passer_id)
+    assert pm["progressive_passes"] == 3.0
+    assert pm["passes_into_final_third"] == 1.0
+    assert pm["passes_into_penalty_area"] == 2.0
+    assert pm["deep_completions"] == 1.0
     expected_dist = (
         25.0 + 5.0 + ((20.0**2 + 30.0**2) ** 0.5 - 10.0) + 20.0 + 0.0 + (40.0 - 10.0)
     )
-    assert pm["Progressive pass distance"] == pytest.approx(expected_dist, abs=1e-4)
-    assert "Progressive passes received" not in pm
+    assert pm["progressive_pass_distance"] == pytest.approx(expected_dist, abs=1e-4)
+    assert "progressive_passes_received" not in pm
 
-    rm = _metric_map(db, "player_match_metric", "player_id", receiver_id)
-    assert rm["Progressive passes received"] == 3.0
+    rm = _stat_map(db, "player_match_stat_value", "player_id", receiver_id)
+    assert rm["progressive_passes_received"] == 3.0
 
-    tm = _metric_map(db, "team_match_metric", "team_id", team_id)
-    assert tm["Progressive passes"] == 3.0
-    assert "Progressive passes received" not in tm
+    tm = _stat_map(db, "team_match_stat_value", "team_id", team_id)
+    assert tm["progressive_passes"] == 3.0
+    assert "progressive_passes_received" not in tm
     _assert_sums(db)
 
 
@@ -2166,11 +2130,11 @@ def test_carry_progression_and_entries(db: Session) -> None:
     )
     run_stats_jobs(db)
 
-    pm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, carrier))
-    assert pm["Progressive carries"] == 3.0
-    assert pm["Progressive carry distance"] == pytest.approx(36.0, abs=1e-4)
-    assert pm["Carries into final third"] == 1.0
-    assert pm["Carries into penalty area"] == 1.0
+    pm = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, carrier))
+    assert pm["progressive_carries"] == 3.0
+    assert pm["progressive_carry_distance"] == pytest.approx(36.0, abs=1e-4)
+    assert pm["carries_into_final_third"] == 1.0
+    assert pm["carries_into_penalty_area"] == 1.0
     _assert_sums(db)
 
 
@@ -2253,11 +2217,11 @@ def test_touches_collapse_consecutive_same_player_zone_events(db: Session) -> No
     )
     run_stats_jobs(db)
 
-    pm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p1))
-    assert pm["Touches (Def 3rd)"] == 1.0
-    assert pm["Touches (Mid 3rd)"] == 1.0
-    assert pm["Touches (Att 3rd)"] == 2.0
-    assert pm["Touches (Att Pen)"] == 1.0
+    pm = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, p1))
+    assert pm["touches_def_3rd"] == 1.0
+    assert pm["touches_mid_3rd"] == 1.0
+    assert pm["touches_att_3rd"] == 2.0
+    assert pm["touches_att_pen"] == 1.0
     _assert_sums(db)
 
 
@@ -2297,11 +2261,11 @@ def test_field_tilt_sums_across_matches_including_zero_side(db: Session) -> None
     run_stats_jobs(db)
 
     home_id, away_id = _team_id(db, home), _team_id(db, away)
-    hm = _metric_map(db, "team_career_metric", "team_id", home_id)
-    am = _metric_map(db, "team_career_metric", "team_id", away_id)
-    assert hm["Final third passes"] == 5.0
+    hm = _stat_map(db, "team_career_stat_value", "team_id", home_id)
+    am = _stat_map(db, "team_career_stat_value", "team_id", away_id)
+    assert hm["final_third_passes"] == 5.0
     assert hm["_final_third_passes_total"] == 6.0
-    assert am["Final third passes"] == 1.0
+    assert am["final_third_passes"] == 1.0
     assert am["_final_third_passes_total"] == 6.0
     _assert_sums(db)
 
@@ -2397,10 +2361,10 @@ def test_opponents_bypassed_from_frame360(db: Session) -> None:
     )
     run_stats_jobs(db)
 
-    pm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, passer))
-    tm = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
-    assert pm["Opponents bypassed"] == 3.0
-    assert tm["Opponents bypassed"] == 3.0
+    pm = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, passer))
+    tm = _stat_map(db, "team_match_stat_value", "team_id", _team_id(db, home))
+    assert pm["opponents_bypassed"] == 3.0
+    assert tm["opponents_bypassed"] == 3.0
     _assert_sums(db)
 
 
@@ -2524,32 +2488,26 @@ def test_chance_creation_finishing_and_creative_passing(db: Session) -> None:
 
     creator_id = _player_id(db, creator)
     scorer_id = _player_id(db, scorer)
-    cm = _metric_map(db, "player_match_metric", "player_id", creator_id)
-    sm = _metric_map(db, "player_match_metric", "player_id", scorer_id)
-    assert cm["xAG"] == pytest.approx(0.55, abs=1e-6)
-    assert cm["Big chances created"] == 2.0
-    assert sm["Non-penalty goals"] == 1.0
-    assert sm["npxG"] == pytest.approx(0.6, abs=1e-6)
+    cm = _stat_map(db, "player_match_stat_value", "player_id", creator_id)
+    sm = _stat_map(db, "player_match_stat_value", "player_id", scorer_id)
+    assert cm["xag"] == pytest.approx(0.55, abs=1e-6)
+    assert cm["big_chances_created"] == 2.0
+    assert sm["non_penalty_goals"] == 1.0
+    assert sm["npxg"] == pytest.approx(0.6, abs=1e-6)
     assert sm["_np_shots"] == 3.0
-    assert sm["Big chances"] == 2.0
-    assert sm["Penalties"] == 2.0
-    assert sm["Penalties scored"] == 1.0
-    assert sm["Open-play shots"] == 1.0
-    assert sm["Open-play xG"] == pytest.approx(0.4, abs=1e-6)
-    assert sm["Set-piece shots"] == 2.0
-    assert sm["Set-piece xG"] == pytest.approx(0.2, abs=1e-6)
+    assert sm["big_chances"] == 2.0
+    assert sm["penalties"] == 2.0
+    assert sm["penalties_scored"] == 1.0
+    assert sm["open_play_shots"] == 1.0
+    assert sm["open_play_xg"] == pytest.approx(0.4, abs=1e-6)
+    assert sm["set_piece_shots"] == 2.0
+    assert sm["set_piece_xg"] == pytest.approx(0.2, abs=1e-6)
     assert sm["_shot_distance_sum"] == pytest.approx(50.0, abs=1e-4)
     assert sm["_shot_distance_count"] == 3.0
 
-    ck = dict(
-        db.execute(
-            text("SELECT name, total FROM player_match_key_stat WHERE player_id = :e"),
-            {"e": creator_id},
-        ).all()
-    )
-    assert ck["Through balls"] == 1
-    assert ck["Cutbacks"] == 1
-    assert ck["Switches"] == 1
+    assert cm["through_balls"] == 1
+    assert cm["cutbacks"] == 1
+    assert cm["switches"] == 1
     _assert_sums(db)
 
 
@@ -2604,18 +2562,18 @@ def test_shot_and_goal_creating_actions(db: Session) -> None:
     )
     run_stats_jobs(db)
 
-    m1 = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p1))
-    m2 = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p2))
-    m3 = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p3))
+    m1 = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, p1))
+    m2 = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, p2))
+    m3 = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, p3))
     # p1: Foul Won (SCA for Shot1) + Dribble (SCA for Shot1 & Shot2) + Shot1 (rebound SCA for Shot2) = 4 SCA, 0 GCA
-    assert m1["SCA"] == 4.0
-    assert "GCA" not in m1
+    assert m1["sca"] == 4.0
+    assert "gca" not in m1
     # p2: Pass2 (SCA+GCA for Goal)
-    assert m2["SCA"] == 1.0
-    assert m2["GCA"] == 1.0
+    assert m2["sca"] == 1.0
+    assert m2["gca"] == 1.0
     # p3: 6yd Carry (SCA+GCA for Goal)
-    assert m3["SCA"] == 1.0
-    assert m3["GCA"] == 1.0
+    assert m3["sca"] == 1.0
+    assert m3["gca"] == 1.0
     _assert_sums(db)
 
 
@@ -2691,28 +2649,23 @@ def test_passing_profile_and_turnovers(db: Session) -> None:
     passer_id = _player_id(db, passer)
     home_id = _team_id(db, home)
     for table, col_name, entity_id in (
-        ("player_match_metric", "player_id", passer_id),
-        ("team_match_metric", "team_id", home_id),
+        ("player_match_stat_value", "player_id", passer_id),
+        ("team_match_stat_value", "team_id", home_id),
     ):
-        metrics = _metric_map(db, table, col_name, entity_id)
-        assert metrics["Short passes"] == 2.0
-        assert metrics["Short passes completed"] == 1.0
-        assert metrics["Medium passes"] == 2.0
-        assert metrics["Medium passes completed"] == 2.0
-        assert metrics["Long passes"] == 1.0
-        assert "Long passes completed" not in metrics
-        assert metrics["Passes under pressure"] == 3.0
-        assert metrics["Passes under pressure completed"] == 2.0
+        stat_values = _stat_map(db, table, col_name, entity_id)
+        assert stat_values["short_passes"] == 2.0
+        assert stat_values["short_passes_completed"] == 1.0
+        assert stat_values["medium_passes"] == 2.0
+        assert stat_values["medium_passes_completed"] == 2.0
+        assert stat_values["long_passes"] == 1.0
+        assert "long_passes_completed" not in stat_values
+        assert stat_values["passes_under_pressure"] == 3.0
+        assert stat_values["passes_under_pressure_completed"] == 2.0
 
-    key_totals = dict(
-        db.execute(
-            text("SELECT name, total FROM player_match_key_stat WHERE player_id = :e"),
-            {"e": passer_id},
-        ).all()
-    )
-    assert key_totals["Dispossessed"] == 1
-    assert key_totals["Miscontrols"] == 1
-    assert key_totals["Turnovers"] == 3
+    player_stats = _stat_map(db, "player_match_stat_value", "player_id", passer_id)
+    assert player_stats["dispossessed"] == 1
+    assert player_stats["miscontrols"] == 1
+    assert player_stats["turnovers"] == 3
     _assert_sums(db)
 
 
@@ -2846,18 +2799,18 @@ def test_possession_buildup_and_directness(db: Session) -> None:
 
     home_id, away_id = _team_id(db, home), _team_id(db, away)
 
-    def match_metrics(team_id: uuid.UUID, m_id: uuid.UUID) -> dict[str, float]:
+    def match_stat_values(team_id: uuid.UUID, m_id: uuid.UUID) -> dict[str, float]:
         return dict(
             db.execute(
                 text(
-                    "SELECT name, total FROM team_match_metric"
+                    "SELECT stat_key, total FROM team_match_stat_value"
                     " WHERE team_id = :t AND match_id = :m"
                 ),
                 {"t": team_id, "m": m_id},
             ).all()
         )
 
-    hm1 = match_metrics(home_id, match_1_id)
+    hm1 = match_stat_values(home_id, match_1_id)
     assert hm1["_possession_seconds"] == pytest.approx(10.0)
     assert hm1["_match_possession_seconds"] == pytest.approx(15.0)
     assert hm1["_possessions"] == 1.0
@@ -2865,7 +2818,7 @@ def test_possession_buildup_and_directness(db: Session) -> None:
     assert hm1["_direct_forward_yards"] == pytest.approx(50.0)
     assert hm1["_direct_seconds"] == pytest.approx(10.0)
 
-    am1 = match_metrics(away_id, match_1_id)
+    am1 = match_stat_values(away_id, match_1_id)
     assert am1["_possession_seconds"] == pytest.approx(5.0)
     assert am1["_match_possession_seconds"] == pytest.approx(15.0)
     assert am1["_possessions"] == 1.0
@@ -2873,12 +2826,12 @@ def test_possession_buildup_and_directness(db: Session) -> None:
     assert "_direct_forward_yards" not in am1
     assert am1["_direct_seconds"] == pytest.approx(5.0)
 
-    am2 = match_metrics(away_id, match_2_id)
+    am2 = match_stat_values(away_id, match_2_id)
     assert "_possession_seconds" not in am2
     assert am2["_match_possession_seconds"] == pytest.approx(5.0)
     assert "_possessions" not in am2
 
-    h_career = _metric_map(db, "team_career_metric", "team_id", home_id)
+    h_career = _stat_map(db, "team_career_stat_value", "team_id", home_id)
     assert h_career["_possession_seconds"] == pytest.approx(15.0)
     assert h_career["_match_possession_seconds"] == pytest.approx(20.0)
     assert h_career["_possessions"] == 2.0
@@ -2886,7 +2839,7 @@ def test_possession_buildup_and_directness(db: Session) -> None:
     assert h_career["_direct_forward_yards"] == pytest.approx(60.0)
     assert h_career["_direct_seconds"] == pytest.approx(15.0)
 
-    a_career = _metric_map(db, "team_career_metric", "team_id", away_id)
+    a_career = _stat_map(db, "team_career_stat_value", "team_id", away_id)
     assert a_career["_possession_seconds"] == pytest.approx(5.0)
     assert a_career["_match_possession_seconds"] == pytest.approx(20.0)
     assert a_career["_possessions"] == 1.0
@@ -2972,17 +2925,17 @@ def test_ppda_is_team_only_with_zone_and_action_filters(db: Session) -> None:
     )
     run_stats_jobs(db)
 
-    away_metrics = _metric_map(db, "team_match_metric", "team_id", _team_id(db, away))
-    home_metrics = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
-    player_metrics = _metric_map(
-        db, "player_match_metric", "player_id", _player_id(db, p_away)
+    away_stats = _stat_map(db, "team_match_stat_value", "team_id", _team_id(db, away))
+    home_stats = _stat_map(db, "team_match_stat_value", "team_id", _team_id(db, home))
+    player_stats = _stat_map(
+        db, "player_match_stat_value", "player_id", _player_id(db, p_away)
     )
-    assert away_metrics["_ppda_opp_passes"] == 2.0
-    assert away_metrics["_ppda_def_actions"] == 4.0
-    assert "_ppda_opp_passes" not in home_metrics
-    assert "_ppda_def_actions" not in home_metrics
-    assert "_ppda_opp_passes" not in player_metrics
-    assert "_ppda_def_actions" not in player_metrics
+    assert away_stats["_ppda_opp_passes"] == 2.0
+    assert away_stats["_ppda_def_actions"] == 4.0
+    assert "_ppda_opp_passes" not in home_stats
+    assert "_ppda_def_actions" not in home_stats
+    assert "_ppda_opp_passes" not in player_stats
+    assert "_ppda_def_actions" not in player_stats
     _assert_sums(db)
 
 
@@ -3097,12 +3050,12 @@ def test_pressure_and_counterpress_regains(db: Session) -> None:
     )
     run_stats_jobs(db)
 
-    pm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p1))
-    tm = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
-    assert pm["Pressure regains"] == 2.0
-    assert pm["Counterpress regains"] == 1.0
-    assert tm["Pressure regains"] == 2.0
-    assert tm["Counterpress regains"] == 1.0
+    pm = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, p1))
+    tm = _stat_map(db, "team_match_stat_value", "team_id", _team_id(db, home))
+    assert pm["pressure_regains"] == 2.0
+    assert pm["counterpress_regains"] == 1.0
+    assert tm["pressure_regains"] == 2.0
+    assert tm["counterpress_regains"] == 1.0
     _assert_sums(db)
 
 
@@ -3203,12 +3156,12 @@ def test_high_turnovers_and_shots(db: Session) -> None:
     )
     run_stats_jobs(db)
 
-    pm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, p1))
-    tm = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
-    assert pm["High turnovers"] == 3.0
-    assert pm["High turnovers to shot"] == 1.0
-    assert tm["High turnovers"] == 3.0
-    assert tm["High turnovers to shot"] == 1.0
+    pm = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, p1))
+    tm = _stat_map(db, "team_match_stat_value", "team_id", _team_id(db, home))
+    assert pm["high_turnovers"] == 3.0
+    assert pm["high_turnovers_to_shot"] == 1.0
+    assert tm["high_turnovers"] == 3.0
+    assert tm["high_turnovers_to_shot"] == 1.0
     _assert_sums(db)
 
 
@@ -3338,10 +3291,10 @@ def test_defensive_action_height_and_padj_possession(db: Session) -> None:
     )
     run_stats_jobs(db)
 
-    sm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, starter))
-    bm = _metric_map(db, "player_match_metric", "player_id", _player_id(db, bench))
-    hm = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
-    am = _metric_map(db, "team_match_metric", "team_id", _team_id(db, away))
+    sm = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, starter))
+    bm = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, bench))
+    hm = _stat_map(db, "team_match_stat_value", "team_id", _team_id(db, home))
+    am = _stat_map(db, "team_match_stat_value", "team_id", _team_id(db, away))
 
     assert sm["_def_action_x_sum"] == pytest.approx(180.0)
     assert sm["_def_action_count"] == 4.0
@@ -3359,7 +3312,7 @@ def test_defensive_action_height_and_padj_possession(db: Session) -> None:
     _assert_sums(db)
 
 
-def test_gk_crosses_distribution_and_sweeper_metrics(db: Session) -> None:
+def test_gk_crosses_distribution_and_sweeper_stats(db: Session) -> None:
     home, away = (94220, "GK Ext Home"), (94221, "GK Ext Away")
     gk1, gk2, outfield = _player(220), _player(221), _player(222)
     incomplete = {"outcome": {"id": 9, "name": "Incomplete"}}
@@ -3383,7 +3336,7 @@ def test_gk_crosses_distribution_and_sweeper_metrics(db: Session) -> None:
             "period": 1,
             "pass": {"length": 15.0},
         },
-        # Outfield teammate pass during gk1 stint must not credit gk1 or team GK metrics
+        # Outfield teammate pass during gk1 stint must not credit gk1 or team GK stats
         {
             "player": outfield,
             "minute": 25,
@@ -3464,33 +3417,33 @@ def test_gk_crosses_distribution_and_sweeper_metrics(db: Session) -> None:
     )
     run_stats_jobs(db)
 
-    m_gk1 = _metric_map(db, "player_match_metric", "player_id", _player_id(db, gk1))
-    m_gk2 = _metric_map(db, "player_match_metric", "player_id", _player_id(db, gk2))
-    m_out = _metric_map(
-        db, "player_match_metric", "player_id", _player_id(db, outfield)
+    m_gk1 = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, gk1))
+    m_gk2 = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, gk2))
+    m_out = _stat_map(
+        db, "player_match_stat_value", "player_id", _player_id(db, outfield)
     )
-    m_team = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
+    m_team = _stat_map(db, "team_match_stat_value", "team_id", _team_id(db, home))
 
     assert m_gk1["_gk_crosses_faced"] == 1.0
-    assert m_gk1["GK launches"] == 2.0
-    assert m_gk1["GK launches completed"] == 1.0
+    assert m_gk1["gk_launches"] == 2.0
+    assert m_gk1["gk_launches_completed"] == 1.0
     assert m_gk1["_gk_passes_total"] == 3.0
     assert m_gk1["_gk_sweeper_x_sum"] == 18.0
     assert m_gk1["_gk_sweeper_count"] == 1.0
 
     assert m_gk2["_gk_crosses_faced"] == 1.0
-    assert m_gk2["GK launches"] == 1.0
-    assert m_gk2["GK launches completed"] == 1.0
+    assert m_gk2["gk_launches"] == 1.0
+    assert m_gk2["gk_launches_completed"] == 1.0
     assert m_gk2["_gk_passes_total"] == 1.0
     assert m_gk2["_gk_sweeper_x_sum"] == 24.0
     assert m_gk2["_gk_sweeper_count"] == 1.0
 
     assert "_gk_passes_total" not in m_out
-    assert "GK launches" not in m_out
+    assert "gk_launches" not in m_out
 
     assert m_team["_gk_crosses_faced"] == 2.0
-    assert m_team["GK launches"] == 3.0
-    assert m_team["GK launches completed"] == 2.0
+    assert m_team["gk_launches"] == 3.0
+    assert m_team["gk_launches_completed"] == 2.0
     assert m_team["_gk_passes_total"] == 4.0
     assert m_team["_gk_sweeper_x_sum"] == 42.0
     assert m_team["_gk_sweeper_count"] == 2.0
@@ -3554,32 +3507,32 @@ def test_on_pitch_plus_minus(db: Session) -> None:
     )
     run_stats_jobs(db)
 
-    m_starter = _metric_map(
-        db, "player_match_metric", "player_id", _player_id(db, starter)
+    m_starter = _stat_map(
+        db, "player_match_stat_value", "player_id", _player_id(db, starter)
     )
-    m_sub = _metric_map(db, "player_match_metric", "player_id", _player_id(db, sub))
-    m_overlap = _metric_map(
-        db, "player_match_metric", "player_id", _player_id(db, overlapping)
+    m_sub = _stat_map(db, "player_match_stat_value", "player_id", _player_id(db, sub))
+    m_overlap = _stat_map(
+        db, "player_match_stat_value", "player_id", _player_id(db, overlapping)
     )
-    m_team = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
+    m_team = _stat_map(db, "team_match_stat_value", "team_id", _team_id(db, home))
 
-    assert m_starter["Team goals on pitch"] == 2.0
-    assert "Opp goals on pitch" not in m_starter
-    assert m_starter["Team xG on pitch"] == pytest.approx(0.4)
-    assert m_starter["Opp xG on pitch"] == pytest.approx(0.2)
+    assert m_starter["team_goals_on_pitch"] == 2.0
+    assert "opp_goals_on_pitch" not in m_starter
+    assert m_starter["team_xg_on_pitch"] == pytest.approx(0.4)
+    assert m_starter["opp_xg_on_pitch"] == pytest.approx(0.2)
 
-    assert "Team goals on pitch" not in m_sub
-    assert m_sub["Opp goals on pitch"] == 2.0
-    assert m_sub["Team xG on pitch"] == pytest.approx(0.3)
-    assert m_sub["Opp xG on pitch"] == pytest.approx(0.5)
+    assert "team_goals_on_pitch" not in m_sub
+    assert m_sub["opp_goals_on_pitch"] == 2.0
+    assert m_sub["team_xg_on_pitch"] == pytest.approx(0.3)
+    assert m_sub["opp_xg_on_pitch"] == pytest.approx(0.5)
 
-    assert m_overlap["Team goals on pitch"] == 2.0
-    assert m_overlap["Opp goals on pitch"] == 2.0
-    assert m_overlap["Team xG on pitch"] == pytest.approx(0.7)
-    assert m_overlap["Opp xG on pitch"] == pytest.approx(0.7)
+    assert m_overlap["team_goals_on_pitch"] == 2.0
+    assert m_overlap["opp_goals_on_pitch"] == 2.0
+    assert m_overlap["team_xg_on_pitch"] == pytest.approx(0.7)
+    assert m_overlap["opp_xg_on_pitch"] == pytest.approx(0.7)
 
-    assert "Team goals on pitch" not in m_team
-    assert "Opp goals on pitch" not in m_team
+    assert "team_goals_on_pitch" not in m_team
+    assert "opp_goals_on_pitch" not in m_team
     _assert_sums(db)
 
 
@@ -3660,11 +3613,134 @@ def test_shot_congestion_from_freeze_frames(db: Session) -> None:
     )
     run_stats_jobs(db)
 
-    p_metrics = _metric_map(
-        db, "player_match_metric", "player_id", _player_id(db, shooter)
+    p_stats = _stat_map(
+        db, "player_match_stat_value", "player_id", _player_id(db, shooter)
     )
-    t_metrics = _metric_map(db, "team_match_metric", "team_id", _team_id(db, home))
-    for metrics in (p_metrics, t_metrics):
-        assert metrics["_shot_congestion_sum"] == 2.0
-        assert metrics["_shot_congestion_count"] == 2.0
+    t_stats = _stat_map(db, "team_match_stat_value", "team_id", _team_id(db, home))
+    for stat_values in (p_stats, t_stats):
+        assert stat_values["_shot_congestion_sum"] == 2.0
+        assert stat_values["_shot_congestion_count"] == 2.0
     _assert_sums(db)
+
+
+def test_event_count_rules_match_active_definitions(db: Session) -> None:
+    active_keys = set(
+        db.execute(
+            text(
+                "SELECT key FROM stat_definition"
+                " WHERE kind = 'event_count' AND is_active IS TRUE"
+            )
+        ).scalars()
+    )
+    assert {rule.stat_key for rule in COUNT_RULES} == active_keys
+
+
+def test_inactive_stat_definition_does_not_break_stats_jobs(db: Session) -> None:
+    player = _player(235)
+    home, away = _team(235), _team(236)
+    db.execute(
+        text(
+            "INSERT INTO stat_definition ("
+            " key, display_name, kind, scope, decimal, ratio, keeper_only,"
+            " is_hidden, is_active, sort_order"
+            ") VALUES ("
+            " 'future_stat', 'Future stat', 'calculated', 'both',"
+            " false, false, false, false, false, 999"
+            ")"
+        )
+    )
+    db.commit()
+    try:
+        _store_match(
+            db,
+            94235,
+            [lineup_player(*player)],
+            _passes(player, 2),
+            competition_id=94235,
+            home=home,
+            away=away,
+        )
+        run_stats_jobs(db)
+
+        for table in (
+            "player_match_stat_value",
+            "player_competition_season_stat_value",
+            "player_career_stat_value",
+            "team_match_stat_value",
+            "team_competition_season_stat_value",
+            "team_career_stat_value",
+        ):
+            assert not db.execute(
+                text(f"SELECT 1 FROM {table} WHERE stat_key = 'future_stat'")
+            ).first(), table
+        _assert_sums(db)
+    finally:
+        db.execute(text("DELETE FROM stat_definition WHERE key = 'future_stat'"))
+        db.commit()
+
+
+def test_stat_value_rows_cascade_on_parent_stats_delete(db: Session) -> None:
+    player = _player(238)
+    home, away = _team(238), _team(239)
+    match_id = _store_match(
+        db,
+        94238,
+        [lineup_player(*player)],
+        _passes(player, 2),
+        competition_id=94238,
+        home=home,
+        away=away,
+    )
+    run_stats_jobs(db)
+
+    player_id = _player_id(db, player)
+    home_id = _team_id(db, home)
+    season_id = _competition_season_id(db, 94238)
+
+    cases = (
+        (
+            "player_career_stats",
+            "player_career_stat_value",
+            "player_id = :e",
+            {"e": player_id},
+        ),
+        (
+            "player_competition_season_stats",
+            "player_competition_season_stat_value",
+            "player_id = :e AND competition_season_id = :cs",
+            {"e": player_id, "cs": season_id},
+        ),
+        (
+            "player_match_stats",
+            "player_match_stat_value",
+            "player_id = :e AND match_id = :m",
+            {"e": player_id, "m": match_id},
+        ),
+        (
+            "team_career_stats",
+            "team_career_stat_value",
+            "team_id = :e",
+            {"e": home_id},
+        ),
+        (
+            "team_competition_season_stats",
+            "team_competition_season_stat_value",
+            "team_id = :e AND competition_season_id = :cs",
+            {"e": home_id, "cs": season_id},
+        ),
+        (
+            "team_match_stats",
+            "team_match_stat_value",
+            "team_id = :e AND match_id = :m",
+            {"e": home_id, "m": match_id},
+        ),
+    )
+    for parent_table, child_table, where_clause, params in cases:
+        assert db.execute(
+            text(f"SELECT 1 FROM {child_table} WHERE {where_clause}"), params
+        ).first(), child_table
+        db.execute(text(f"DELETE FROM {parent_table} WHERE {where_clause}"), params)
+        assert not db.execute(
+            text(f"SELECT 1 FROM {child_table} WHERE {where_clause}"), params
+        ).first(), child_table
+    db.commit()

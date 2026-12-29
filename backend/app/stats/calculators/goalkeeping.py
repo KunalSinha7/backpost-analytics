@@ -120,19 +120,19 @@ def _gk_crosses_and_distribution(
                 FULL OUTER JOIN own_agg o
                   ON o.entity_id = c.entity_id AND o.match_id = c.match_id
             )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT a.entity_id, a.match_id, v.name, v.total
+            SELECT a.entity_id, a.match_id, v.stat_key, v.total
             FROM combined a
             CROSS JOIN LATERAL (VALUES
                 ('_gk_crosses_faced', a.crosses_faced),
-                ('GK launches', a.launches),
-                ('GK launches completed', a.launches_completed),
+                ('gk_launches', a.launches),
+                ('gk_launches_completed', a.launches_completed),
                 ('_gk_passes_total', a.passes_total),
                 ('_gk_sweeper_x_sum', a.sweeper_x_sum),
                 ('_gk_sweeper_count', a.sweeper_count)
-            ) AS v(name, total)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
@@ -209,17 +209,17 @@ def _on_pitch_plus_minus(session: Session, entity: Entity, match_id: uuid.UUID) 
                 FROM on_pitch
                 GROUP BY player_id, match_id
             )
-            INSERT INTO player_match_metric (
-                player_id, match_id, name, total
+            INSERT INTO player_match_stat_value (
+                player_id, match_id, stat_key, total
             )
-            SELECT a.player_id, a.match_id, v.name, v.total
+            SELECT a.player_id, a.match_id, v.stat_key, v.total
             FROM agg a
             CROSS JOIN LATERAL (VALUES
-                ('Team goals on pitch', a.team_goals),
-                ('Opp goals on pitch', a.opp_goals),
-                ('Team xG on pitch', a.team_xg),
-                ('Opp xG on pitch', a.opp_xg)
-            ) AS v(name, total)
+                ('team_goals_on_pitch', a.team_goals),
+                ('opp_goals_on_pitch', a.opp_goals),
+                ('team_xg_on_pitch', a.team_xg),
+                ('opp_xg_on_pitch', a.opp_xg)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
@@ -313,15 +313,15 @@ def _shot_congestion(session: Session, entity: Entity, match_id: uuid.UUID) -> N
                 FROM per_shot
                 GROUP BY entity_id, match_id
             )
-            INSERT INTO {entity}_match_metric (
-                {entity}_id, match_id, name, total
+            INSERT INTO {entity}_match_stat_value (
+                {entity}_id, match_id, stat_key, total
             )
-            SELECT a.entity_id, a.match_id, v.name, v.total
+            SELECT a.entity_id, a.match_id, v.stat_key, v.total
             FROM agg a
             CROSS JOIN LATERAL (VALUES
                 ('_shot_congestion_sum', a.congestion_sum),
                 ('_shot_congestion_count', a.congestion_count)
-            ) AS v(name, total)
+            ) AS v(stat_key, total)
             WHERE v.total > 0
             """
         ),
