@@ -7,6 +7,7 @@ import {
   formatShortPlayerName,
   getCutWindowStart,
   isGoalEvent,
+  resolveActorTagAnchor,
   resolveAnimationScope,
   resolvePitchPoint,
   sampleTimelineAt,
@@ -417,5 +418,82 @@ describe("pitchAnimation", () => {
     expect(formatShortPlayerName("Virgil van Dijk")).toBe("van Dijk")
     expect(formatShortPlayerName("Pedri")).toBe("Pedri")
     expect(formatShortPlayerName(null)).toBeNull()
+  })
+
+  test("resolveActorTagAnchor keeps tag on passer origin during passes and shots", () => {
+    const passTimeline = buildBallTimeline(
+      [
+        makeEvent({
+          id: "pass-1",
+          type_name: "Pass",
+          location_x: 41.4,
+          location_y: 55.3,
+          end_location_x: 69.2,
+          end_location_y: 1.1,
+        }),
+      ],
+      null,
+    )
+    const midPass = sampleTimelineAt(
+      passTimeline,
+      passTimeline.totalDurationMs / 2,
+    )!
+    expect(
+      resolveActorTagAnchor(midPass, { x: 42.0, y: 54.0, opacity: 0.4 }),
+    ).toEqual({ x: 42.0, y: 54.0, hasPlayerDot: true, opacity: 0.4 })
+    expect(resolveActorTagAnchor(midPass, null)).toEqual({
+      x: 41.4,
+      y: 55.3,
+      hasPlayerDot: false,
+      opacity: 1,
+    })
+
+    const shotTimeline = buildBallTimeline(
+      [
+        makeEvent({
+          id: "shot-1",
+          type_name: "Shot",
+          location_x: 93.0,
+          location_y: 47.4,
+          end_location_x: 120.0,
+          end_location_y: 40.0,
+        }),
+      ],
+      null,
+    )
+    const midShot = sampleTimelineAt(
+      shotTimeline,
+      shotTimeline.totalDurationMs / 2,
+    )!
+    expect(resolveActorTagAnchor(midShot, null)).toEqual({
+      x: 93.0,
+      y: 47.4,
+      hasPlayerDot: false,
+      opacity: 1,
+    })
+
+    const carryTimeline = buildBallTimeline(
+      [
+        makeEvent({
+          id: "carry-1",
+          type_name: "Carry",
+          location_x: 40.0,
+          location_y: 30.0,
+          end_location_x: 55.0,
+          end_location_y: 35.0,
+        }),
+      ],
+      null,
+    )
+    const midCarry = sampleTimelineAt(
+      carryTimeline,
+      carryTimeline.totalDurationMs / 2,
+    )!
+    expect(resolveActorTagAnchor(midCarry, null)).toEqual({
+      x: midCarry.ballX,
+      y: midCarry.ballY,
+      hasPlayerDot: false,
+      opacity: 1,
+    })
   })
 })

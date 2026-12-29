@@ -435,3 +435,44 @@ export function formatShortPlayerName(
   }
   return short.length > 16 ? `${short.slice(0, 15).trimEnd()}…` : short
 }
+
+const PLAYER_MOVES_WITH_BALL_TYPES = new Set(["Carry", "Dribble"])
+
+export interface ActorTagAnchor {
+  x: number
+  y: number
+  hasPlayerDot: boolean
+  opacity: number
+}
+
+export function resolveActorTagAnchor(
+  sample: TimelineSample,
+  actorDot: { x: number; y: number; opacity?: number } | null,
+): ActorTagAnchor {
+  if (actorDot) {
+    return {
+      x: actorDot.x,
+      y: actorDot.y,
+      hasPlayerDot: true,
+      opacity: actorDot.opacity ?? 1,
+    }
+  }
+  const { segment } = sample
+  if (
+    segment.hasTravel &&
+    !PLAYER_MOVES_WITH_BALL_TYPES.has(segment.event.type_name)
+  ) {
+    return {
+      x: segment.startX,
+      y: segment.startY,
+      hasPlayerDot: false,
+      opacity: 1,
+    }
+  }
+  return {
+    x: sample.ballX,
+    y: sample.ballY,
+    hasPlayerDot: false,
+    opacity: 1,
+  }
+}

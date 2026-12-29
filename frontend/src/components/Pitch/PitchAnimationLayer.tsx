@@ -7,6 +7,7 @@ import {
   getCutWindowStart,
   isGoalEvent,
   PITCH_LENGTH,
+  resolveActorTagAnchor,
   type TimelineSample,
   type TrailStyle,
 } from "@/lib/pitchAnimation"
@@ -24,7 +25,7 @@ interface PitchAnimationLayerProps {
   sample: TimelineSample
   colorByTeam: Record<string, string>
   trailStyle: TrailStyle
-  actorPosition?: { x: number; y: number } | null
+  actorPosition?: { x: number; y: number; opacity?: number } | null
   displayNameByPlayerId?: Record<string, string>
   displayNameByPlayerName?: Record<string, string>
 }
@@ -55,20 +56,19 @@ export function PitchAnimationLayer({
     displayNameByPlayerId,
     displayNameByPlayerName,
   )
-  const anchorX = actorPosition?.x ?? sample.ballX
-  const anchorY = actorPosition?.y ?? sample.ballY
+  const anchor = resolveActorTagAnchor(sample, actorPosition)
   const tagY =
-    anchorY < 7.5
-      ? anchorY + (actorPosition ? 4.3 : 3.4)
-      : anchorY - (actorPosition ? 3.5 : 2.6)
+    anchor.y < 7.5
+      ? anchor.y + (anchor.hasPlayerDot ? 4.3 : 3.4)
+      : anchor.y - (anchor.hasPlayerDot ? 3.5 : 2.6)
   const tagAnchor =
-    anchorX < 10 ? "start" : anchorX > PITCH_LENGTH - 10 ? "end" : "middle"
+    anchor.x < 10 ? "start" : anchor.x > PITCH_LENGTH - 10 ? "end" : "middle"
   const tagX =
     tagAnchor === "start"
-      ? Math.max(1.2, anchorX - 1.5)
+      ? Math.max(1.2, anchor.x - 1.5)
       : tagAnchor === "end"
-        ? Math.min(PITCH_LENGTH - 1.2, anchorX + 1.5)
-        : anchorX
+        ? Math.min(PITCH_LENGTH - 1.2, anchor.x + 1.5)
+        : anchor.x
 
   return (
     <g>
@@ -156,10 +156,11 @@ export function PitchAnimationLayer({
         vectorEffect="non-scaling-stroke"
       />
 
-      {actorTag && (
+      {actorTag && anchor.opacity > 0.05 && (
         <text
           data-actor-tag="true"
           pointerEvents="none"
+          opacity={anchor.opacity}
           x={tagX}
           y={tagY}
           textAnchor={tagAnchor}
