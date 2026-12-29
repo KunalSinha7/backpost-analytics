@@ -1,4 +1,5 @@
 import {
+  type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
   type ReactNode,
@@ -385,6 +386,14 @@ export function PitchPlate({
     [events, mirroredTeam],
   )
 
+  const plottableEvents = useMemo(
+    () =>
+      events.filter(
+        (event) => event.location_x != null && event.location_y != null,
+      ),
+    [events],
+  )
+
   const goalCount = useMemo(() => events.filter(isGoalEvent).length, [events])
 
   useEffect(() => {
@@ -550,7 +559,17 @@ export function PitchPlate({
             activeActorTag: null,
           }
     applyContainerAnimateDataset(containerRef.current, nextMeta)
-  })
+  }, [
+    displayNameByPlayerId,
+    displayNameByPlayerName,
+    has360Frames,
+    hasShotFreezeFrames,
+    initialTimeMs,
+    mode,
+    playerModel,
+    playerOptions,
+    timeline,
+  ])
 
   useEffect(() => {
     void initialTimeMs
@@ -612,6 +631,52 @@ export function PitchPlate({
     [clientToPitch, mode, onSelectEvent, spatialIndex],
   )
 
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent<HTMLCanvasElement>) => {
+      if (mode !== "static" || plottableEvents.length === 0) return
+
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault()
+        const activeId = hoveredEvent?.id ?? selectedEventId
+        const currentIndex = activeId
+          ? plottableEvents.findIndex((event) => event.id === activeId)
+          : -1
+        const nextIndex =
+          e.key === "ArrowRight"
+            ? currentIndex === -1
+              ? 0
+              : (currentIndex + 1) % plottableEvents.length
+            : currentIndex === -1
+              ? plottableEvents.length - 1
+              : (currentIndex - 1 + plottableEvents.length) %
+                plottableEvents.length
+        const nextEvent = plottableEvents[nextIndex]
+        hoveredIdRef.current = nextEvent.id
+        onHoverEvent(nextEvent)
+        return
+      }
+
+      if (e.key === "Enter" || e.key === " ") {
+        const activeEvent =
+          hoveredEvent ??
+          (selectedEventId
+            ? plottableEvents.find((event) => event.id === selectedEventId)
+            : undefined)
+        if (!activeEvent) return
+        e.preventDefault()
+        onSelectEvent(activeEvent)
+      }
+    },
+    [
+      hoveredEvent,
+      mode,
+      onHoverEvent,
+      onSelectEvent,
+      plottableEvents,
+      selectedEventId,
+    ],
+  )
+
   const tooltipPosition = useMemo(() => {
     if (
       mode !== "static" ||
@@ -665,36 +730,6 @@ export function PitchPlate({
     themeVersion,
   ])
 
-  const initialMetadata = useMemo<AnimateMetadata>(() => {
-    if (mode !== "animate") {
-      return {
-        playerSource: "none",
-        hasCameraCone: false,
-        activeActorTag: null,
-      }
-    }
-    return deriveAnimateMetadata(
-      timeline,
-      initialTimeMs,
-      playerModel,
-      playerOptions,
-      has360Frames,
-      hasShotFreezeFrames,
-      displayNameByPlayerId,
-      displayNameByPlayerName,
-    )
-  }, [
-    displayNameByPlayerId,
-    displayNameByPlayerName,
-    has360Frames,
-    hasShotFreezeFrames,
-    initialTimeMs,
-    mode,
-    playerModel,
-    playerOptions,
-    timeline,
-  ])
-
   const homeColor = teamColors[homeTeam] ?? "var(--team-home)"
   const awayColor = teamColors[awayTeam] ?? "var(--team-away)"
 
@@ -705,10 +740,7 @@ export function PitchPlate({
       role="region"
       aria-label="Soccer pitch"
       data-pitch-mode={mode}
-      data-player-source={initialMetadata.playerSource}
-      data-has-camera-cone={initialMetadata.hasCameraCone ? "true" : undefined}
       data-goal-count={String(goalCount)}
-      data-actor-tag={initialMetadata.activeActorTag ?? undefined}
       className="relative overflow-hidden rounded-sm border border-input bg-pitch-frame"
     >
       <PitchTopRails
@@ -721,12 +753,14 @@ export function PitchPlate({
       <div className="relative w-full aspect-[127/85]">
         <canvas
           ref={canvasRef}
+          tabIndex={0}
           data-layer="pitch-canvas"
           onPointerMove={handlePointerMove}
           onPointerLeave={handlePointerLeave}
           onClick={handleClick}
+          onKeyDown={handleKeyDown}
           className={cn(
-            "block h-full w-full",
+            "block h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             mode === "static" && "cursor-pointer",
           )}
         />

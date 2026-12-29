@@ -51,8 +51,18 @@ test("defaults to Static shot view, preserves plate height across Static and Ani
   const staticPitchBox = await pitchPlate.boundingBox()
   expect(staticPitchBox).not.toBeNull()
 
+  const canCopyImage = await page.evaluate(
+    () =>
+      window.isSecureContext &&
+      Boolean(navigator.clipboard?.write) &&
+      typeof ClipboardItem !== "undefined",
+  )
   const copyImageButton = page.getByRole("button", { name: "Copy Image" })
-  await expect(copyImageButton).toBeVisible()
+  if (canCopyImage) {
+    await expect(copyImageButton).toBeVisible()
+  } else {
+    await expect(copyImageButton).toHaveCount(0)
+  }
 
   await page.getByRole("button", { name: "Export" }).click()
   const dialog = page.getByRole("dialog", { name: "Export media" })
@@ -96,7 +106,11 @@ test("defaults to Static shot view, preserves plate height across Static and Ani
 
   await page.getByRole("tab", { name: "Static" }).click()
   await expect(pitchPlate).toHaveAttribute("data-pitch-mode", "static")
-  await expect(copyImageButton).toBeVisible()
+  if (canCopyImage) {
+    await expect(copyImageButton).toBeVisible()
+  } else {
+    await expect(copyImageButton).toHaveCount(0)
+  }
   const returnedStaticBox = await pitchPlate.boundingBox()
   expect(returnedStaticBox).not.toBeNull()
   expect(returnedStaticBox!.height).toBeCloseTo(staticPitchBox!.height, 1)

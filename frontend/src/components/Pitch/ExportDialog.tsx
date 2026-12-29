@@ -179,7 +179,13 @@ export function ExportDialog({
   const resultUrlRef = useRef<string | null>(null)
   const exportRunIdRef = useRef(0)
   const userPickedFormatRef = useRef(false)
+  const wasOpenRef = useRef(false)
+  const mp4SupportRef = useRef<Mp4Capability | null>(null)
   const copyTimerRef = useRef<number | null>(null)
+
+  const selectedRes =
+    RESOLUTIONS.find((item) => item.value === resolution) ?? RESOLUTIONS[1]
+  const mp4Fps: ExportFps = fps === 20 ? 20 : 30
 
   const cleanupExport = useCallback(() => {
     exportRunIdRef.current += 1
@@ -200,6 +206,8 @@ export function ExportDialog({
 
   useEffect(() => {
     if (!open) {
+      if (!wasOpenRef.current) return
+      wasOpenRef.current = false
       cleanupExport()
       setResult(null)
       setErrorMessage(null)
@@ -207,6 +215,8 @@ export function ExportDialog({
       return
     }
 
+    if (wasOpenRef.current) return
+    wasOpenRef.current = true
     userPickedFormatRef.current = false
     setSpeed(defaultSpeed)
     setTrailStyle(defaultTrailStyle)
@@ -214,27 +224,15 @@ export function ExportDialog({
     setErrorMessage(null)
     setResult(null)
     setCopied(false)
-    const initialFormat: ExportFormat = mode === "static" ? "png" : "mp4"
+
+    const initialFormat: ExportFormat =
+      mode === "static"
+        ? "png"
+        : mp4SupportRef.current?.supported === false
+          ? "gif"
+          : "mp4"
     setFormat(initialFormat)
-    setFps(30)
-
-    let cancelled = false
-    detectMp4EncodeSupport().then((capability) => {
-      if (cancelled) return
-      setMp4Support(capability)
-      if (
-        mode === "animate" &&
-        !userPickedFormatRef.current &&
-        !capability.supported
-      ) {
-        setFormat("gif")
-        setFps(15)
-      }
-    })
-
-    return () => {
-      cancelled = true
-    }
+    setFps(initialFormat === "gif" ? 15 : 30)
   }, [
     open,
     mode,
@@ -243,6 +241,32 @@ export function ExportDialog({
     defaultPlayerOptions,
     cleanupExport,
   ])
+
+  useEffect(() => {
+    if (!open || mode !== "animate") return
+
+    let cancelled = false
+    detectMp4EncodeSupport(selectedRes.width, selectedRes.height, mp4Fps).then(
+      (capability) => {
+        if (cancelled) return
+        mp4SupportRef.current = capability
+        setMp4Support(capability)
+        if (!capability.supported) {
+          setFormat((prev) => {
+            if (prev === "mp4" || !userPickedFormatRef.current) {
+              setFps((currentFps) => getDefaultFpsForFormat("gif", currentFps))
+              return "gif"
+            }
+            return prev
+          })
+        }
+      },
+    )
+
+    return () => {
+      cancelled = true
+    }
+  }, [open, mode, selectedRes.width, selectedRes.height, mp4Fps])
 
   useEffect(() => {
     return () => {
@@ -302,8 +326,6 @@ export function ExportDialog({
     setIsExporting(true)
 
     const runId = exportRunIdRef.current
-    const selectedRes =
-      RESOLUTIONS.find((item) => item.value === resolution) ?? RESOLUTIONS[1]
     const isDocumentDark = document.documentElement.classList.contains("dark")
     const palette = resolveExportPalette(theme, isDocumentDark)
 
@@ -383,6 +405,7 @@ export function ExportDialog({
         framing,
         showRails,
         showCaptionBar,
+        codec: format === "mp4" ? mp4Support?.codec : undefined,
       },
       {
         title: matchTitle,

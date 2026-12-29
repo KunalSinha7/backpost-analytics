@@ -92,6 +92,7 @@ export interface AnimatedExportSettings {
   framing: ExportFramingPreset
   showRails: boolean
   showCaptionBar: boolean
+  codec?: string | null
 }
 
 export interface AnimatedExportContext {
@@ -107,7 +108,14 @@ export interface AnimatedExportContext {
   playerOptions?: Player360Options
 }
 
-const AVC_CANDIDATE_CODECS = ["avc1.42001f", "avc1.4d001f", "avc1.64001f"]
+const AVC_CANDIDATE_CODECS = [
+  "avc1.640028",
+  "avc1.4d0028",
+  "avc1.420028",
+  "avc1.64001f",
+  "avc1.4d001f",
+  "avc1.42001f",
+]
 const DEFAULT_VIDEO_BITRATE = 2_500_000
 const STATIC_PNG_PIXEL_RATIO = 2
 
@@ -443,6 +451,7 @@ export function startAnimatedExport(
         framing: settings.framing,
         showRails: settings.showRails,
         showCaptionBar: settings.showCaptionBar,
+        codec: settings.codec,
         timeline,
         context,
       }
@@ -541,6 +550,7 @@ export function startAnimatedExport(
         height: renderHeight,
         fps: settings.fps,
         totalFrames,
+        codec: settings.codec,
         sampleFrames,
       }
       worker.postMessage(initMessage, sampleFrames ?? [])

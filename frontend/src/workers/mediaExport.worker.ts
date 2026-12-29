@@ -1,3 +1,6 @@
+import archivo500Url from "@fontsource/archivo/files/archivo-latin-500-normal.woff2?url"
+import archivo600Url from "@fontsource/archivo/files/archivo-latin-600-normal.woff2?url"
+import archivo700Url from "@fontsource/archivo/files/archivo-latin-700-normal.woff2?url"
 import { ArrayBufferTarget, Muxer } from "mp4-muxer"
 import {
   buildGlobalPalette,
@@ -99,8 +102,24 @@ interface WorkerScope {
   ) => void
 }
 
-const DEFAULT_AVC_CODECS = ["avc1.42001f", "avc1.4d001f", "avc1.64001f"]
+const DEFAULT_AVC_CODECS = [
+  "avc1.640028",
+  "avc1.4d0028",
+  "avc1.420028",
+  "avc1.64001f",
+  "avc1.4d001f",
+  "avc1.42001f",
+]
 const DEFAULT_VIDEO_BITRATE = 2_500_000
+const ENCODE_QUEUE_HIGH_WATERMARK = 8
+const ENCODE_QUEUE_WAIT_TIMEOUT_MS = 250
+const WORKER_FONT_SPECS: ReadonlyArray<{ weight: string; url: string }> = [
+  { weight: "500", url: archivo500Url },
+  { weight: "600", url: archivo600Url },
+  { weight: "700", url: archivo700Url },
+]
+
+let workerFontsPromise: Promise<void> | null = null
 
 const scope = globalThis as unknown as WorkerScope
 
@@ -143,6 +162,90 @@ function computeFrameTimestampUs(
   return { timestamp: startUs, duration: Math.max(1, endUs - startUs) }
 }
 
+function ensureWorkerFontsLoaded(): Promise<void> {
+  if (workerFontsPromise) return workerFontsPromise
+  workerFontsPromise = (async () => {
+    try {
+      const workerFonts = (
+        globalThis as unknown as {
+          fonts?: { add?: (face: FontFace) => unknown }
+        }
+      ).fonts
+      if (
+        typeof FontFace === "undefined" ||
+        !workerFonts ||
+        typeof workerFonts.add !== "function"
+      ) {
+        return
+      }
+      const results = await Promise.allSettled(
+        WORKER_FONT_SPECS.map(async ({ weight, url }) => {
+          const face = new FontFace("Archivo", `url(${url})`, { weight })
+          await face.load()
+          return face
+        }),
+      )
+      for (const result of results) {
+        if (result.status === "fulfilled") {
+          workerFonts.add(result.value)
+        }
+      }
+    } catch {}
+  })()
+  return workerFontsPromise
+}
+
+async function waitForEncodeQueueSlot(encoder: VideoEncoder): Promise<void> {
+  if (
+    typeof encoder.encodeQueueSize !== "number" ||
+    encoder.encodeQueueSize < ENCODE_QUEUE_HIGH_WATERMARK
+  ) {
+    return
+  }
+
+  await new Promise<void>((resolve) => {
+    let settled = false
+    const encoderEvents = encoder as VideoEncoder & {
+      addEventListener?: (
+        type: string,
+        listener: () => void,
+        options?: { once?: boolean },
+      ) => void
+      removeEventListener?: (type: string, listener: () => void) => void
+      ondequeue?: ((event: Event) => void) | null
+    }
+    const previousOndequeue = encoderEvents.ondequeue ?? null
+
+    const finish = () => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (typeof encoderEvents.removeEventListener === "function") {
+        encoderEvents.removeEventListener("dequeue", finish)
+      } else if (
+        "ondequeue" in encoderEvents &&
+        encoderEvents.ondequeue === onDequeue
+      ) {
+        encoderEvents.ondequeue = previousOndequeue
+      }
+      resolve()
+    }
+
+    const onDequeue = (event: Event) => {
+      previousOndequeue?.call(encoder, event)
+      finish()
+    }
+
+    const timer = setTimeout(finish, ENCODE_QUEUE_WAIT_TIMEOUT_MS)
+
+    if (typeof encoderEvents.addEventListener === "function") {
+      encoderEvents.addEventListener("dequeue", finish, { once: true })
+    } else if ("ondequeue" in encoderEvents) {
+      encoderEvents.ondequeue = onDequeue
+    }
+  })
+}
+
 async function resolveSupportedAvcCodec(
   preferred: string | null | undefined,
   width: number,
@@ -152,11 +255,11 @@ async function resolveSupportedAvcCodec(
   if (typeof VideoEncoder === "undefined") {
     throw new Error("WebCodecs VideoEncoder is not available in worker")
   }
-  const candidates = preferred
-    ? [preferred, ...DEFAULT_AVC_CODECS.filter((c) => c !== preferred)]
-    : DEFAULT_AVC_CODECS
+  if (preferred) {
+    return preferred
+  }
 
-  for (const codec of candidates) {
+  for (const codec of DEFAULT_AVC_CODECS) {
     try {
       const result = await VideoEncoder.isConfigSupported({
         codec,
@@ -233,6 +336,8 @@ async function handleRenderOffscreen(
     format === "mp4" ? snapEvenDimension(message.width) : message.width
   const height =
     format === "mp4" ? snapEvenDimension(message.height) : message.height
+
+  await ensureWorkerFontsLoaded()
 
   const canvas = new OffscreenCanvas(width, height)
   const ctx = canvas.getContext(
@@ -344,8 +449,21 @@ async function handleRenderOffscreen(
   )
 
   const keyFrameInterval = Math.max(1, fps * 2)
+  let encoderClosed = false
+  const closeEncoderSafely = () => {
+    if (encoderClosed) return
+    encoderClosed = true
+    try {
+      encoder.close()
+    } catch {}
+  }
+
   try {
     for (let i = 0; i < totalFrames; i += 1) {
+      if (encoderError) {
+        throw encoderError
+      }
+      await waitForEncodeQueueSlot(encoder)
       if (encoderError) {
         throw encoderError
       }
@@ -365,14 +483,11 @@ async function handleRenderOffscreen(
     if (encoderError) {
       throw encoderError
     }
-    encoder.close()
+    closeEncoderSafely()
     muxer.finalize()
     postDoneBuffer(muxer.target.buffer, "video/mp4", totalFrames)
-  } catch (error) {
-    try {
-      encoder.close()
-    } catch {}
-    throw error
+  } finally {
+    closeEncoderSafely()
   }
 }
 
@@ -444,7 +559,7 @@ async function handleInitStream(message: InitStreamMessage): Promise<void> {
   activeStream = state
 }
 
-function handlePushFrame(message: PushFrameMessage): void {
+async function handlePushFrame(message: PushFrameMessage): Promise<void> {
   const state = activeStream
   if (!state) {
     throw new Error("Export stream not initialized")
@@ -474,6 +589,11 @@ function handlePushFrame(message: PushFrameMessage): void {
   }
   if (!state.encoder) {
     throw new Error("MP4 encoder not initialized")
+  }
+
+  await waitForEncodeQueueSlot(state.encoder)
+  if (state.encoderError) {
+    throw state.encoderError
   }
 
   const { timestamp, duration } = computeFrameTimestampUs(
@@ -528,14 +648,31 @@ async function handleFinishStream(): Promise<void> {
   if (!state.encoder || !state.muxer) {
     throw new Error("MP4 encoder not initialized")
   }
-  await state.encoder.flush()
-  if (state.encoderError) {
-    state.encoder.close()
-    throw state.encoderError
+  const encoder = state.encoder
+  let encoderClosed = false
+  const closeEncoderSafely = () => {
+    if (encoderClosed) return
+    encoderClosed = true
+    try {
+      encoder.close()
+    } catch {}
   }
-  state.encoder.close()
-  state.muxer.finalize()
-  postDoneBuffer(state.muxer.target.buffer, "video/mp4", state.emittedMp4Frames)
+
+  try {
+    await encoder.flush()
+    if (state.encoderError) {
+      throw state.encoderError
+    }
+    closeEncoderSafely()
+    state.muxer.finalize()
+    postDoneBuffer(
+      state.muxer.target.buffer,
+      "video/mp4",
+      state.emittedMp4Frames,
+    )
+  } finally {
+    closeEncoderSafely()
+  }
 }
 
 let messageQueue: Promise<void> = Promise.resolve()
@@ -549,7 +686,7 @@ scope.onmessage = (event: MessageEvent<WorkerInboundMessage>) => {
       } else if (message.type === "init-stream") {
         await handleInitStream(message)
       } else if (message.type === "push-frame") {
-        handlePushFrame(message)
+        await handlePushFrame(message)
       } else {
         await handleFinishStream()
       }

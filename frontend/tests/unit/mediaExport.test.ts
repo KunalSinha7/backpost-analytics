@@ -302,6 +302,29 @@ describe("detectMp4EncodeSupport", () => {
     const result = await detectMp4EncodeSupport(801, 581, 30)
     expect(result).toEqual({ supported: true, codec: "avc1.4d001f" })
   })
+
+  test("selects a Level 4.0 codec for HD 1280x920 @ 30 fps when Level 3.1 is unsupported", async () => {
+    const probedCodecs: string[] = []
+    g.VideoEncoder = {
+      isConfigSupported: async (config: {
+        codec: string
+        width: number
+        height: number
+        framerate: number
+      }) => {
+        probedCodecs.push(config.codec)
+        expect(config.width).toBe(1280)
+        expect(config.height).toBe(920)
+        expect(config.framerate).toBe(30)
+        const isLevel31 = config.codec.endsWith("1f")
+        return { supported: !isLevel31 }
+      },
+    }
+    const result = await detectMp4EncodeSupport(1280, 920, 30)
+    expect(result.supported).toBe(true)
+    expect(result.codec).toMatch(/^avc1\.(64|4d|42)0028$/)
+    expect(probedCodecs[0]).toMatch(/28$/)
+  })
 })
 
 describe("clipboard image export", () => {
@@ -909,5 +932,196 @@ describe("mediaExport.worker", () => {
     const bytes = new Uint8Array(done.buffer)
     expect(String.fromCharCode(...bytes.slice(0, 6))).toBe("GIF89a")
     expect(bytes[bytes.length - 1]).toBe(0x3b)
+  })
+
+  test("render-offscreen MP4 skips codec re-probing when codec is pre-probed and respects encodeQueueSize backpressure", async () => {
+    const { MockOffscreenCanvas } = createMockOffscreenCanvasClass()
+    g.OffscreenCanvas = MockOffscreenCanvas
+
+    let probeCalled = false
+    let configuredCodec = ""
+    let queueWaitObserved = false
+
+    class MockVideoFrame {
+      timestamp: number
+      duration: number
+      constructor(
+        _source: unknown,
+        init: { timestamp: number; duration: number },
+      ) {
+        this.timestamp = init.timestamp
+        this.duration = init.duration
+      }
+      close() {}
+    }
+
+    class MockEncodedVideoChunk {
+      type: "key" | "delta"
+      timestamp: number
+      duration: number
+      byteLength: number
+      private payload: Uint8Array
+      constructor(init: {
+        type: "key" | "delta"
+        timestamp: number
+        duration: number
+        payload: Uint8Array
+      }) {
+        this.type = init.type
+        this.timestamp = init.timestamp
+        this.duration = init.duration
+        this.payload = init.payload
+        this.byteLength = init.payload.byteLength
+      }
+      copyTo(dest: Uint8Array | ArrayBuffer) {
+        const view = dest instanceof ArrayBuffer ? new Uint8Array(dest) : dest
+        view.set(this.payload)
+      }
+    }
+
+    class MockVideoEncoder {
+      static async isConfigSupported() {
+        probeCalled = true
+        return { supported: true }
+      }
+
+      encodeQueueSize = 0
+      private listeners = new Map<string, Set<() => void>>()
+      private output: (
+        chunk: EncodedVideoChunk,
+        meta?: EncodedVideoChunkMetadata,
+      ) => void
+
+      constructor(init: {
+        output: (
+          chunk: EncodedVideoChunk,
+          meta?: EncodedVideoChunkMetadata,
+        ) => void
+      }) {
+        this.output = init.output
+      }
+
+      addEventListener(type: string, listener: () => void) {
+        const set = this.listeners.get(type) ?? new Set()
+        set.add(listener)
+        this.listeners.set(type, set)
+      }
+
+      removeEventListener(type: string, listener: () => void) {
+        this.listeners.get(type)?.delete(listener)
+      }
+
+      configure(config: { codec: string }) {
+        configuredCodec = config.codec
+      }
+
+      encode(frame: MockVideoFrame, options?: { keyFrame?: boolean }) {
+        this.encodeQueueSize = 8
+        const isKey = Boolean(options?.keyFrame)
+        const payload = new Uint8Array([0, 0, 0, 2, 0x65, 0x88])
+        const chunk = new MockEncodedVideoChunk({
+          type: isKey ? "key" : "delta",
+          timestamp: frame.timestamp,
+          duration: frame.duration,
+          payload,
+        }) as unknown as EncodedVideoChunk
+
+        this.output(
+          chunk,
+          isKey
+            ? {
+                decoderConfig: {
+                  codec: configuredCodec,
+                  description: new Uint8Array([
+                    1, 0x64, 0, 0x28, 0xff, 0xe1, 0, 4, 0x67, 0x64, 0, 0x28, 1,
+                    0, 4, 0x68, 0xce, 0x3c, 0x80,
+                  ]),
+                },
+              }
+            : undefined,
+        )
+
+        queueMicrotask(() => {
+          queueWaitObserved = true
+          this.encodeQueueSize = 0
+          for (const listener of [...(this.listeners.get("dequeue") ?? [])]) {
+            listener()
+          }
+        })
+      }
+
+      async flush() {}
+      close() {}
+    }
+
+    g.EncodedVideoChunk = MockEncodedVideoChunk
+    g.VideoFrame = MockVideoFrame
+    g.VideoEncoder = MockVideoEncoder
+
+    const { handler, outbound } = await loadWorkerWithCapture()
+    handler({
+      data: {
+        type: "render-offscreen",
+        format: "mp4",
+        width: 1280,
+        height: 920,
+        fps: 30,
+        totalFrames: 3,
+        speed: 1,
+        trailStyle: "fading",
+        framing: "plate",
+        showRails: true,
+        showCaptionBar: true,
+        codec: "avc1.640028",
+        timeline: makeTwoEventTimeline(),
+        context: makeContext(),
+      },
+    } as MessageEvent<WorkerInboundMessage>)
+
+    const terminal = await waitForDoneOrError(outbound)
+    expect(terminal.type).toBe("done")
+    expect(probeCalled).toBe(false)
+    expect(configuredCodec).toBe("avc1.640028")
+    expect(queueWaitObserved).toBe(true)
+  })
+
+  test("finish-stream closes MP4 encoder once when flush rejects", async () => {
+    let closeCount = 0
+
+    class MockVideoEncoder {
+      static async isConfigSupported() {
+        return { supported: true }
+      }
+      configure() {}
+      encode() {}
+      async flush() {
+        throw new Error("flush failed")
+      }
+      close() {
+        closeCount += 1
+      }
+    }
+
+    g.VideoEncoder = MockVideoEncoder
+
+    const { handler, outbound } = await loadWorkerWithCapture()
+    handler({
+      data: {
+        type: "init-stream",
+        format: "mp4",
+        width: 640,
+        height: 460,
+        fps: 30,
+        totalFrames: 1,
+        codec: "avc1.640028",
+      },
+    } as MessageEvent<WorkerInboundMessage>)
+    handler({
+      data: { type: "finish-stream" },
+    } as MessageEvent<WorkerInboundMessage>)
+
+    const terminal = await waitForDoneOrError(outbound)
+    expect(terminal).toEqual({ type: "error", message: "flush failed" })
+    expect(closeCount).toBe(1)
   })
 })
