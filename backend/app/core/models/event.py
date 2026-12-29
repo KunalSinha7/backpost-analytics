@@ -19,6 +19,14 @@ class EventBase(SQLModel):
     location_y: float | None = None
     end_location_x: float | None = None
     end_location_y: float | None = None
+    ball_location_x: float | None = None
+    ball_location_y: float | None = None
+    shot_statsbomb_xg: float | None = None
+    shot_outcome: str | None = Field(default=None, max_length=50)
+    pass_outcome: str | None = Field(default=None, max_length=50)
+    goalkeeper_type: str | None = Field(default=None, max_length=50)
+    duel_outcome: str | None = Field(default=None, max_length=50)
+    dribble_outcome: str | None = Field(default=None, max_length=50)
     duration: float | None = None
     under_pressure: bool | None = None
     off_camera: bool | None = None
@@ -91,7 +99,6 @@ class Event(EventBase, table=True):
     # confirmed against the real dataset.
 
     # Headline metric: expected goals. 2,536 shots, 100% coverage, mean ~0.115.
-    shot_statsbomb_xg: float | None = None
     end_location_z: float | None = None
     pass_length: float | None = None
     pass_angle: float | None = None
@@ -103,19 +110,14 @@ class Event(EventBase, table=True):
     # Qualifiers: low-cardinality outcome/type/technique strings.
     pass_height: str | None = Field(default=None, max_length=50)
     pass_body_part: str | None = Field(default=None, max_length=50)
-    pass_outcome: str | None = Field(default=None, max_length=50)
     pass_type: str | None = Field(default=None, max_length=50)
     pass_technique: str | None = Field(default=None, max_length=50)
-    shot_outcome: str | None = Field(default=None, max_length=50)
     shot_body_part: str | None = Field(default=None, max_length=50)
     shot_technique: str | None = Field(default=None, max_length=50)
     shot_type: str | None = Field(default=None, max_length=50)
     duel_type: str | None = Field(default=None, max_length=50)
-    duel_outcome: str | None = Field(default=None, max_length=50)
-    dribble_outcome: str | None = Field(default=None, max_length=50)
     ball_receipt_outcome: str | None = Field(default=None, max_length=50)
     interception_outcome: str | None = Field(default=None, max_length=50)
-    goalkeeper_type: str | None = Field(default=None, max_length=50)
     goalkeeper_outcome: str | None = Field(default=None, max_length=50)
     goalkeeper_position: str | None = Field(default=None, max_length=50)
     goalkeeper_technique: str | None = Field(default=None, max_length=50)

@@ -3,9 +3,13 @@ import type { EventPublic } from "../../src/client"
 import {
   buildBallTimeline,
   clampSegmentDurationMs,
+  formatEventOutcome,
   getCutWindowStart,
+  isGoalEvent,
+  resolveAnimationScope,
   resolvePitchPoint,
   sampleTimelineAt,
+  shotMarkerRadius,
 } from "../../src/lib/pitchAnimation"
 
 function makeEvent(overrides: Partial<EventPublic> = {}): EventPublic {
@@ -27,6 +31,19 @@ function makeEvent(overrides: Partial<EventPublic> = {}): EventPublic {
       "end_location_x" in overrides ? overrides.end_location_x : 60,
     end_location_y:
       "end_location_y" in overrides ? overrides.end_location_y : 35,
+    ball_location_x:
+      "ball_location_x" in overrides ? overrides.ball_location_x : null,
+    ball_location_y:
+      "ball_location_y" in overrides ? overrides.ball_location_y : null,
+    shot_statsbomb_xg:
+      "shot_statsbomb_xg" in overrides ? overrides.shot_statsbomb_xg : null,
+    shot_outcome: "shot_outcome" in overrides ? overrides.shot_outcome : null,
+    pass_outcome: "pass_outcome" in overrides ? overrides.pass_outcome : null,
+    goalkeeper_type:
+      "goalkeeper_type" in overrides ? overrides.goalkeeper_type : null,
+    duel_outcome: "duel_outcome" in overrides ? overrides.duel_outcome : null,
+    dribble_outcome:
+      "dribble_outcome" in overrides ? overrides.dribble_outcome : null,
     duration: "duration" in overrides ? overrides.duration : 1.0,
     under_pressure: overrides.under_pressure ?? null,
     off_camera: overrides.off_camera ?? null,
@@ -209,5 +226,204 @@ describe("pitchAnimation", () => {
 
     expect(timeline.segments[0].frame360).toEqual(frame360)
     expect(timeline.segments[1].shotFreezeFrame).toEqual(shotFreezeFrame)
+  })
+
+  test("sampleTimelineAt binary search handles boundaries, single segment, and 2000 segments", () => {
+    const single = buildBallTimeline(
+      [makeEvent({ id: "only", index: 1 })],
+      null,
+    )
+    expect(sampleTimelineAt(single, -50)?.segmentIndex).toBe(0)
+    expect(sampleTimelineAt(single, 0)?.segmentIndex).toBe(0)
+    expect(sampleTimelineAt(single, single.totalDurationMs)?.segmentIndex).toBe(
+      0,
+    )
+    expect(
+      sampleTimelineAt(single, single.totalDurationMs + 500)?.segmentIndex,
+    ).toBe(0)
+
+    const manyEvents = Array.from({ length: 2000 }, (_, i) =>
+      makeEvent({ id: `ev-${i}`, index: i + 1, duration: 1.0 }),
+    )
+    const timeline = buildBallTimeline(manyEvents, null)
+    expect(sampleTimelineAt(timeline, 0)?.segmentIndex).toBe(0)
+    const seg123 = timeline.segments[123]
+    expect(sampleTimelineAt(timeline, seg123.startTimeMs)?.segmentIndex).toBe(
+      122,
+    )
+    expect(
+      sampleTimelineAt(timeline, seg123.startTimeMs + 1)?.segmentIndex,
+    ).toBe(123)
+    expect(sampleTimelineAt(timeline, seg123.endTimeMs)?.segmentIndex).toBe(123)
+    expect(sampleTimelineAt(timeline, seg123.endTimeMs + 1)?.segmentIndex).toBe(
+      124,
+    )
+    expect(
+      sampleTimelineAt(timeline, timeline.totalDurationMs)?.segmentIndex,
+    ).toBe(1999)
+  })
+
+  test("resolveAnimationScope defaults to single event and expands to full possession when requested", () => {
+    const allEvents = [
+      makeEvent({ id: "p1-1", index: 1, possession: 1, type_name: "Shot" }),
+      makeEvent({ id: "p2-1", index: 2, possession: 2, type_name: "Pass" }),
+      makeEvent({ id: "p2-2", index: 3, possession: 2, type_name: "Carry" }),
+      makeEvent({ id: "p2-3", index: 4, possession: 2, type_name: "Shot" }),
+      makeEvent({ id: "p3-1", index: 5, possession: 3, type_name: "Pass" }),
+      makeEvent({ id: "p3-2", index: 6, possession: 3, type_name: "Shot" }),
+    ]
+    const shots = allEvents.filter((e) => e.type_name === "Shot")
+
+    const defaultSingle = resolveAnimationScope(allEvents, shots, {}, shots[2])
+    expect(defaultSingle.mode).toBe("event")
+    expect(defaultSingle.possession).toBeNull()
+    expect(defaultSingle.events.map((e) => e.id)).toEqual(["p3-2"])
+    expect(defaultSingle.triggerEventId).toBe("p3-2")
+
+    const expanded = resolveAnimationScope(allEvents, shots, {}, shots[2], {
+      includeFullPossession: true,
+    })
+    expect(expanded.mode).toBe("possession")
+    expect(expanded.possession).toBe(3)
+    expect(expanded.events.map((e) => e.id)).toEqual(["p3-1", "p3-2"])
+    expect(expanded.triggerEventId).toBe("p3-2")
+
+    const tabFallback = resolveAnimationScope(
+      allEvents,
+      shots,
+      { sequence: "possession" },
+      null,
+    )
+    expect(tabFallback.mode).toBe("possession")
+    expect(tabFallback.possession).toBe(2)
+    expect(tabFallback.label).toBe("Possession #2")
+    expect(tabFallback.events.map((e) => e.id)).toEqual([
+      "p2-1",
+      "p2-2",
+      "p2-3",
+    ])
+    expect(tabFallback.triggerEventId).toBeNull()
+
+    const explicitPoss = resolveAnimationScope(
+      allEvents,
+      allEvents.filter((e) => e.possession === 2),
+      { sequence: "possession", possession: 2 },
+      null,
+    )
+    expect(explicitPoss.mode).toBe("possession")
+    expect(explicitPoss.possession).toBe(2)
+    expect(explicitPoss.label).toBe("Possession #2")
+    expect(explicitPoss.events).toHaveLength(3)
+
+    const mixedIndex = resolveAnimationScope(
+      allEvents,
+      allEvents.slice(0, 3),
+      { sequence: "index", from: 1, to: 3 },
+      null,
+    )
+    expect(mixedIndex.mode).toBe("index")
+    expect(mixedIndex.possession).toBeNull()
+    expect(mixedIndex.label).toBe("Index 1–3")
+    expect(mixedIndex.events).toHaveLength(3)
+
+    const singlePossIndex = resolveAnimationScope(
+      allEvents,
+      allEvents.slice(1, 4),
+      { sequence: "index", from: 2, to: 4 },
+      null,
+    )
+    expect(singlePossIndex.mode).toBe("index")
+    expect(singlePossIndex.possession).toBe(2)
+    expect(singlePossIndex.label).toBe("Index 2–4")
+  })
+
+  test("uses ball_location_x/y when provided and falls back to location_x/y", () => {
+    const timeline = buildBallTimeline(
+      [
+        makeEvent({
+          id: "press-with-ball-loc",
+          index: 275,
+          team: "Home FC",
+          type_name: "Pressure",
+          location_x: 24.8,
+          location_y: 4.2,
+          ball_location_x: 26.4,
+          ball_location_y: 3.6,
+          end_location_x: null,
+          end_location_y: null,
+        }),
+        makeEvent({
+          id: "fallback-loc",
+          index: 276,
+          team: "Home FC",
+          type_name: "Pass",
+          location_x: 50.0,
+          location_y: 40.0,
+          ball_location_x: null,
+          ball_location_y: null,
+          end_location_x: null,
+          end_location_y: null,
+        }),
+      ],
+      "Away FC",
+    )
+
+    expect(timeline.segments[0].startX).toBeCloseTo(26.4, 4)
+    expect(timeline.segments[0].startY).toBeCloseTo(3.6, 4)
+    expect(timeline.segments[1].startX).toBeCloseTo(50.0, 4)
+    expect(timeline.segments[1].startY).toBeCloseTo(40.0, 4)
+  })
+
+  test("identifies goals, scales shot marker radius by xG, and formats event outcomes", () => {
+    const goalShot = makeEvent({
+      type_name: "Shot",
+      shot_outcome: "Goal",
+      shot_statsbomb_xg: 0.45,
+    })
+    const savedShot = makeEvent({
+      type_name: "Shot",
+      shot_outcome: "Saved",
+      shot_statsbomb_xg: 0.08,
+    })
+    const noXgShot = makeEvent({
+      type_name: "Shot",
+      shot_outcome: null,
+      shot_statsbomb_xg: null,
+    })
+
+    expect(isGoalEvent(goalShot)).toBe(true)
+    expect(isGoalEvent(savedShot)).toBe(false)
+    expect(isGoalEvent(makeEvent({ type_name: "Pass" }))).toBe(false)
+
+    expect(shotMarkerRadius(goalShot)).toBeGreaterThan(
+      shotMarkerRadius(savedShot),
+    )
+    expect(shotMarkerRadius(noXgShot)).toBeCloseTo(1.3, 4)
+    expect(shotMarkerRadius(makeEvent({ type_name: "Pass" }))).toBe(1.0)
+    expect(shotMarkerRadius(makeEvent({ type_name: "Carry" }))).toBe(0.7)
+
+    expect(formatEventOutcome(goalShot)).toBe("Goal · 0.45 xG")
+    expect(formatEventOutcome(savedShot)).toBe("Saved · 0.08 xG")
+    expect(
+      formatEventOutcome(
+        makeEvent({ type_name: "Goal Keeper", goalkeeper_type: "Shot Saved" }),
+      ),
+    ).toBe("Shot Saved")
+    expect(
+      formatEventOutcome(
+        makeEvent({ type_name: "Pass", pass_outcome: "Incomplete" }),
+      ),
+    ).toBe("Incomplete")
+    expect(
+      formatEventOutcome(
+        makeEvent({ type_name: "Duel", duel_outcome: "Success In Play" }),
+      ),
+    ).toBe("Success In Play")
+    expect(
+      formatEventOutcome(
+        makeEvent({ type_name: "Dribble", dribble_outcome: "Complete" }),
+      ),
+    ).toBe("Complete")
+    expect(formatEventOutcome(makeEvent({ type_name: "Carry" }))).toBeNull()
   })
 })

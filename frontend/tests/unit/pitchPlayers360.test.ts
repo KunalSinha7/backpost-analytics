@@ -75,9 +75,58 @@ describe("solveMinCostAssignment", () => {
     expect(tallResult[1]).toBe(0)
     expect(tallResult[2]).toBe(-1)
   })
+
+  test("terminates cleanly on tall matrices with rows >= cols + 2 and all-zero costs", () => {
+    const allZeroTall = [
+      [0, 0],
+      [0, 0],
+      [0, 0],
+      [0, 0],
+    ]
+    const zeroResult = solveMinCostAssignment(allZeroTall)
+    expect(zeroResult).toHaveLength(4)
+    expect(zeroResult.filter((col) => col !== -1)).toHaveLength(2)
+
+    const dropMatrix = Array.from({ length: 15 }, (_, r) =>
+      Array.from({ length: 13 }, (_, c) => (r === c ? 0 : 10)),
+    )
+    const dropResult = solveMinCostAssignment(dropMatrix)
+    expect(dropResult).toHaveLength(15)
+    for (let i = 0; i < 13; i += 1) {
+      expect(dropResult[i]).toBe(i)
+    }
+    expect(dropResult[13]).toBe(-1)
+    expect(dropResult[14]).toBe(-1)
+  })
 })
 
 describe("pitchPlayers360", () => {
+  test("handles dropping player counts across frames without hanging", () => {
+    const counts = [15, 13, 11]
+    const framesByEventId: Record<string, Frame360Snapshot> = {}
+    const events = counts.map((count, idx) => {
+      const id = `drop-${idx}`
+      framesByEventId[id] = {
+        visible_area: [20, 80, 35, 10, 100, 10, 115, 80, 20, 80],
+        freeze_frame: Array.from({ length: count }, (_, p) => ({
+          location: [40 + (p % 5) * 6, 20 + Math.floor(p / 5) * 10] as [
+            number,
+            number,
+          ],
+          teammate: p < 8,
+          actor: p === 0,
+          keeper: false,
+        })),
+      }
+      return makeEvent({ id, index: idx + 1, possession: 22 })
+    })
+
+    const timeline = buildBallTimeline(events, "Away FC", { framesByEventId })
+    const model = buildPlayerTimelineModel(timeline, "Home FC")
+    expect(model.frames).toHaveLength(3)
+    expect(model.frames[0].nextMatchesByCurr.size).toBe(13)
+    expect(model.frames[1].nextMatchesByCurr.size).toBe(11)
+  })
   test("mirrors away coordinates and preserves isHome across turnover", () => {
     const events = [
       makeEvent({

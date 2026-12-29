@@ -85,13 +85,23 @@ const DEFENDING_OPACITY = 0.82
 const MOTION_TAIL_MIN_YDS = 0.6
 const MOTION_TAIL_FACTOR = 0.72
 const POLYGON_SAMPLE_COUNT = 24
-const HUNGARIAN_INF = 1e9
 
 export function solveMinCostAssignment(costMatrix: number[][]): number[] {
   const rows = costMatrix.length
   if (rows === 0) return []
   const cols = costMatrix[0].length
   if (cols === 0) return Array(rows).fill(-1)
+
+  let maxFiniteCost = 0
+  for (let i = 0; i < rows; i += 1) {
+    for (let j = 0; j < cols; j += 1) {
+      const value = costMatrix[i][j]
+      if (Number.isFinite(value) && value > maxFiniteCost) {
+        maxFiniteCost = value
+      }
+    }
+  }
+  const dummyCost = maxFiniteCost + 1
 
   const n = Math.max(rows, cols)
   const u = new Float64Array(n + 1)
@@ -102,18 +112,18 @@ export function solveMinCostAssignment(costMatrix: number[][]): number[] {
   for (let i = 1; i <= n; i += 1) {
     p[0] = i
     let j0 = 0
-    const minv = new Float64Array(n + 1).fill(HUNGARIAN_INF)
+    const minv = new Float64Array(n + 1).fill(Number.POSITIVE_INFINITY)
     const used = new Uint8Array(n + 1)
 
     do {
       used[j0] = 1
       const i0 = p[j0]
-      let delta = HUNGARIAN_INF
+      let delta = Number.POSITIVE_INFINITY
       let j1 = 0
       for (let j = 1; j <= n; j += 1) {
         if (used[j]) continue
         const rawCost =
-          i0 <= rows && j <= cols ? costMatrix[i0 - 1][j - 1] : HUNGARIAN_INF
+          i0 <= rows && j <= cols ? costMatrix[i0 - 1][j - 1] : dummyCost
         const cur = rawCost - u[i0] - v[j]
         if (cur < minv[j]) {
           minv[j] = cur
@@ -124,6 +134,7 @@ export function solveMinCostAssignment(costMatrix: number[][]): number[] {
           j1 = j
         }
       }
+      if (j1 === 0) break
       for (let j = 0; j <= n; j += 1) {
         if (used[j]) {
           u[p[j]] += delta

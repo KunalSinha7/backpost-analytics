@@ -1,4 +1,5 @@
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react"
+import { useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
@@ -35,9 +36,11 @@ interface PitchPlaybackBarProps {
   hasShotFreezeFrames?: boolean
   playerOptions?: Player360Options
   onPlayerOptionsChange?: (options: Player360Options) => void
+  triggerEventId?: string | null
 }
 
 const SPEED_OPTIONS: PlaybackSpeed[] = [0.5, 1, 2]
+const MAX_SCRUBBER_TICKS = 200
 
 export function PitchPlaybackBar({
   timeline,
@@ -58,6 +61,7 @@ export function PitchPlaybackBar({
   hasShotFreezeFrames = false,
   playerOptions,
   onPlayerOptionsChange,
+  triggerEventId = null,
 }: PitchPlaybackBarProps) {
   const hasEvents = timeline.segments.length > 0
   const maxMs = Math.max(1, timeline.totalDurationMs)
@@ -65,6 +69,26 @@ export function PitchPlaybackBar({
   const showPlayerControls =
     Boolean(playerOptions && onPlayerOptionsChange) &&
     (has360Frames || hasShotFreezeFrames)
+
+  const scrubberTicks = useMemo(() => {
+    const { segments } = timeline
+    if (segments.length <= MAX_SCRUBBER_TICKS) return segments
+    const stride = Math.ceil(segments.length / MAX_SCRUBBER_TICKS)
+    const ticks = []
+    let hasTrigger = false
+    for (let i = 0; i < segments.length; i += stride) {
+      const seg = segments[i]
+      if (triggerEventId != null && seg.event.id === triggerEventId) {
+        hasTrigger = true
+      }
+      ticks.push(seg)
+    }
+    if (triggerEventId != null && !hasTrigger) {
+      const triggerSeg = segments.find((seg) => seg.event.id === triggerEventId)
+      if (triggerSeg) ticks.push(triggerSeg)
+    }
+    return ticks
+  }, [timeline, triggerEventId])
 
   return (
     <div className="mt-3 flex flex-col gap-2.5 border-b border-border pb-3">
@@ -170,19 +194,27 @@ export function PitchPlaybackBar({
             aria-hidden="true"
             className="pointer-events-none relative mt-1 h-1.5 w-full"
           >
-            {timeline.segments.map((segment) => (
-              <span
-                key={segment.event.id}
-                className="absolute top-0 h-1.5 w-[2px] -translate-x-1/2 rounded-full"
-                style={{
-                  left: `${(segment.startTimeMs / maxMs) * 100}%`,
-                  backgroundColor: segment.isCut
-                    ? "var(--foreground)"
-                    : (colorByTeam[segment.event.team] ??
-                      "var(--muted-foreground)"),
-                }}
-              />
-            ))}
+            {scrubberTicks.map((segment) => {
+              const isTrigger =
+                triggerEventId != null && segment.event.id === triggerEventId
+              return (
+                <span
+                  key={segment.event.id}
+                  className={
+                    isTrigger
+                      ? "absolute -top-0.5 h-2.5 w-[3px] -translate-x-1/2 rounded-full ring-1 ring-background"
+                      : "absolute top-0 h-1.5 w-[2px] -translate-x-1/2 rounded-full"
+                  }
+                  style={{
+                    left: `${(segment.startTimeMs / maxMs) * 100}%`,
+                    backgroundColor: segment.isCut
+                      ? "var(--foreground)"
+                      : (colorByTeam[segment.event.team] ??
+                        "var(--muted-foreground)"),
+                  }}
+                />
+              )
+            })}
           </div>
         )}
       </div>

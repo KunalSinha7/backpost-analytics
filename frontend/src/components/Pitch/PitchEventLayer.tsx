@@ -1,46 +1,34 @@
-import type { KeyboardEvent } from "react"
+import { type KeyboardEvent, memo, useMemo } from "react"
 import type { EventPublic } from "@/client"
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
+  formatEventOutcome,
+  isGoalEvent,
+  resolvePitchPoint,
+  shotMarkerRadius,
+} from "@/lib/pitchAnimation"
 
 interface PitchEventLayerProps {
   events: EventPublic[]
   colorByTeam: Record<string, string>
   selectedEventId?: string | null
+  hoveredEventId?: string | null
+  canvasMode?: boolean
   onSelectEvent?: (event: EventPublic) => void
+  onHoverEvent?: (event: EventPublic | null) => void
 }
 
 const FALLBACK_COLOR = "var(--muted-foreground)"
-const PITCH_LENGTH = 120
-const PITCH_WIDTH = 80
+const GOAL_RING_COLOR = "#F5C542"
 const SELECTION_RING_PAD = 0.85
 
 function markerIdForTeam(team: string): string {
   return `pitch-arrow-${team.replace(/[^a-zA-Z0-9]/g, "-")}`
 }
 
-function resolvePoint(x: number, y: number, mirror: boolean): [number, number] {
-  return mirror ? [PITCH_LENGTH - x, PITCH_WIDTH - y] : [x, y]
-}
-
 function hasEndLocation(
   event: EventPublic,
 ): event is EventPublic & { end_location_x: number; end_location_y: number } {
   return event.end_location_x != null && event.end_location_y != null
-}
-
-function radiusForType(typeName: string): number {
-  switch (typeName) {
-    case "Shot":
-      return 1.3
-    case "Pass":
-      return 1.0
-    default:
-      return 0.7
-  }
 }
 
 function dashArrayForType(typeName: string): string | undefined {
@@ -56,26 +44,36 @@ interface EventMarkerProps {
   color: string
   mirror: boolean
   isSelected: boolean
+  isHovered: boolean
+  interactive: boolean
   onSelect?: (event: EventPublic) => void
+  onHover?: (event: EventPublic | null) => void
 }
 
-function EventMarker({
+const EventMarker = memo(function EventMarker({
   event,
   color,
   mirror,
   isSelected,
+  isHovered,
+  interactive,
   onSelect,
+  onHover,
 }: EventMarkerProps) {
   if (event.location_x == null || event.location_y == null) return null
 
-  const [x, y] = resolvePoint(event.location_x, event.location_y, mirror)
+  const [x, y] = resolvePitchPoint(event.location_x, event.location_y, mirror)
 
-  const radius = radiusForType(event.type_name)
+  const radius = shotMarkerRadius(event)
+  const highlighted = isSelected || isHovered
+  const isGoal = isGoalEvent(event)
   const ringRadius = radius + SELECTION_RING_PAD
+  const goalRingRadius = radius + 0.5
   const isShot = event.type_name === "Shot"
+  const outcomeLabel = formatEventOutcome(event)
   const rawEndLocation = hasEndLocation(event) ? event : null
   const endPoint = rawEndLocation
-    ? resolvePoint(
+    ? resolvePitchPoint(
         rawEndLocation.end_location_x,
         rawEndLocation.end_location_y,
         mirror,
@@ -89,114 +87,157 @@ function EventMarker({
     }
   }
 
+  const shapes = (
+    <>
+      {isGoal && (
+        <rect
+          x={x - goalRingRadius}
+          y={y - goalRingRadius}
+          width={goalRingRadius * 2}
+          height={goalRingRadius * 2}
+          transform={`rotate(45 ${x} ${y})`}
+          fill="none"
+          stroke={GOAL_RING_COLOR}
+          strokeWidth={1.8}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
+      {highlighted &&
+        (isShot ? (
+          <rect
+            x={x - ringRadius}
+            y={y - ringRadius}
+            width={ringRadius * 2}
+            height={ringRadius * 2}
+            transform={`rotate(45 ${x} ${y})`}
+            fill="none"
+            stroke="white"
+            strokeWidth={isSelected ? 2.2 : 1.5}
+            opacity={isSelected ? 1 : 0.85}
+            vectorEffect="non-scaling-stroke"
+          />
+        ) : (
+          <circle
+            cx={x}
+            cy={y}
+            r={ringRadius}
+            fill="none"
+            stroke="white"
+            strokeWidth={isSelected ? 2.2 : 1.5}
+            opacity={isSelected ? 1 : 0.85}
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
+      {isShot ? (
+        <rect
+          x={x - radius}
+          y={y - radius}
+          width={radius * 2}
+          height={radius * 2}
+          transform={`rotate(45 ${x} ${y})`}
+          fill={color}
+          fillOpacity={isGoal || highlighted ? 1 : 0.78}
+          stroke={highlighted || isGoal ? "white" : "var(--pitch-frame)"}
+          strokeWidth={highlighted ? 1.6 : isGoal ? 1.2 : 0.8}
+          vectorEffect="non-scaling-stroke"
+        />
+      ) : (
+        <circle
+          cx={x}
+          cy={y}
+          r={radius}
+          fill={color}
+          stroke={highlighted ? "white" : "var(--pitch-frame)"}
+          strokeWidth={highlighted ? 1.6 : 0.8}
+          vectorEffect="non-scaling-stroke"
+        />
+      )}
+    </>
+  )
+
   return (
-    <g>
+    <g
+      pointerEvents={interactive ? undefined : "none"}
+      data-goal={isGoal ? "true" : undefined}
+    >
       {endPoint && (
         <line
           x1={x}
           y1={y}
           x2={endPoint[0]}
           y2={endPoint[1]}
-          stroke={color}
-          strokeWidth={isSelected ? 2 : 1.4}
+          stroke={isGoal ? GOAL_RING_COLOR : color}
+          strokeWidth={highlighted || isGoal ? 2 : 1.3}
           strokeDasharray={dashArrayForType(event.type_name)}
           strokeLinecap="round"
           vectorEffect="non-scaling-stroke"
           markerEnd={`url(#${markerIdForTeam(event.team)})`}
-          opacity={isSelected ? 1 : 0.7}
+          opacity={highlighted || isGoal ? 1 : 0.6}
         />
       )}
-      <Tooltip>
-        <TooltipTrigger asChild>
-          {/* biome-ignore lint/a11y/useSemanticElements: SVG <g> cannot use HTML <button> */}
-          <g
-            role="button"
-            tabIndex={0}
-            aria-label={`${event.type_name} by ${event.player ?? "unknown player"} at ${formatMinute(event)}`}
-            aria-pressed={isSelected}
-            onClick={() => onSelect?.(event)}
-            onKeyDown={handleKeyDown}
-            className="cursor-pointer outline-none"
-          >
-            {isSelected &&
-              (isShot ? (
-                <rect
-                  x={x - ringRadius}
-                  y={y - ringRadius}
-                  width={ringRadius * 2}
-                  height={ringRadius * 2}
-                  transform={`rotate(45 ${x} ${y})`}
-                  fill="none"
-                  stroke="white"
-                  strokeWidth={2.2}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ) : (
-                <circle
-                  cx={x}
-                  cy={y}
-                  r={ringRadius}
-                  fill="none"
-                  stroke="white"
-                  strokeWidth={2.2}
-                  vectorEffect="non-scaling-stroke"
-                />
-              ))}
-            {isShot ? (
-              <rect
-                x={x - radius}
-                y={y - radius}
-                width={radius * 2}
-                height={radius * 2}
-                transform={`rotate(45 ${x} ${y})`}
-                fill={color}
-                stroke={isSelected ? "white" : "var(--pitch-frame)"}
-                strokeWidth={isSelected ? 1.6 : 0.8}
-                vectorEffect="non-scaling-stroke"
-              />
-            ) : (
-              <circle
-                cx={x}
-                cy={y}
-                r={radius}
-                fill={color}
-                stroke={isSelected ? "white" : "var(--pitch-frame)"}
-                strokeWidth={isSelected ? 1.6 : 0.8}
-                vectorEffect="non-scaling-stroke"
-              />
-            )}
-          </g>
-        </TooltipTrigger>
-        <TooltipContent>
-          <div className="flex flex-col gap-0.5">
-            <span className="font-medium">
-              {event.player ?? "Unknown player"}
-            </span>
-            <span className="text-muted-foreground">
-              {event.type_name} · {formatMinute(event)}
-            </span>
-          </div>
-        </TooltipContent>
-      </Tooltip>
+      {interactive ? (
+        /* biome-ignore lint/a11y/useSemanticElements: SVG <g> cannot use HTML <button> */
+        <g
+          role="button"
+          tabIndex={0}
+          aria-label={`${event.type_name}${outcomeLabel ? ` (${outcomeLabel})` : ""} by ${event.player ?? "unknown player"} at ${formatMinute(event)}`}
+          aria-pressed={isSelected}
+          onClick={() => onSelect?.(event)}
+          onKeyDown={handleKeyDown}
+          onMouseEnter={() => onHover?.(event)}
+          onMouseLeave={() => onHover?.(null)}
+          onFocus={() => onHover?.(event)}
+          onBlur={() => onHover?.(null)}
+          className="cursor-pointer outline-none"
+        >
+          {shapes}
+        </g>
+      ) : (
+        <g>{shapes}</g>
+      )}
     </g>
   )
-}
+})
 
-export function PitchEventLayer({
+export const PitchEventLayer = memo(function PitchEventLayer({
   events,
   colorByTeam,
   selectedEventId = null,
+  hoveredEventId = null,
+  canvasMode = false,
   onSelectEvent,
+  onHoverEvent,
 }: PitchEventLayerProps) {
-  const teams = Object.keys(colorByTeam)
+  const teams = useMemo(() => Object.keys(colorByTeam), [colorByTeam])
   const mirroredTeam = teams.length >= 2 ? teams[1] : null
 
-  const orderedEvents = selectedEventId
-    ? [
-        ...events.filter((e) => e.id !== selectedEventId),
-        ...events.filter((e) => e.id === selectedEventId),
-      ]
-    : events
+  const renderedEvents = useMemo(() => {
+    if (canvasMode) {
+      const overlay: EventPublic[] = []
+      if (selectedEventId) {
+        const selected = events.find((e) => e.id === selectedEventId)
+        if (selected) overlay.push(selected)
+      }
+      if (hoveredEventId && hoveredEventId !== selectedEventId) {
+        const hovered = events.find((e) => e.id === hoveredEventId)
+        if (hovered) overlay.push(hovered)
+      }
+      return overlay
+    }
+    const base: EventPublic[] = []
+    const goals: EventPublic[] = []
+    const top: EventPublic[] = []
+    for (const event of events) {
+      if (event.id === selectedEventId || event.id === hoveredEventId) {
+        top.push(event)
+      } else if (isGoalEvent(event)) {
+        goals.push(event)
+      } else {
+        base.push(event)
+      }
+    }
+    return [...base, ...goals, ...top]
+  }, [events, selectedEventId, hoveredEventId, canvasMode])
 
   return (
     <g>
@@ -216,16 +257,19 @@ export function PitchEventLayer({
           </marker>
         ))}
       </defs>
-      {orderedEvents.map((event) => (
+      {renderedEvents.map((event) => (
         <EventMarker
           key={event.id}
           event={event}
           color={colorByTeam[event.team] ?? FALLBACK_COLOR}
           mirror={event.team === mirroredTeam}
           isSelected={event.id === selectedEventId}
+          isHovered={event.id === hoveredEventId}
+          interactive={!canvasMode}
           onSelect={onSelectEvent}
+          onHover={onHoverEvent}
         />
       ))}
     </g>
   )
-}
+})
