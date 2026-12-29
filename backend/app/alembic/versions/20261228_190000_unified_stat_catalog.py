@@ -403,7 +403,9 @@ def _create_legacy_table(
     parent_table: str,
     value_type: sa.types.TypeEngine[Any],
 ) -> None:
-    columns = [sa.Column(col, sa.Uuid(), nullable=False) for col in pk_cols]
+    columns: list[sa.Column[Any]] = [
+        sa.Column(col, sa.Uuid(), nullable=False) for col in pk_cols
+    ]
     columns.append(sa.Column("name", sa.String(length=100), nullable=False))
     columns.append(sa.Column("total", value_type, nullable=False))
     op.create_table(
@@ -470,7 +472,9 @@ def upgrade() -> None:
     upsert_stat_definitions(conn, _build_definitions())
 
     for new_table, key_stat_table, legacy_float_table, pk_cols, parent_table in _VALUE_TABLES:
-        columns = [sa.Column(col, sa.Uuid(), nullable=False) for col in pk_cols]
+        columns: list[sa.Column[Any]] = [
+            sa.Column(col, sa.Uuid(), nullable=False) for col in pk_cols
+        ]
         columns.append(sa.Column("stat_key", sa.String(length=100), nullable=False))
         columns.append(sa.Column("total", sa.Float(), nullable=False))
         op.create_table(

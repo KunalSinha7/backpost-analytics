@@ -2,7 +2,7 @@ import uuid
 from typing import Literal
 
 from sqlalchemy import text
-from sqlmodel import Session
+from sqlalchemy.orm import Session
 
 Entity = Literal["player", "team"]
 

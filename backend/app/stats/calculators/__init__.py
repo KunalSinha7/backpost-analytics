@@ -2,7 +2,7 @@ import uuid
 from collections.abc import Callable
 from typing import Literal
 
-from sqlmodel import Session
+from sqlalchemy.orm import Session
 
 from app.stats.calculators import (
     defending,

@@ -7,6 +7,13 @@ from alembic.config import Config
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
+from app.alembic.stat_helpers import (
+    ensure_stat_group,
+    place_stats,
+    remove_stat_definitions,
+    remove_stat_placements,
+    upsert_stat_definitions,
+)
 from app.core.db import engine
 
 _BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -515,3 +522,106 @@ def test_in_place_migration_preserves_rows_and_downgrades() -> None:
             with engine.begin() as conn:
                 _delete_parent_fixtures(conn, ids)
         command.upgrade(config, "heads")
+
+
+def test_stat_helpers_lifecycle() -> None:
+    suffix = uuid.uuid4().hex[:8]
+    g_mid = f"helper_mid_{suffix}"
+    g_before = f"helper_before_{suffix}"
+    g_after = f"helper_after_{suffix}"
+    k_base = f"helper_base_{suffix}"
+    k_rated = f"helper_rated_{suffix}"
+    k_extra = f"helper_extra_{suffix}"
+
+    with engine.connect() as conn:
+        trans = conn.begin()
+        try:
+            upsert_stat_definitions(conn, [])
+            remove_stat_definitions(conn, [])
+            remove_stat_placements(conn, [])
+
+            with pytest.raises(ValueError, match="at most one"):
+                ensure_stat_group(conn, g_mid, before="Overview", after="Attacking")
+
+            mid_id = ensure_stat_group(conn, g_mid)
+            assert ensure_stat_group(conn, g_mid) == mid_id
+            before_id = ensure_stat_group(conn, g_before, before=g_mid)
+            after_id = ensure_stat_group(conn, g_after, after=g_mid)
+
+            positions = dict(
+                conn.execute(
+                    text(
+                        "SELECT name, position FROM stat_group WHERE id IN (:b, :m, :a)"
+                    ),
+                    {"b": before_id, "m": mid_id, "a": after_id},
+                ).all()
+            )
+            assert positions[g_before] < positions[g_mid] < positions[g_after]
+
+            upsert_stat_definitions(
+                conn,
+                [
+                    {
+                        "key": k_base,
+                        "display_name": f"Helper Base {suffix}",
+                        "kind": "calculated",
+                        "scope": "both",
+                        "sort_order": 900,
+                    },
+                    {
+                        "key": k_rated,
+                        "display_name": f"Helper Rated {suffix}",
+                        "kind": "calculated",
+                        "scope": "both",
+                        "rated_of_key": k_base,
+                        "sort_order": 901,
+                    },
+                    {
+                        "key": k_extra,
+                        "display_name": f"Helper Extra {suffix}",
+                        "kind": "calculated",
+                        "scope": "both",
+                        "sort_order": 902,
+                    },
+                ],
+            )
+
+            place_stats(
+                conn,
+                [
+                    (k_base, "missing_group_name", None),
+                    (k_base, g_mid, None),
+                    (k_base, g_mid, None),
+                    (k_extra, g_mid, None),
+                    (k_rated, g_mid, k_base),
+                    (k_extra, g_after, None),
+                ],
+            )
+            ordered = conn.execute(
+                text(
+                    "SELECT stat_key, position FROM stat_group_member"
+                    " WHERE group_id = :g ORDER BY position"
+                ),
+                {"g": mid_id},
+            ).all()
+            assert ordered == [(k_base, 0), (k_rated, 1), (k_extra, 2)]
+
+            remove_stat_placements(conn, [k_rated], group_name="missing_group_name")
+            remove_stat_placements(conn, [k_rated], group_name=g_mid)
+            compacted = conn.execute(
+                text(
+                    "SELECT stat_key, position FROM stat_group_member"
+                    " WHERE group_id = :g ORDER BY position"
+                ),
+                {"g": mid_id},
+            ).all()
+            assert compacted == [(k_base, 0), (k_extra, 1)]
+
+            remove_stat_definitions(conn, [k_rated, k_base, k_extra])
+            remaining = conn.execute(
+                text("SELECT count(*) FROM stat_definition WHERE key IN (:b, :r, :e)"),
+                {"b": k_base, "r": k_rated, "e": k_extra},
+            ).scalar_one()
+            assert remaining == 0
+        finally:
+            trans.rollback()
